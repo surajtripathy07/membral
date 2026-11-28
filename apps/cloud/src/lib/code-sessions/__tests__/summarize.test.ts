@@ -226,4 +226,19 @@ describe("summarizeCodeSessions — cost-cap halt (issue #21)", () => {
     const result = await summarizeCodeSessions({ supabase: db.asClient(), llm, userId: USER_ID });
     expect(result.capped).toBe(false);
   });
+
+  // Migration 141: an archived session has no turns in Postgres, so summarizing it would store a permanent placeholder.
+  it("skips archived sessions that still have no summary", async () => {
+    const db = new FakeSupabase();
+    seedSession(db, "s-archived");
+    seedSession(db, "s-live");
+    db.getRows("code_sessions").find((r) => r.id === "s-archived")!.archived_at = "2026-11-01T00:00:00Z";
+    seedTurns(db, "s-live", [{ idx: 0, role: "user", kind: "prose", text: "Fix the bug" }]);
+    const { llm } = makeLlm(JSON.stringify({ summary: "Fixed it." }));
+    const result = await summarizeCodeSessions({ supabase: db.asClient(), llm, userId: USER_ID });
+    expect(result.processed).toBe(1);
+    const rows = db.getRows("code_sessions");
+    expect(rows.find((r) => r.id === "s-archived")?.summary).toBeNull();
+    expect(rows.find((r) => r.id === "s-live")?.summary).not.toBeNull();
+  });
 });

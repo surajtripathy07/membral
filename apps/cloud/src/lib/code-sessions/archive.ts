@@ -153,6 +153,41 @@ export interface ArchiveSessionResult {
   memoriesUpdated: number;
 }
 
+/**
+ * Account deletion: remove every archive object under the user's prefix. The auth.users cascade drops their
+ * code_session_archives rows but cannot reach Storage, so without this the transcripts would outlive the account.
+ * Lists from Storage rather than the archive rows so an object whose archive transaction never committed goes too.
+ * A bucket that was never created (migration 141 not applied) means there is nothing to remove. Throws on any other
+ * failure so the caller can refuse to delete the account with transcripts left behind.
+ */
+export async function removeUserArchives(supabase: Db, userId: string): Promise<number> {
+  if (isLocalMode()) return 0;
+  const bucket = supabase.storage.from(ARCHIVE_BUCKET);
+  let removed = 0;
+  for (let round = 0; round < REMOVE_MAX_ROUNDS; round++) {
+    const { data, error } = await bucket.list(userId, { limit: REMOVE_PAGE });
+    if (error) {
+      if (isMissingBucket(error)) return removed;
+      throw new Error(`removeUserArchives: list failed: ${error.message}`);
+    }
+    const names = (data ?? []).map((o) => o.name).filter((n) => n.length > 0);
+    if (names.length === 0) return removed;
+    const { error: rmError } = await bucket.remove(names.map((n) => `${userId}/${n}`));
+    if (rmError) throw new Error(`removeUserArchives: remove failed: ${rmError.message}`);
+    removed += names.length;
+  }
+  throw new Error(`removeUserArchives: objects still listed after ${REMOVE_MAX_ROUNDS} rounds`);
+}
+
+const REMOVE_PAGE = 1000;
+const REMOVE_MAX_ROUNDS = 1000;
+
+function isMissingBucket(error: { message: string }): boolean {
+  const status =
+    (error as { statusCode?: string | number; status?: number }).statusCode ?? (error as { status?: number }).status;
+  return String(status) === "404" || /bucket not found/i.test(error.message);
+}
+
 /** Steps 1-4 for one session. Throws (leaving the turns in place) on any failure before the final transaction. */
 export async function archiveSession(supabase: Db, userId: string, sessionId: string): Promise<ArchiveSessionResult> {
   const turns = await readAllTurns(supabase, userId, sessionId);

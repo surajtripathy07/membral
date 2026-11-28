@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockGetUser = vi.fn();
 const mockDeleteUser = vi.fn();
+const mockList = vi.fn();
+const mockRemove = vi.fn();
+const mockStorageFrom = vi.fn(() => ({ list: mockList, remove: mockRemove }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(() => ({
     auth: { getUser: mockGetUser, admin: { deleteUser: mockDeleteUser } },
+    storage: { from: mockStorageFrom },
   })),
 }));
 
@@ -38,6 +42,8 @@ describe("POST /api/account/delete — issue #22 (truthfulness audit F7)", () =>
     vi.clearAllMocks();
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     mockDeleteUser.mockResolvedValue({ data: {}, error: null });
+    mockList.mockResolvedValue({ data: [], error: null });
+    mockRemove.mockResolvedValue({ data: [], error: null });
   });
 
   it("401 without an auth header", async () => {
@@ -70,5 +76,51 @@ describe("POST /api/account/delete — issue #22 (truthfulness audit F7)", () =>
     mockDeleteUser.mockResolvedValue({ data: null, error: { message: "boom" } });
     const res = await POST(makeRequest({ confirmation: "DELETE" }, "jwt"));
     expect(res.status).toBe(500);
+  });
+
+  describe("archived transcripts (migration 141)", () => {
+    it("removes every object under the user's prefix before deleting the user", async () => {
+      const order: string[] = [];
+      mockList
+        .mockResolvedValueOnce({ data: [{ name: "s-1.jsonl.gz" }, { name: "s-2.jsonl.gz" }], error: null })
+        .mockResolvedValueOnce({ data: [], error: null });
+      mockRemove.mockImplementation(async () => {
+        order.push("remove");
+        return { data: [], error: null };
+      });
+      mockDeleteUser.mockImplementation(async () => {
+        order.push("deleteUser");
+        return { data: {}, error: null };
+      });
+      const res = await POST(makeRequest({ confirmation: "DELETE" }, "jwt"));
+      expect(res.status).toBe(200);
+      expect(mockStorageFrom).toHaveBeenCalledWith("session-archives");
+      expect(mockList).toHaveBeenCalledWith("user-1", expect.objectContaining({ limit: expect.any(Number) }));
+      expect(mockRemove).toHaveBeenCalledWith(["user-1/s-1.jsonl.gz", "user-1/s-2.jsonl.gz"]);
+      expect(order).toEqual(["remove", "deleteUser"]);
+    });
+
+    it("keeps the account (500) when the objects can't be removed", async () => {
+      mockList.mockResolvedValueOnce({ data: [{ name: "s-1.jsonl.gz" }], error: null });
+      mockRemove.mockResolvedValue({ data: null, error: { message: "storage down" } });
+      const res = await POST(makeRequest({ confirmation: "DELETE" }, "jwt"));
+      expect(res.status).toBe(500);
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+    });
+
+    it("keeps the account (500) when listing fails for a reason other than a missing bucket", async () => {
+      mockList.mockResolvedValue({ data: null, error: { message: "timeout", statusCode: "500" } });
+      const res = await POST(makeRequest({ confirmation: "DELETE" }, "jwt"));
+      expect(res.status).toBe(500);
+      expect(mockDeleteUser).not.toHaveBeenCalled();
+    });
+
+    it("deletes the account when the bucket was never created", async () => {
+      mockList.mockResolvedValue({ data: null, error: { message: "Bucket not found", statusCode: "404" } });
+      const res = await POST(makeRequest({ confirmation: "DELETE" }, "jwt"));
+      expect(res.status).toBe(200);
+      expect(mockRemove).not.toHaveBeenCalled();
+      expect(mockDeleteUser).toHaveBeenCalledWith("user-1");
+    });
   });
 });

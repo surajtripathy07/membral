@@ -224,6 +224,13 @@ function dataClient(authExtra: Record<string, unknown> = {}) {
       },
       ...authExtra,
     },
+    // /api/account/delete clears the session-archives bucket before deleteUser; the fake holds no objects.
+    storage: {
+      from: (_bucket: string) => ({
+        list: async () => ({ data: [], error: null }),
+        remove: async () => ({ data: [], error: null }),
+      }),
+    },
   };
 }
 
