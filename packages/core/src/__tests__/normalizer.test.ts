@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { normalizeConversation, normalizeMessage, toISO } from "../normalizer.js";
 
+// Malformed-input cases deliberately violate the declared types.
+type MessageInput = Parameters<typeof normalizeMessage>[0];
+type ConversationInput = Parameters<typeof normalizeConversation>[0];
+
 describe("toISO", () => {
   it("returns null for null/undefined", () => {
     expect(toISO(null)).toBeNull();
@@ -68,7 +72,7 @@ describe("normalizeMessage", () => {
   });
 
   it("fills defaults for missing fields", () => {
-    const msg = normalizeMessage({} as any);
+    const msg = normalizeMessage({} as unknown as MessageInput);
 
     expect(msg.role).toBe("unknown");
     expect(msg.content).toBe("");
@@ -77,7 +81,7 @@ describe("normalizeMessage", () => {
   });
 
   it("F4: coerces a role outside the closed MessageRole vocabulary to unknown", () => {
-    const msg = normalizeMessage({ role: "human", content: "hi" } as any);
+    const msg = normalizeMessage({ role: "human", content: "hi" } as unknown as MessageInput);
     expect(msg.role).toBe("unknown");
     expect(msg.content).toBe("hi");
   });
@@ -112,7 +116,7 @@ describe("normalizeConversation", () => {
     const conv = normalizeConversation({
       source: "claude",
       source_id: "xyz",
-    } as any);
+    } as unknown as ConversationInput);
 
     expect(conv.title).toBe("Untitled");
     expect(conv.model).toBeNull();
@@ -126,12 +130,12 @@ describe("normalizeConversation", () => {
     const conv = normalizeConversation({
       source: "grok",
       source_id: "1",
-      title: null as any,
+      title: null as unknown as never,
       created_at: null,
       updated_at: null,
       model: null,
-      messages: null as any,
-      metadata: null as any,
+      messages: null as unknown as never,
+      metadata: null as unknown as never,
     });
 
     expect(conv.title).toBe("Untitled");
