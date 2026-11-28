@@ -297,3 +297,22 @@ export function validateEnvAtBootOnNode(): void {
 export function embeddedStoreEnabled(): boolean {
   return process.env.MEMBRAL_STORE?.trim() === "pglite";
 }
+
+/**
+ * True when MEMBRAL_ARCHIVE_TURNS is "1" or "true" (call-time read). OFF by default: when ON, the daily cron moves the
+ * turns of sessions inactive for archiveTurnsAfterDays() into gzip files in Supabase Storage
+ * (lib/code-sessions/archive.ts, migration 141). Hosted only; ignored in local mode.
+ */
+export function archiveTurnsEnabled(): boolean {
+  const raw = process.env.MEMBRAL_ARCHIVE_TURNS?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
+/**
+ * MEMBRAL_ARCHIVE_TURNS_AFTER_DAYS as a whole number of days; 30 when unset, invalid or lower. Never below 30: memory
+ * extraction still runs on sessions younger than that (migration 100), and it reads their turns.
+ */
+export function archiveTurnsAfterDays(): number {
+  const n = Number.parseInt(process.env.MEMBRAL_ARCHIVE_TURNS_AFTER_DAYS?.trim() ?? "", 10);
+  return Number.isFinite(n) && n >= 30 ? n : 30;
+}

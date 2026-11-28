@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { withRoute } from "@/lib/api/route";
+import { removeUserArchives } from "@/lib/code-sessions/archive";
+import { log } from "@/lib/log";
 import { userBucket } from "@/lib/rate-limit";
 
 // POST /api/account/delete — issue #22 (truthfulness audit F7): the privacy
@@ -14,7 +16,9 @@ import { userBucket } from "@/lib/rate-limit";
 // `profiles_id_fkey ... REFERENCES auth.users(id) ON DELETE CASCADE`. So a
 // single `auth.admin.deleteUser` — which issues `DELETE FROM auth.users`
 // under the hood — cascades through profiles into every child table in one
-// transaction; nothing needs deleting by hand here. `rate_limit_hits`
+// transaction. The one exception is Storage: archived transcripts (migration
+// 141, bucket session-archives) are objects, not rows, so removeUserArchives
+// deletes them first and the account is kept if that fails. `rate_limit_hits`
 // (keyed by an opaque bucket string, not a user FK) and `app_settings`
 // (global) are correctly NOT part of this cascade — they hold no
 // user-identifying content.
@@ -41,6 +45,16 @@ export const POST = withRoute(
     }
     if (confirmation !== "DELETE") {
       return NextResponse.json({ error: 'Send { "confirmation": "DELETE" } to confirm.' }, { status: 400 });
+    }
+
+    try {
+      await removeUserArchives(supabase, user.id);
+    } catch (err) {
+      log.error("account delete: archived transcripts not removed", {
+        user_id: user.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return NextResponse.json({ error: "Could not delete account" }, { status: 500 });
     }
 
     const { error } = await supabase.auth.admin.deleteUser(user.id);

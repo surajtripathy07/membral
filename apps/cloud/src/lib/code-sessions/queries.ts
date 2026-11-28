@@ -19,6 +19,7 @@ import { type AgentStatsSessionInput, sessionLiveCostUsd } from "@/lib/agent-sta
 import type { AttributionTurnInput, SessionIssueRow } from "@/lib/agent-stats/attribution";
 import type { TypedDb } from "@/lib/db/types";
 import { PAGE_SIZE, selectAllByIdKeyset, selectAllRows, selectAllSessionsByKeyset } from "../util/pagination";
+import { loadArchivedTurns } from "./archive-format";
 import { turnWindow } from "./turn-window";
 import type { FactTypeTrueCounts, RawTurnRow, SubAgentMeta, ToolUseTurnRef, TurnRow } from "./view";
 import {
@@ -787,6 +788,45 @@ export async function getCodeSessionUsageRow(
   return (data as AgentStatsSessionInput | null) ?? null;
 }
 
+/**
+ * getCodeSessionDetail's three load modes (show all / `?turn=N` window / default spine + capped activity) over an
+ * archived session's full turn list, same caps and same `truncated`/`window` rules as the Postgres reads.
+ */
+export function archivedTurnsForPage(
+  all: readonly RawTurnRow[],
+  turnsTotal: number,
+  loadAll: boolean,
+  aroundTurn: number | null,
+): Pick<CodeSessionDetail, "turns" | "turnsTotal" | "truncated" | "window"> {
+  const sorted = [...all].sort((a, b) => a.idx - b.idx);
+  if (loadAll) {
+    const ceiling = Math.min(turnsTotal, SESSION_TURNS_HARD_CEILING);
+    return {
+      turns: sorted.slice(0, ceiling).map(shapeTurnRow),
+      turnsTotal,
+      truncated: turnsTotal > SESSION_TURNS_HARD_CEILING,
+    };
+  }
+  if (aroundTurn !== null) {
+    const win = turnWindow(aroundTurn);
+    const inRange = sorted.filter((t) => t.idx >= win.from && t.idx <= win.to + 1);
+    const hasLater = inRange.some((t) => t.idx > win.to);
+    const turns = inRange.filter((t) => t.idx <= win.to).map(shapeTurnRow);
+    const lastIdx = turns.length > 0 ? turns[turns.length - 1].idx : win.from;
+    return {
+      turns,
+      turnsTotal: Math.max(turnsTotal, lastIdx + 1),
+      truncated: win.from > 0 || hasLater,
+      window: { from: win.from, to: hasLater ? win.to : lastIdx, hasLater },
+    };
+  }
+  const prose = sorted.filter((t) => t.role === "user" && t.kind === "prose").slice(0, SESSION_TURNS_DEFAULT_CAP);
+  const activityBudget = Math.max(SESSION_TURNS_DEFAULT_CAP - prose.length, 0);
+  const activity = sorted.filter((t) => t.role !== "user" || t.kind !== "prose").slice(0, activityBudget);
+  const turns = [...prose, ...activity].sort((a, b) => a.idx - b.idx).map(shapeTurnRow);
+  return { turns, turnsTotal, truncated: turnsTotal > turns.length };
+}
+
 export async function getCodeSessionDetail(
   supabase: TypedDb,
   userId: string,
@@ -798,7 +838,7 @@ export async function getCodeSessionDetail(
   const sessionRes = await supabase
     .from("code_sessions")
     .select(
-      "id, code_project_id, title, summary, git_branch, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, source, source_session_id, parent_source_session_id, props, code_projects(display_name, repo_identity)",
+      "id, code_project_id, title, summary, git_branch, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, source, source_session_id, parent_source_session_id, props, archived_at, code_projects(display_name, repo_identity)",
     )
     .eq("user_id", userId)
     .eq("id", sessionId)
@@ -832,6 +872,17 @@ export async function getCodeSessionDetail(
   const turnsTotal = session.turn_count;
   let turns: TurnRow[];
   let truncated: boolean;
+
+  // Migration 141: an archived session's turns are one Storage object; the same three load modes run over it in memory.
+  if (raw.archived_at) {
+    const all = (await loadArchivedTurns(supabase, userId, sessionId)) ?? [];
+    const spawnIndex = parseSubAgentSpawnIndex(raw.props ?? null);
+    return {
+      session,
+      ...archivedTurnsForPage(all as RawTurnRow[], turnsTotal, loadAll, aroundTurn),
+      subAgentSpawnIndex: spawnIndex,
+    };
+  }
 
   if (loadAll) {
     const ceiling = Math.min(turnsTotal, SESSION_TURNS_HARD_CEILING);
@@ -942,6 +993,14 @@ export async function getSessionToolUseIndex(
         .range(from, to),
   );
   const out: ToolUseTurnRef[] = [];
+  if (rows.length === 0) {
+    // Migration 141: no tool_use rows may mean the transcript is archived (null when it is not).
+    for (const t of (await loadArchivedTurns(supabase, userId, sessionId)) ?? []) {
+      const id = t.kind === "tool_use" ? t.props?.toolUseId : undefined;
+      if (typeof id === "string" && id) out.push({ idx: t.idx, toolUseId: id });
+    }
+    return out;
+  }
   for (const row of rows) {
     const id = row.tool_use_id ?? row.props?.toolUseId;
     if (typeof id === "string" && id) out.push({ idx: row.idx, toolUseId: id });
@@ -1240,7 +1299,7 @@ export async function getKnownSessionDigests(
   return await supabase
     .from("code_sessions")
     .select(
-      "source, source_session_id, turn_count, ended_at, content_hash, actions_version:props->actions_version, open_upload:props->open_upload",
+      "source, source_session_id, turn_count, ended_at, content_hash, archived_at, actions_version:props->actions_version, open_upload:props->open_upload",
     )
     .eq("user_id", userId)
     .in("source_session_id", sourceSessionIds);

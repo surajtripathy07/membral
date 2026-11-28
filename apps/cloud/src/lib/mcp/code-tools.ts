@@ -14,6 +14,7 @@
 // (fail-closed on a stale id), so a client-supplied project/session id can only
 // ever resolve WITHIN the bound, never escape it.
 
+import { loadArchivedTurns } from "@/lib/code-sessions/archive-format";
 import { getFirstUserMessages } from "@/lib/code-sessions/queries";
 import { sessionDisplayTitle } from "@/lib/code-sessions/view";
 import type { Db } from "@/lib/db/types";
@@ -198,6 +199,21 @@ export async function getCodeSession(
   });
   if (error) throw new Error(`code_session_detail failed: ${error.message}`);
   const detail = (data ?? null) as CodeSessionDetail | null;
+  // Migration 141: an archived session has no turns in Postgres; its transcript is one Storage object.
+  if (detail && detail.turns.length === 0 && detail.turn_count > 0) {
+    const archived = await loadArchivedTurns(supabase, userId, sessionId);
+    if (archived) {
+      detail.turns = archived.map((t) => ({
+        idx: t.idx,
+        role: t.role,
+        kind: t.kind,
+        text: t.text,
+        tool_name: t.tool_name,
+        file_path: t.file_path,
+        ts: t.ts,
+      })) as CodeSessionTurn[];
+    }
+  }
   // D (2026-09-25): the RPC already returns every turn, so the first real
   // user prose turn (role/kind filter — see view.ts's sessionDisplayTitle doc
   // comment on why that's already harness-injected-free) is right here, no

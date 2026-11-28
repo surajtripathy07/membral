@@ -41,6 +41,7 @@
 // on a mismatch.
 import { type NextRequest, NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api/auth";
+import { type ArchiveNightlySummary, archiveOldSessionsNightly } from "@/lib/code-sessions/archive";
 import { type BuildCodeGraphNightlySummary, buildCodeGraphNightly } from "@/lib/code-sessions/code-graph";
 import { log } from "@/lib/log";
 import { CRON_TIME_BUDGET_MS, kickExtraction } from "@/lib/memory/extraction-kick";
@@ -117,6 +118,23 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Old transcripts to Storage (migration 141). A no-op unless MEMBRAL_ARCHIVE_TURNS=1; runs after the graph rebuild
+  // so tonight's rebuild still read every turn it needed from Postgres.
+  let archive: ArchiveNightlySummary | null = null;
+  let archiveError: string | null = null;
+  if (Date.now() - startedAt > CRON_TIME_BUDGET_MS) {
+    archiveError = "skipped: time budget";
+  } else {
+    try {
+      archive = await archiveOldSessionsNightly(supabase, { deadlineMs: startedAt + CRON_TIME_BUDGET_MS });
+    } catch (err) {
+      archiveError = err instanceof Error ? err.message : String(err);
+      log.error("cron/memory-extraction: transcript archive failed — the earlier steps still ran", {
+        err: archiveError,
+      });
+    }
+  }
+
   const summary = {
     ...kickSummary,
     reconciled_ensured: reconciled?.ensured ?? 0,
@@ -136,6 +154,14 @@ export async function GET(req: NextRequest) {
     code_graph_failed: codeGraph?.failed ?? 0,
     code_graph_skipped_time_budget: codeGraph?.skippedTimeBudget ?? 0,
     code_graph_error: codeGraphError,
+    archive_enabled: archive?.enabled ?? false,
+    archive_sessions: archive?.archived ?? 0,
+    archive_failed: archive?.failed ?? 0,
+    archive_turns: archive?.turns ?? 0,
+    archive_bytes: archive?.bytes ?? 0,
+    archive_memories_updated: archive?.memoriesUpdated ?? 0,
+    archive_skipped_time_budget: archive?.skippedTimeBudget ?? 0,
+    archive_error: archiveError,
   };
   log.info("cron/memory-extraction: done", { ...summary, duration_ms: Date.now() - startedAt });
   return NextResponse.json({ ok: true, ...summary });

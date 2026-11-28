@@ -595,6 +595,32 @@ describe("importCodeSession — session profile (goal 2026-09-26 W4 / P2)", () =
     expect(old.getRows("code_sessions")[0].props).not.toHaveProperty("actions_version");
   });
 
+  // Migration 141: a parser bump alone must not pull an archived transcript back into Postgres; new content still does.
+  it("ARCHIVED: a parser bump alone skips an archived session, but changed content re-imports it", async () => {
+    const db = new FakeSupabase();
+    const first = await importCodeSession(db.asClient(), USER_ID, makeSession({ actionsVersion: 1 }));
+    expect(first.status).toBe("imported");
+    db.getRows("code_sessions")[0].archived_at = "2026-11-01T00:00:00Z";
+
+    const bump = await importCodeSession(db.asClient(), USER_ID, makeSession({ actionsVersion: 2 }));
+    expect(bump.status).toBe("skipped");
+    expect((db.getRows("code_sessions")[0].props as { actions_version?: number }).actions_version).toBe(1);
+
+    const changed = await importCodeSession(
+      db.asClient(),
+      USER_ID,
+      makeSession({ actionsVersion: 2, contentHash: "hash-v2" }),
+    );
+    expect(changed.status).toBe("imported");
+  });
+
+  it("NOT ARCHIVED: the same parser bump re-imports (control for the archived case)", async () => {
+    const db = new FakeSupabase();
+    await importCodeSession(db.asClient(), USER_ID, makeSession({ actionsVersion: 1 }));
+    const bump = await importCodeSession(db.asClient(), USER_ID, makeSession({ actionsVersion: 2 }));
+    expect(bump.status).toBe("imported");
+  });
+
   // Issue #585: an empty timestamp string made Postgres reject the whole session.
   describe("empty or unparseable timestamps (#585)", () => {
     it("imports every turn of a session with one empty-timestamp turn, storing that turn's ts as null", async () => {

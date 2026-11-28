@@ -323,6 +323,50 @@ export type Database = {
           },
         ]
       }
+      code_session_archives: {
+        Row: {
+          archived_at: string
+          bytes: number
+          format_version: number
+          graph_turns: Json
+          session_id: string
+          sha256: string
+          storage_path: string
+          turn_count: number
+          user_id: string
+        }
+        Insert: {
+          archived_at?: string
+          bytes: number
+          format_version?: number
+          graph_turns?: Json
+          session_id: string
+          sha256: string
+          storage_path: string
+          turn_count: number
+          user_id: string
+        }
+        Update: {
+          archived_at?: string
+          bytes?: number
+          format_version?: number
+          graph_turns?: Json
+          session_id?: string
+          sha256?: string
+          storage_path?: string
+          turn_count?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "code_session_archives_session_fk"
+            columns: ["session_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "code_sessions"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       code_session_forge_refs: {
         Row: {
           action_ix: number
@@ -533,6 +577,7 @@ export type Database = {
       }
       code_sessions: {
         Row: {
+          archived_at: string | null
           code_project_id: string
           content_hash: string
           created_at: string
@@ -557,6 +602,7 @@ export type Database = {
           user_turn_count: number
         }
         Insert: {
+          archived_at?: string | null
           code_project_id: string
           content_hash: string
           created_at?: string
@@ -581,6 +627,7 @@ export type Database = {
           user_turn_count?: number
         }
         Update: {
+          archived_at?: string | null
           code_project_id?: string
           content_hash?: string
           created_at?: string
@@ -2268,6 +2315,18 @@ export type Database = {
           p_projections: Json
           p_prompt_version: string
           p_run_id: string
+          p_user_id: string
+        }
+        Returns: number
+      }
+      archive_code_session_turns: {
+        Args: {
+          p_bytes: number
+          p_graph_turns: Json
+          p_session_id: string
+          p_sha256: string
+          p_storage_path: string
+          p_turn_count: number
           p_user_id: string
         }
         Returns: number

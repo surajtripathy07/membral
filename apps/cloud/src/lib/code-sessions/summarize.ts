@@ -97,6 +97,8 @@ async function fetchSessionsNeedingSummary(supabase: Db, userId: string, limit: 
     .select("id, title, files_touched, cwd")
     .eq("user_id", userId)
     .is("summary", null)
+    // Migration 141: an archived session has no turns here; a summary from none would be a permanent placeholder.
+    .is("archived_at", null)
     // Sub-agent sessions (089) get no LLM summary of their own for now.
     .is("parent_source_session_id", null)
     .order("started_at", { ascending: true })

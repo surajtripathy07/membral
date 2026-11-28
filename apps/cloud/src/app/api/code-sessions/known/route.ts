@@ -15,6 +15,8 @@
 //           An older CLI re-uploading a changed session writes its lower
 //           version back, so a newer CLI re-imports that session once more
 //           (correct; it loops only if two CLIs keep alternating).
+//           An archived row (migration 141) ignores actions_version, so a
+//           parser upgrade never pulls an unchanged archived transcript back.
 //           A row mid-import (content_hash still the "" pending sentinel,
 //           lib/code-sessions/import.ts) is never reported as known.
 //
@@ -64,6 +66,8 @@ interface StoredRow {
   actions_version: unknown;
   /** props.open_upload: a Stop-hook upload of a still-open session; never "known" so the closing upload runs. */
   open_upload?: unknown;
+  /** Migration 141: set while the session's turns live in Storage. */
+  archived_at?: string | null;
 }
 
 function chunkIds(ids: string[]): string[][] {
@@ -144,7 +148,10 @@ export const POST = withRoute(
       const row = stored.get(`${probe.source}\u0000${probe.source_session_id}`);
       if (!row || !row.content_hash) return; // absent, or mid-import (pending sentinel)
       if (row.open_upload === true) return; // stamped open: the closing upload / sweep must re-send it
-      if (isKnownStoredSession(probe, row)) known.push(index);
+      // An archived, unchanged session is known whatever its parser version: re-sending it for a parser bump would
+      // pull its whole transcript back into Postgres (migration 141). Changed content (a resumed session) still re-sends.
+      const probeForRow = row.archived_at ? { ...probe, actions_version: undefined } : probe;
+      if (isKnownStoredSession(probeForRow, row)) known.push(index);
     });
 
     return NextResponse.json({ known });

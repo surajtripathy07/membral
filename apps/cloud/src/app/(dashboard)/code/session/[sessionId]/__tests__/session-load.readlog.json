@@ -4,7 +4,7 @@
     "table": "code_sessions",
     "op": "select",
     "payload": {
-      "columns": "id, code_project_id, title, summary, git_branch, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, source, source_session_id, parent_source_session_id, props, code_projects(display_name, repo_identity)",
+      "columns": "id, code_project_id, title, summary, git_branch, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, source, source_session_id, parent_source_session_id, props, archived_at, code_projects(display_name, repo_identity)",
       "modifiers": [
         "maybeSingle"
       ]

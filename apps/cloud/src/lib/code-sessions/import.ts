@@ -40,6 +40,8 @@ interface ExistingSessionRow {
   code_project_id: string;
   turn_count: number | null;
   props: Record<string, unknown> | null;
+  /** Migration 141: set while the session's turns live in Storage. */
+  archived_at?: string | null;
 }
 
 interface ExistingProjectRow {
@@ -118,7 +120,10 @@ export async function importCodeSession(
     // not short-circuit here, or the new parser output would never land. The
     // re-import writes props.actions_version (buildSessionProps), so the next
     // /known check answers "known" and it does not loop.
-    const staleParser = needsParserRefresh(existing?.props?.actions_version, session.actionsVersion);
+    // Migration 141: an archived session is not re-imported for a parser bump alone (that would pull the whole
+    // transcript back into Postgres); /known reports it as known for the same reason. New content still re-imports.
+    const staleParser =
+      !existing?.archived_at && needsParserRefresh(existing?.props?.actions_version, session.actionsVersion);
     // An open (Stop-hook) upload stamps props.open_upload; a later non-open upload of identical content (SessionEnd,
     // sweep) must NOT short-circuit, or the session would never be queued for extraction (the route queues only
     // "imported" sessions). It re-imports once, which clears the stamp.
@@ -286,7 +291,7 @@ async function findExistingSession(
 ): Promise<ExistingSessionRow | null> {
   const res = await supabase
     .from("code_sessions")
-    .select("id, content_hash, code_project_id, turn_count, props")
+    .select("id, content_hash, code_project_id, turn_count, props, archived_at")
     .eq("user_id", userId)
     .eq("source", source)
     .eq("source_session_id", sourceSessionId)
