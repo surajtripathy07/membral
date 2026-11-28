@@ -25,6 +25,7 @@ import { checkFeature, type FeatureCheckReason } from "../feature-flags";
 import { LlmClient } from "../llm/client";
 import { resolveCostCapConfig, resolveModelConfig } from "../llm/config";
 import { checkMonthlyCeiling, createSpendLedger } from "../llm/spend-ledger";
+import { isLocalMode } from "../local/mode";
 import { log } from "../log";
 import { checkGlobalCeilings, type GlobalCeilingReason, globalHeadroomUsd } from "../memory/global-ceiling";
 import { type BuildCodeGraphResult, buildCodeGraphForUser } from "./code-graph";
@@ -44,6 +45,8 @@ export interface SynthesizeCodeDimensionDeps {
   supabase: Db;
   llm: LlmClient;
   userId: string;
+  /** Rebuild the user's code graphs in this pass. Defaults to the local stack only; hosted rebuilds in the daily cron. */
+  rebuildCodeGraph?: boolean;
 }
 
 /**
@@ -62,7 +65,11 @@ export async function synthesizeCodeDimension(
   const rollup = await rollupCodeProjects(deps);
   // Only projects whose rollup changed this run: an unchanged rollup would embed to the same vector (cross-links.ts).
   const crossLinks = await matchCodeProjectCrossLinks({ ...deps, projectIds: rollup.rolledUpIds });
-  const codeGraph = await buildCodeGraphForUser(deps.supabase, deps.userId);
+  // Hosted rebuilds graphs once a day in the cron (buildCodeGraphNightly): rebuilding every project after every
+  // import batch exhausted the database's Disk IO budget with ~14 parallel sessions (Nov 2026). The local stack has
+  // no IO budget and no daily cron, so it keeps the per-import rebuild.
+  const codeGraph =
+    (deps.rebuildCodeGraph ?? isLocalMode()) ? await buildCodeGraphForUser(deps.supabase, deps.userId) : [];
   const costUsd = summarize.costUsd + rollup.costUsd;
 
   log.info("code_dimension_synthesize complete", {

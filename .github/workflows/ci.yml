@@ -113,6 +113,15 @@ jobs:
       # network failure in `next build` can't fail this job either.
       NEXT_FONT_GOOGLE_MOCKED_RESPONSES: ${{ github.workspace }}/apps/cloud/test/next-font-google-mock.cjs
     steps:
+      # main went red on be9675a (run 42820328829): `supabase start` failed with
+      # "failed to bind host port 0.0.0.0:54322: address already in use". Linux
+      # hands out outbound (ephemeral) ports from 32768-60999 by default, so an
+      # npm or image-pull connection can sit on one of the stack's 5432x ports
+      # just as Docker publishes it. Moving the ephemeral range above them, before
+      # any network traffic in this job, keeps those ports free.
+      - name: Keep ephemeral ports off the local Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="55000 65535"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

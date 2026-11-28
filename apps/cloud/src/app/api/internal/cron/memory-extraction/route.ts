@@ -31,11 +31,17 @@
 // code_projects.props.patterns (derivePatternsNightly) — same guards: time
 // budget, failure logged into the summary, never a non-200.
 //
+// Disk IO incident, Nov 2026: last, it rebuilds the code graph of every
+// project an import touched in the last day and a half
+// (buildCodeGraphNightly). Hosted no longer rebuilds graphs per import batch;
+// same guards as above.
+//
 // AUTH: same as /api/internal/cron/advance — Vercel Cron sends
 // `Authorization: Bearer $CRON_SECRET`; 503 when CRON_SECRET is unset, 403
 // on a mismatch.
 import { type NextRequest, NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api/auth";
+import { type BuildCodeGraphNightlySummary, buildCodeGraphNightly } from "@/lib/code-sessions/code-graph";
 import { log } from "@/lib/log";
 import { CRON_TIME_BUDGET_MS, kickExtraction } from "@/lib/memory/extraction-kick";
 import { type DerivePatternsSummary, derivePatternsNightly } from "@/lib/patterns/derive";
@@ -94,6 +100,23 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Code graphs of the projects imported into since yesterday (moved here from the per-import synthesis pass).
+  let codeGraph: BuildCodeGraphNightlySummary | null = null;
+  let codeGraphError: string | null = null;
+  if (Date.now() - startedAt > CRON_TIME_BUDGET_MS) {
+    codeGraphError = "skipped: time budget";
+    log.warn("cron/memory-extraction: code graph rebuild skipped — time budget spent");
+  } else {
+    try {
+      codeGraph = await buildCodeGraphNightly(supabase, { deadlineMs: startedAt + CRON_TIME_BUDGET_MS });
+    } catch (err) {
+      codeGraphError = err instanceof Error ? err.message : String(err);
+      log.error("cron/memory-extraction: code graph rebuild failed — the earlier steps still ran", {
+        err: codeGraphError,
+      });
+    }
+  }
+
   const summary = {
     ...kickSummary,
     reconciled_ensured: reconciled?.ensured ?? 0,
@@ -109,6 +132,10 @@ export async function GET(req: NextRequest) {
     patterns_drafted: patterns?.drafted ?? 0,
     patterns_failed_users: patterns?.failedUsers ?? 0,
     patterns_error: patternsError,
+    code_graph_projects: codeGraph?.projects ?? 0,
+    code_graph_failed: codeGraph?.failed ?? 0,
+    code_graph_skipped_time_budget: codeGraph?.skippedTimeBudget ?? 0,
+    code_graph_error: codeGraphError,
   };
   log.info("cron/memory-extraction: done", { ...summary, duration_ms: Date.now() - startedAt });
   return NextResponse.json({ ok: true, ...summary });

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeSupabase } from "@membral/test-kit";
 import { describe, expect, it } from "vitest";
-import { buildCodeGraphForProject, buildCodeGraphForUser } from "../code-graph";
+import { buildCodeGraphForProject, buildCodeGraphForUser, buildCodeGraphNightly } from "../code-graph";
 import { importCodeSession } from "../import";
 import type { RawCodeSessionPayload } from "../payload";
 
@@ -467,6 +467,38 @@ describe("code-graph.ts — buildCodeGraphForUser", () => {
     const results = await buildCodeGraphForUser(db.asClient(), USER_ID);
     expect(results).toHaveLength(2);
     expect(db.getRows("code_kg_nodes").filter((n) => n.node_type === "project")).toHaveLength(2);
+  });
+});
+
+describe("code-graph.ts — buildCodeGraphNightly (hosted daily cron, Disk IO incident Nov 2026)", () => {
+  it("rebuilds only projects an import touched inside the window, across users", async () => {
+    const db = new FakeSupabase();
+    const recent = await seedProject(db, [makeSession({ sourceSessionId: "s1", repo: REPO })]);
+    const old = await seedProject(db, [
+      makeSession({
+        sourceSessionId: "s2",
+        contentHash: "hash-old",
+        repo: { remoteUrl: "https://github.com/acme/old-repo.git" },
+      }),
+    ]);
+    const oldRow = db.getRows("code_projects").find((p) => p.id === old);
+    if (oldRow) oldRow.updated_at = "2026-01-01T00:00:00.000Z";
+
+    const summary = await buildCodeGraphNightly(db.asClient());
+
+    expect(summary).toEqual({ projects: 1, failed: 0, skippedTimeBudget: 0 });
+    const projectNodes = db.getRows("code_kg_nodes").filter((n) => n.node_type === "project");
+    expect(projectNodes.map((n) => n.code_project_id)).toEqual([recent]);
+  });
+
+  it("stops at the deadline and counts what it skipped", async () => {
+    const db = new FakeSupabase();
+    await seedProject(db, [makeSession({ sourceSessionId: "s1", repo: REPO })]);
+
+    const summary = await buildCodeGraphNightly(db.asClient(), { deadlineMs: Date.now() - 1 });
+
+    expect(summary).toEqual({ projects: 0, failed: 0, skippedTimeBudget: 1 });
+    expect(db.getRows("code_kg_nodes")).toHaveLength(0);
   });
 });
 
