@@ -71,9 +71,25 @@ describe("synthesizeCodeDimension", () => {
   beforeEach(() => {
     callOrder.length = 0;
     vi.clearAllMocks();
+    // The local stack keeps the per-import graph rebuild; hosted moved it to the daily cron (see the test below).
+    vi.stubEnv("MEMBRAL_LOCAL", "1");
+    vi.stubEnv("VERCEL", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  it("ORCHESTRATOR ORDERING: runs summarize -> rollup -> cross-links -> code-graph, in that order", async () => {
+  it("HOSTED: skips the code-graph rebuild, which the daily cron does (Disk IO incident, Nov 2026)", async () => {
+    vi.stubEnv("MEMBRAL_LOCAL", "");
+    const deps = { supabase: {} as never, llm: {} as never, userId: "user-1" };
+    const result = await synthesizeCodeDimension(deps);
+
+    expect(callOrder).toEqual(["summarize", "rollup", "cross-links"]);
+    expect(buildCodeGraphForUser).not.toHaveBeenCalled();
+    expect(result.codeGraph).toEqual([]);
+  });
+
+  it("LOCAL ORCHESTRATOR ORDERING: runs summarize -> rollup -> cross-links -> code-graph, in that order", async () => {
     const deps = { supabase: {} as never, llm: {} as never, userId: "user-1" };
     const result = await synthesizeCodeDimension(deps);
 

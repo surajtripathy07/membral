@@ -43,6 +43,14 @@ vi.mock("@/lib/patterns/derive", () => ({
   },
 }));
 
+const mockCodeGraph = vi.fn();
+vi.mock("@/lib/code-sessions/code-graph", () => ({
+  buildCodeGraphNightly: (...args: unknown[]) => {
+    order.push("code-graph");
+    return mockCodeGraph(...args);
+  },
+}));
+
 import { GET } from "../route";
 
 const req = () =>
@@ -70,7 +78,7 @@ describe("GET /api/internal/cron/memory-extraction (R3-M1 reconcile)", () => {
   it("derives per-project patterns after user_stats and reports the counts in the summary (P9)", async () => {
     mockReconcile.mockResolvedValue({ users: 1, ensured: 0, requeued: 0, failedUsers: 0 });
     const res = await GET(req());
-    expect(order).toEqual(["reconcile", "list", "stats", "patterns"]);
+    expect(order).toEqual(["reconcile", "list", "stats", "patterns", "code-graph"]);
     expect(mockPatterns).toHaveBeenCalledTimes(1);
     expect(mockPatterns.mock.calls[0][1]).toMatchObject({ deadlineMs: expect.any(Number) });
     expect(await res.json()).toMatchObject({
@@ -182,7 +190,7 @@ describe("GET /api/internal/cron/memory-extraction — kick-only mode and per-us
       vi.clearAllMocks();
       order.length = 0;
       const res = await GET(kickReq(q));
-      expect(order).toEqual(["reconcile", "list", "stats", "patterns"]);
+      expect(order).toEqual(["reconcile", "list", "stats", "patterns", "code-graph"]);
       expect(mockReconcile).toHaveBeenCalledTimes(1);
       expect(mockStats).toHaveBeenCalledTimes(1);
       expect(mockPatterns).toHaveBeenCalledTimes(1);

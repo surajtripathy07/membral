@@ -439,7 +439,7 @@ describe("code-session isolation (ADR 0021 Q2/Q4, ADR 0023 Q3) — P1c SYNTHESIZ
     );
 
     const llm = makeFakeLlm();
-    const result = await synthesizeCodeDimension({ supabase: client, llm, userId });
+    const result = await synthesizeCodeDimension({ supabase: client, llm, userId, rebuildCodeGraph: true });
 
     // Sanity: the pass actually did something (not a vacuous no-op run).
     expect(result.summarize.processed).toBe(1);

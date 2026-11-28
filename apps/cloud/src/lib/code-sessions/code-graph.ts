@@ -170,6 +170,58 @@ function omitUndefined(obj: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+/** Hours of project activity the nightly rebuild looks back over: a day, plus slack for a late or skipped run. */
+export const CODE_GRAPH_NIGHTLY_WINDOW_HOURS = 36;
+
+export interface BuildCodeGraphNightlySummary {
+  projects: number;
+  failed: number;
+  skippedTimeBudget: number;
+}
+
+/**
+ * Hosted daily cron step: rebuild the graph of every project an import touched
+ * in the last CODE_GRAPH_NIGHTLY_WINDOW_HOURS (bumpCodeProject stamps
+ * code_projects.updated_at on every import), one project at a time, inside the
+ * caller's deadline. Replaces the per-import rebuild on hosted: that rebuilt
+ * every project of the user after every import batch, and with ~14 parallel
+ * sessions it exhausted the database's Disk IO budget (Nov 2026). The local
+ * stack still rebuilds per import (synthesize.ts), since its database has no
+ * IO budget and no daily cron. A project's failure is logged and counted.
+ */
+export async function buildCodeGraphNightly(
+  supabase: Db,
+  opts: { deadlineMs?: number; now?: Date; windowHours?: number } = {},
+): Promise<BuildCodeGraphNightlySummary> {
+  const now = opts.now ?? new Date();
+  const sinceIso = new Date(
+    now.getTime() - (opts.windowHours ?? CODE_GRAPH_NIGHTLY_WINDOW_HOURS) * 3_600_000,
+  ).toISOString();
+  const projects = await selectAllRows<{ id: string; user_id: string }>((from, to) =>
+    supabase.from("code_projects").select("id, user_id").gte("updated_at", sinceIso).order("id").range(from, to),
+  );
+  const summary: BuildCodeGraphNightlySummary = { projects: 0, failed: 0, skippedTimeBudget: 0 };
+  for (let i = 0; i < projects.length; i++) {
+    if (opts.deadlineMs !== undefined && Date.now() > opts.deadlineMs) {
+      summary.skippedTimeBudget = projects.length - i;
+      break;
+    }
+    const project = projects[i];
+    try {
+      await buildCodeGraphForProject(supabase, project.user_id, project.id);
+      summary.projects++;
+    } catch (err) {
+      summary.failed++;
+      log.warn("code_graph nightly rebuild failed for one project — continuing with the rest", {
+        user_id: project.user_id,
+        code_project_id: project.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return summary;
+}
+
 // Single-flight guard (F3): two overlapping rebuilds of the SAME project
 // within this process (e.g. an import's fire-and-forget synthesize racing
 // the launchd sweep hitting the same server) join the one already in
