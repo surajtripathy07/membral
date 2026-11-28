@@ -130,12 +130,12 @@ describe("normalizeConversation", () => {
     const conv = normalizeConversation({
       source: "grok",
       source_id: "1",
-      title: null as unknown as never,
+      title: null,
       created_at: null,
       updated_at: null,
       model: null,
-      messages: null as unknown as never,
-      metadata: null as unknown as never,
+      messages: null,
+      metadata: null,
     });
 
     expect(conv.title).toBe("Untitled");
