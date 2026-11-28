@@ -14,7 +14,7 @@
 // (fail-closed on a stale id), so a client-supplied project/session id can only
 // ever resolve WITHIN the bound, never escape it.
 
-import { loadArchivedTurns } from "@/lib/code-sessions/archive";
+import { loadArchivedTurns } from "@/lib/code-sessions/archive-format";
 import { getFirstUserMessages } from "@/lib/code-sessions/queries";
 import { sessionDisplayTitle } from "@/lib/code-sessions/view";
 import type { Db } from "@/lib/db/types";

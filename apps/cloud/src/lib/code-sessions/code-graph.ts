@@ -45,7 +45,7 @@ import type { RawSubAgent, RawUsage } from "@membral/core";
 import type { Db } from "@/lib/db/types";
 import { log } from "../log";
 import { selectAllRows } from "../util/pagination";
-import type { ArchivedGraphTurn } from "./archive";
+import type { ArchivedGraphTurn } from "./archive-format";
 import { computeCost } from "./price-table";
 
 export type CodeKgNodeType = "project" | "session" | "file" | "tool" | "subagent";

@@ -85,20 +85,20 @@ afterEach(() => {
 });
 
 describe("encodeArchive / decodeArchive", () => {
-  it("round-trips every column, oldest turn first", () => {
+  it("round-trips every column, oldest turn first", async () => {
     const turns = [turn(2, { props: { toolUseId: "t2" } }), turn(0), turn(1, { text: null })];
     const { body, sha256, bytes } = encodeArchive(S, turns);
     expect(bytes).toBe(body.length);
-    expect(sha256).toBe(sha256Hex(body));
-    const back = decodeArchive(body, S);
+    expect(sha256).toBe(await sha256Hex(body));
+    const back = await decodeArchive(body, S);
     expect(back.map((t) => t.idx)).toEqual([0, 1, 2]);
     expect(back[2].props).toEqual({ toolUseId: "t2" });
     expect(back[1].text).toBeNull();
   });
 
-  it("refuses an object written for another session", () => {
+  it("refuses an object written for another session", async () => {
     const { body } = encodeArchive(S, [turn(0)]);
-    expect(() => decodeArchive(body, "other")).toThrow(/another session/);
+    await expect(decodeArchive(body, "other")).rejects.toThrow(/another session/);
   });
 });
 
@@ -313,5 +313,14 @@ describe("archivedTurnsForPage", () => {
     expect(p.window).toBeDefined();
     expect(p.turns.some((t) => t.idx === 300)).toBe(true);
     expect(p.turns.every((t) => t.idx >= (p.window?.from ?? 0) && t.idx <= (p.window?.to ?? 0))).toBe(true);
+  });
+});
+
+describe("archive-format stays client-safe", () => {
+  it("imports nothing from node:", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const src = readFileSync(fileURLToPath(new URL("../archive-format.ts", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/from "node:/);
   });
 });

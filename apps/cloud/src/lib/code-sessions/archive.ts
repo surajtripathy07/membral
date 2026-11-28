@@ -13,51 +13,42 @@
 //      count still matches what was uploaded.
 // Nothing runs unless MEMBRAL_ARCHIVE_TURNS=1, and never in local mode (no Storage there).
 //
-// Readers: loadArchivedTurns() serves an archived session's turns to the session page, get_code_session and
+// Readers: loadArchivedTurns() (archive-format.ts, the node-free read side) serves an archived session's turns to the session page, get_code_session and
 // session_summary. A re-import of an archived session brings it back to Postgres (migration 141's
 // import_code_session_turns), and /known reports an archived session as known so a parser bump doesn't re-send it.
 import { createHash } from "node:crypto";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import type { Db } from "@/lib/db/types";
 import { archiveTurnsAfterDays, archiveTurnsEnabled } from "@/lib/env";
 import { isLocalMode } from "@/lib/local/mode";
 import { log } from "@/lib/log";
 import { verifyRecords } from "@/lib/memory/verify";
 import { selectAllRows } from "@/lib/util/pagination";
+import {
+  ARCHIVE_BUCKET,
+  ARCHIVE_FORMAT_VERSION,
+  ARCHIVE_SESSIONS_PER_RUN,
+  type ArchivedTurn,
+  type ArchiveHeader,
+  archiveStoragePath,
+  decodeArchive,
+  downloadArchiveObject,
+  graphTurnsFrom,
+  sha256Hex,
+} from "./archive-format";
 
-export const ARCHIVE_BUCKET = "session-archives";
-export const ARCHIVE_FORMAT_VERSION = 1;
-/** Sessions archived per cron run at most; the backlog drains over a few nights instead of one long burst of IO. */
-export const ARCHIVE_SESSIONS_PER_RUN = 300;
-
-/** One stored turn, exactly the code_session_turns columns a reader can ask for. */
-export interface ArchivedTurn {
-  idx: number;
-  role: string | null;
-  kind: string | null;
-  text: string | null;
-  tool_name: string | null;
-  file_path: string | null;
-  ts: string | null;
-  props: Record<string, unknown> | null;
-}
-
-/** code-graph.ts's ToolUseTurnRow fields, minus session_id (the archive row carries it). */
-export interface ArchivedGraphTurn {
-  tool_name: string | null;
-  file_path: string | null;
-  props: Record<string, unknown>;
-}
-
-interface ArchiveHeader {
-  membral_archive: number;
-  session_id: string;
-  turn_count: number;
-}
-
-export function archiveStoragePath(userId: string, sessionId: string): string {
-  return `${userId}/${sessionId}.jsonl.gz`;
-}
+export {
+  ARCHIVE_BUCKET,
+  ARCHIVE_FORMAT_VERSION,
+  ARCHIVE_SESSIONS_PER_RUN,
+  type ArchivedGraphTurn,
+  type ArchivedTurn,
+  archiveStoragePath,
+  decodeArchive,
+  graphTurnsFrom,
+  loadArchivedTurns,
+  sha256Hex,
+} from "./archive-format";
 
 /** Header line, then one JSON turn per line, gzip'd. */
 export function encodeArchive(
@@ -85,82 +76,7 @@ export function encodeArchive(
     );
   }
   const body = gzipSync(Buffer.from(`${lines.join("\n")}\n`, "utf8"), { level: 9 });
-  return { body, sha256: sha256Hex(body), bytes: body.length };
-}
-
-/** Inverse of encodeArchive; throws on a wrong format, session or turn count rather than serve a partial transcript. */
-export function decodeArchive(body: Buffer, sessionId: string): ArchivedTurn[] {
-  const lines = gunzipSync(body)
-    .toString("utf8")
-    .split("\n")
-    .filter((l) => l.length > 0);
-  if (lines.length === 0) throw new Error("archive: empty object");
-  const header = JSON.parse(lines[0]) as Partial<ArchiveHeader>;
-  if (header.membral_archive !== ARCHIVE_FORMAT_VERSION) {
-    throw new Error(`archive: unsupported format ${String(header.membral_archive)}`);
-  }
-  if (header.session_id !== sessionId) throw new Error("archive: object belongs to another session");
-  const turns = lines.slice(1).map((l) => JSON.parse(l) as ArchivedTurn);
-  if (turns.length !== header.turn_count) {
-    throw new Error(`archive: header says ${String(header.turn_count)} turns, object holds ${turns.length}`);
-  }
-  return turns.sort((a, b) => a.idx - b.idx);
-}
-
-export function sha256Hex(body: Buffer): string {
-  return createHash("sha256").update(body).digest("hex");
-}
-
-/** The tool_use rows the code graph folds, reduced to the props it reads (code-graph.ts, "fold tool_use turns"). */
-export function graphTurnsFrom(turns: readonly ArchivedTurn[]): ArchivedGraphTurn[] {
-  const out: ArchivedGraphTurn[] = [];
-  for (const t of turns) {
-    if (t.kind !== "tool_use") continue;
-    const p = t.props ?? {};
-    const props: Record<string, unknown> = {};
-    if (typeof p.mcpServer === "string") props.mcpServer = p.mcpServer;
-    if (typeof p.mcpTool === "string") props.mcpTool = p.mcpTool;
-    if (typeof p.editHunks === "number") props.editHunks = p.editHunks;
-    if (typeof p.resultType === "string") props.resultType = p.resultType;
-    out.push({ tool_name: t.tool_name, file_path: t.file_path, props });
-  }
-  return out;
-}
-
-interface ArchiveRow {
-  session_id: string;
-  storage_path: string;
-  sha256: string;
-  turn_count: number;
-}
-
-/**
- * An archived session's turns from Storage, oldest first, or null when the session is not archived (its turns, if
- * any, are in code_session_turns). Throws when the object is missing or fails its checksum.
- */
-export async function loadArchivedTurns(
-  supabase: Db,
-  userId: string,
-  sessionId: string,
-): Promise<ArchivedTurn[] | null> {
-  const { data, error } = await supabase
-    .from("code_session_archives")
-    .select("session_id, storage_path, sha256, turn_count")
-    .eq("user_id", userId)
-    .eq("session_id", sessionId)
-    .maybeSingle();
-  if (error) throw new Error(`loadArchivedTurns: ${error.message}`);
-  const row = data as ArchiveRow | null;
-  if (!row) return null;
-  const body = await downloadObject(supabase, row.storage_path);
-  if (sha256Hex(body) !== row.sha256) throw new Error(`loadArchivedTurns: checksum mismatch for session ${sessionId}`);
-  return decodeArchive(body, sessionId);
-}
-
-async function downloadObject(supabase: Db, path: string): Promise<Buffer> {
-  const { data, error } = await supabase.storage.from(ARCHIVE_BUCKET).download(path);
-  if (error || !data) throw new Error(`archive download failed for ${path}: ${error?.message ?? "no data"}`);
-  return Buffer.from(await data.arrayBuffer());
+  return { body, sha256: createHash("sha256").update(body).digest("hex"), bytes: body.length };
 }
 
 async function readAllTurns(supabase: Db, userId: string, sessionId: string): Promise<ArchivedTurn[]> {
@@ -248,9 +164,9 @@ export async function archiveSession(supabase: Db, userId: string, sessionId: st
     .upload(path, body, { contentType: "application/gzip", upsert: true });
   if (up.error) throw new Error(`archive upload failed for ${path}: ${up.error.message}`);
 
-  const back = await downloadObject(supabase, path);
-  if (sha256Hex(back) !== sha256) throw new Error(`archive read-back checksum mismatch for ${path}`);
-  if (decodeArchive(back, sessionId).length !== turns.length)
+  const back = await downloadArchiveObject(supabase, path);
+  if ((await sha256Hex(back)) !== sha256) throw new Error(`archive read-back checksum mismatch for ${path}`);
+  if ((await decodeArchive(back, sessionId)).length !== turns.length)
     throw new Error(`archive read-back turn count mismatch for ${path}`);
 
   const memoriesUpdated = await storeMemoryVerdicts(supabase, userId, sessionId);
