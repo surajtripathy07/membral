@@ -12,6 +12,8 @@ interface Row {
   ended_at: string | null;
   content_hash: string;
   open_upload?: boolean | null;
+  actions_version?: number | null;
+  archived_at?: string | null;
 }
 let table: Row[] = [];
 const inCalls: string[][] = [];
@@ -135,6 +137,24 @@ describe("POST /api/code-sessions/known", () => {
       makeRequest({ sessions: [probe("open", 4, "2026-02-01T00:05:00Z"), probe("closed", 4, "2026-02-01T00:05:00Z")] }),
     );
     expect(await res.json()).toEqual({ known: [1] });
+  });
+
+  it("lists an unchanged ARCHIVED session even when the probe carries a newer parser version (migration 141)", async () => {
+    table = [
+      row("arch", 4, "2026-02-01T00:05:00Z", { actions_version: 1, archived_at: "2026-11-01T00:00:00Z" }),
+      row("hot", 4, "2026-02-01T00:05:00Z", { actions_version: 1 }),
+      row("arch-changed", 4, "2026-02-01T00:05:00Z", { actions_version: 1, archived_at: "2026-11-01T00:00:00Z" }),
+    ];
+    const res = await POST(
+      makeRequest({
+        sessions: [
+          { ...probe("arch", 4, "2026-02-01T00:05:00Z"), actions_version: 9 },
+          { ...probe("hot", 4, "2026-02-01T00:05:00Z"), actions_version: 9 },
+          { ...probe("arch-changed", 6, "2026-02-01T00:09:00Z"), actions_version: 9 },
+        ],
+      }),
+    );
+    expect(await res.json()).toEqual({ known: [0] });
   });
 
   it("lists a session whose turn_count and ended_at (to the second) match the stored row", async () => {

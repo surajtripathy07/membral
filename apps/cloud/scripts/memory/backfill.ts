@@ -433,7 +433,9 @@ async function fetchCandidates(
     let q = supabase
       .from("code_sessions")
       .select("id, code_project_id, props, started_at")
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      // Migration 141: an archived session has no turns here; re-extracting it would retire its memories and issues.
+      .is("archived_at", null);
     if (opts.projectId) q = q.eq("code_project_id", opts.projectId);
     if (opts.excludeProjectId) q = q.neq("code_project_id", opts.excludeProjectId);
     return q.order("started_at", { ascending: true }).range(from, to);

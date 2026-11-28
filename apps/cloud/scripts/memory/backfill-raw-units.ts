@@ -324,7 +324,12 @@ async function readAll<T>(
 /** The user's sessions, newest first (extraction recency convention), after --since/--session/--limit. */
 export async function listSessions(db: Db, args: Pick<Args, "userId" | "since" | "sessionId" | "limit">): Promise<SessionRow[]> {
   const rows = await readAll<SessionRow>((from, to) => {
-    let q = db.from("code_sessions").select("id, content_hash, started_at").eq("user_id", args.userId);
+    // Migration 141: skip archived sessions; with no turns here their units would be replaced with none.
+    let q = db
+      .from("code_sessions")
+      .select("id, content_hash, started_at")
+      .eq("user_id", args.userId)
+      .is("archived_at", null);
     if (args.sessionId) q = q.eq("id", args.sessionId);
     if (args.since) q = q.gte("started_at", new Date(Date.parse(args.since)).toISOString());
     return q

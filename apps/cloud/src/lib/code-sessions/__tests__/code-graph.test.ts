@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeSupabase } from "@membral/test-kit";
 import { describe, expect, it } from "vitest";
+import { graphTurnsFrom } from "../archive";
 import { buildCodeGraphForProject, buildCodeGraphForUser, buildCodeGraphNightly } from "../code-graph";
 import { importCodeSession } from "../import";
 import type { RawCodeSessionPayload } from "../payload";
@@ -690,5 +691,68 @@ describe("code-graph.ts — F6: code_sessions.files_touched is a fallback File-n
     expect(touchedEdges).toHaveLength(1);
     expect(touchedEdges[0].weight).toBe(3); // the turn's editHunks, not the files_touched-seeded 0
     expect((touchedEdges[0].props as Record<string, unknown>).edit_count).toBe(3);
+  });
+});
+
+describe("code-graph.ts — archived sessions (migration 141)", () => {
+  it("a rebuild keeps an archived session's file and tool edges from its archive row's graph_turns", async () => {
+    const db = new FakeSupabase();
+    const sessions = [1, 2].map((i) =>
+      makeSession({
+        sourceSessionId: `s${i}`,
+        contentHash: `hash-${i}`,
+        startedAt: `2026-07-0${i}T10:00:00.000Z`,
+        endedAt: `2026-07-0${i}T10:05:00.000Z`,
+        turns: [
+          { idx: 0, role: "user", kind: "prose", text: "Edit the file", ts: `2026-07-0${i}T10:00:00.000Z` },
+          {
+            idx: 1,
+            role: "assistant",
+            kind: "tool_use",
+            toolName: "Edit",
+            filePath: `/home/dev/acme-webapp/src/only-in-${i}.ts`,
+            toolUseId: `toolu_edit_${i}`,
+            resultType: "create",
+            editHunks: 3,
+            ts: `2026-07-0${i}T10:01:00.000Z`,
+          },
+        ],
+        toolCounts: { Edit: 1 },
+      }),
+    );
+    const codeProjectId = await seedProject(db, sessions);
+    await buildCodeGraphForProject(db.asClient(), USER_ID, codeProjectId);
+    const fileKeys = () =>
+      db
+        .getRows("code_kg_nodes")
+        .filter((n) => n.node_type === "file")
+        .map((n) => n.key)
+        .sort();
+    expect(fileKeys()).toEqual(["src/only-in-1.ts", "src/only-in-2.ts"]);
+
+    // Archive s1 the way archive_code_session_turns does: turns out, compact graph rows kept on the archive row.
+    const s1 = db.getRows("code_sessions").find((r) => r.source_session_id === "s1") as Record<string, unknown>;
+    const turns = db.getRows("code_session_turns");
+    const s1Turns = turns.filter((t) => t.session_id === s1.id);
+    db.tables.code_session_archives = [
+      { session_id: s1.id, user_id: USER_ID, graph_turns: graphTurnsFrom(s1Turns as never) },
+    ];
+    db.tables.code_session_turns = turns.filter((t) => t.session_id !== s1.id);
+    s1.archived_at = "2026-11-28T00:00:00.000Z";
+
+    await buildCodeGraphForProject(db.asClient(), USER_ID, codeProjectId);
+    expect(fileKeys()).toEqual(["src/only-in-1.ts", "src/only-in-2.ts"]);
+    const edit = db.getRows("code_kg_nodes").find((n) => n.node_type === "tool" && n.label === "Edit");
+    expect(edit?.session_count).toBe(2);
+    const touched = db
+      .getRows("code_kg_edges")
+      .filter((e) => e.rel_type === "touched")
+      .map((e) => (e.props as Record<string, unknown>).edit_count);
+    expect(touched).toEqual([3, 3]);
+
+    // Without the archive row the same rebuild drops s1's file: the row is what keeps it.
+    db.tables.code_session_archives = [];
+    await buildCodeGraphForProject(db.asClient(), USER_ID, codeProjectId);
+    expect(fileKeys()).toEqual(["src/only-in-2.ts"]);
   });
 });

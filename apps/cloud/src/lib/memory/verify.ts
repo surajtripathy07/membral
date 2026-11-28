@@ -52,6 +52,12 @@ export interface VerifiableRecord {
   ref: string | null;
   /** Review v6 R2-m4: `'user'` = written by the user-turn pass — re-checked under the same user-turns-only constraint. */
   extraction_pass?: string | null;
+  /**
+   * The row's stored `session_memories.verified`. Served as the verdict ONLY when the record's session is archived
+   * (migration 141: its turns are in Storage, so there is nothing to re-check against); archive.ts re-checked and
+   * stored it against the turns just before they moved. Absent = false.
+   */
+  stored_verified?: boolean;
 }
 
 export interface VerifyOutcome {
@@ -243,6 +249,21 @@ async function fetchAllTurns(
   return bySession;
 }
 
+/** The archived sessions (migration 141) among `sessionIds`, chunked at IN_CHUNK. Empty input reads nothing. */
+async function fetchArchivedSessionIds(supabase: Db, sessionIds: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const ids of chunk(sessionIds, IN_CHUNK)) {
+    const { data, error } = await supabase
+      .from("code_sessions")
+      .select("id")
+      .in("id", ids)
+      .not("archived_at", "is", null);
+    if (error) throw new Error(error.message);
+    for (const row of (data ?? []) as { id: string }[]) out.add(row.id);
+  }
+  return out;
+}
+
 /** What one `verifyRecords` call read -- for the per-phase timing log. */
 export interface VerifyStats {
   /** Records decided from their cited turn alone. */
@@ -251,6 +272,8 @@ export interface VerifyStats {
   full_session: number;
   /** Turn rows read in total. */
   turns_read: number;
+  /** Records of archived sessions, served their stored verdict (migration 141). */
+  archived?: number;
 }
 
 /**
@@ -296,6 +319,25 @@ export async function verifyRecords(
     else pending.push(rec);
   }
 
+  // Migration 141: a session with none of its cited turns in Postgres may be archived. Its records take the verdict
+  // stored at archive time instead of failing against an empty session. One query, only for such sessions.
+  let archivedServed = 0;
+  if (pending.length > 0) {
+    const noTurns = [...new Set(pending.map((r) => r.code_session_id))].filter((id) => !cited.has(id));
+    const archived = await fetchArchivedSessionIds(supabase, noTurns);
+    if (archived.size > 0) {
+      const stillPending: VerifiableRecord[] = [];
+      for (const rec of pending) {
+        if (archived.has(rec.code_session_id)) {
+          results.set(rec.id, { verified: rec.stored_verified === true, turn_idx: rec.turn_idx, reason: null });
+          archivedServed++;
+        } else stillPending.push(rec);
+      }
+      pending.length = 0;
+      pending.push(...stillPending);
+    }
+  }
+
   if (pending.length > 0) {
     const full = await fetchAllTurns(supabase, [...new Set(pending.map((r) => r.code_session_id))], expectedTurns);
     for (const turns of full.values()) turnsRead += turns.length;
@@ -303,8 +345,9 @@ export async function verifyRecords(
   }
 
   if (stats) {
-    stats.targeted = records.length - pending.length;
+    stats.targeted = records.length - pending.length - archivedServed;
     stats.full_session = pending.length;
+    if (archivedServed > 0) stats.archived = archivedServed;
     stats.turns_read = turnsRead;
   }
   return results;
@@ -691,6 +734,7 @@ export async function rankAndServe(
       text: r.text,
       quote: r.quote,
       ref: r.ref,
+      stored_verified: r.verified,
     })),
     0,
     verifyStats,

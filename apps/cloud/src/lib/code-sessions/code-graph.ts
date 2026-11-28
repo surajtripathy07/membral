@@ -39,11 +39,13 @@
 // get wrong. Mirrors the same "replace on re-import" semantics `import.ts`'s
 // `replaceTurns` already uses for turns (turns have no downstream id
 // dependents, so a plain delete+insert is still fine there).
+
 import { randomUUID } from "node:crypto";
 import type { RawSubAgent, RawUsage } from "@membral/core";
 import type { Db } from "@/lib/db/types";
 import { log } from "../log";
 import { selectAllRows } from "../util/pagination";
+import type { ArchivedGraphTurn } from "./archive";
 import { computeCost } from "./price-table";
 
 export type CodeKgNodeType = "project" | "session" | "file" | "tool" | "subagent";
@@ -315,6 +317,22 @@ async function buildCodeGraphForProjectInner(
         .range(from, to),
     );
     turns.push(...chunkTurns);
+    // Migration 141: an archived session's tool_use rows are kept, compacted, on its archive row, so a rebuild still
+    // reproduces its file/tool edges instead of deleting them as stale.
+    const archived = await selectAllRows<{ session_id: string; graph_turns: ArchivedGraphTurn[] | null }>((from, to) =>
+      supabase
+        .from("code_session_archives")
+        .select("session_id, graph_turns")
+        .eq("user_id", userId)
+        .in("session_id", idChunk)
+        .order("session_id")
+        .range(from, to),
+    );
+    for (const a of archived) {
+      for (const g of a.graph_turns ?? []) {
+        turns.push({ session_id: a.session_id, tool_name: g.tool_name, file_path: g.file_path, props: g.props ?? {} });
+      }
+    }
   }
 
   const nodes: CodeKgNodeRow[] = [];

@@ -76,6 +76,7 @@ async function fetchOpenBlockers(supabase: Db, userId: string, projectId: string
       text: r.text,
       quote: r.quote,
       ref: r.ref,
+      stored_verified: r.verified,
     })),
   );
   const ctx = await buildServeContext(supabase, userId, rows);

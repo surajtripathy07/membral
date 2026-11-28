@@ -22,6 +22,7 @@
 // spend, it was produced alongside it.
 
 import type { RawUsage } from "@membral/core";
+import { loadArchivedTurns } from "@/lib/code-sessions/archive";
 import { computeCost } from "@/lib/code-sessions/price-table";
 import type { Db } from "@/lib/db/types";
 import { isFreshBlocker } from "@/lib/domain/blockers";
@@ -85,6 +86,8 @@ interface CodeSessionRow {
   tool_count: number;
   files_touched: string[] | null;
   props: Record<string, unknown> | null;
+  /** Migration 141: set while the session's turns live in Storage. */
+  archived_at?: string | null;
 }
 
 async function resolveSession(
@@ -94,7 +97,7 @@ async function resolveSession(
   args: SessionSummaryArgs,
 ): Promise<CodeSessionRow | null> {
   const cols =
-    "id, code_project_id, git_branch, model, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, props";
+    "id, code_project_id, git_branch, model, started_at, ended_at, duration_seconds, turn_count, user_turn_count, tool_count, files_touched, props, archived_at";
 
   if (args.session_id) {
     const { data, error } = await supabase
@@ -193,6 +196,7 @@ export async function sessionSummary(
       text: r.text,
       quote: r.quote,
       ref: r.ref,
+      stored_verified: r.verified,
     })),
   );
   const ctx = await buildServeContext(supabase, userId, liveRows);
@@ -205,7 +209,13 @@ export async function sessionSummary(
     byThread.set(key, arr);
   }
 
-  const filesByIdx = (turnRows ?? []) as { idx: number; file_path: string }[];
+  let filesByIdx = (turnRows ?? []) as { idx: number; file_path: string }[];
+  if (filesByIdx.length === 0 && session.archived_at) {
+    const archived = await loadArchivedTurns(supabase, userId, session.id);
+    filesByIdx = (archived ?? [])
+      .filter((t): t is typeof t & { file_path: string } => t.file_path !== null)
+      .map((t) => ({ idx: t.idx, file_path: t.file_path }));
+  }
   const filesInRange = (lo: number, hi: number): string[] => {
     const set = new Set<string>();
     for (const t of filesByIdx) if (t.idx >= lo && t.idx <= hi) set.add(t.file_path);

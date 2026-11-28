@@ -97,6 +97,8 @@ async function main(): Promise<void> {
     let q = supabase
       .from("code_sessions")
       .select("id, user_id, started_at, content_hash, props, code_projects(repo_identity)")
+      // Migration 141: an archived session has no turns here, so its refs would be replaced with none.
+      .is("archived_at", null)
       .order("started_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(PAGE);
