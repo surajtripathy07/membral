@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `membral up` on a machine with no server build offers to download the prebuilt server for that CLI version from the GitHub release, checks its sha256 against the release's `SHA256SUMS`, and runs it, so `npx membral up` installs and starts Membral in one command with no Docker. `--no-download` turns it off. A new `server-release` workflow (run by hand) builds the server for macOS and Linux on arm64 and x64 and attaches it to a draft release.
 - `membral mcp`, a stdio MCP server in `@membral/cli`, with a slim non-root `Dockerfile.mcp` (#20).
 - `excludePathPatterns` in `sync.json` to skip scratch projects when syncing sessions (#17).
 - Semantic chat search on local embedding families (#30).

@@ -1,0 +1,82 @@
+# Builds the standalone server (`scripts/local/build-server.mjs --pack`) on each platform `membral up` can download
+# it for, and attaches the tarballs plus SHA256SUMS to a DRAFT GitHub release tagged v<CLI version>. Nothing is
+# public until a maintainer publishes that draft (Releases > Edit > Publish), so running this workflow ships nothing.
+# `membral up` on a machine with no server build fetches
+#   https://github.com/<repo>/releases/download/v<version>/SHA256SUMS
+#   https://github.com/<repo>/releases/download/v<version>/membral-server-<version>-<os>-<arch>.tgz
+# and refuses a tarball whose sha256 is not in SHA256SUMS (packages/cli/src/server-download.ts).
+# Run it from the Actions tab (workflow_dispatch) on the commit to release, after bumping packages/cli/package.json.
+name: server-release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: server-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+          - { runner: macos-14, target: darwin-arm64 }
+          - { runner: macos-13, target: darwin-x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build and pack the server
+        run: node scripts/local/build-server.mjs --pack --pack-dest dist
+      - name: Check the tarball name matches this target
+        run: ls dist/membral-server-*-${{ matrix.target }}.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.target }}
+          path: dist/membral-server-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  draft-release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: server-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum membral-server-*.tgz | tee SHA256SUMS
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./packages/cli/package.json').version")"
+          tag="v${version}"
+          if gh release view "$tag" --json isDraft -q .isDraft >/tmp/draft 2>/dev/null; then
+            if [ "$(cat /tmp/draft)" != "true" ]; then
+              echo "Release $tag is already published; bump packages/cli/package.json first." >&2
+              exit 1
+            fi
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" \
+              --notes "Prebuilt servers for \`membral up\` (no Docker). Publish this draft to make them downloadable."
+          fi
+          gh release upload "$tag" dist/membral-server-*.tgz dist/SHA256SUMS --clobber

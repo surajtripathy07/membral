@@ -36,6 +36,12 @@ import {
 } from "./local-stack.js";
 import { createPrompter } from "./prompt.js";
 import {
+  type DownloadServerArgs,
+  downloadedServerDir,
+  downloadServer,
+  SERVER_DOWNLOAD_HINT,
+} from "./server-download.js";
+import {
   buildServerEnv,
   defaultExec,
   defaultSpawn,
@@ -62,6 +68,7 @@ const VIA_LABEL: Record<ServerVia, string> = {
   env: "from MEMBRAL_SERVER_DIR",
   checkout: "from the checkout this CLI runs from",
   package: "from the @membral/server package next to this CLI",
+  download: "downloaded from the Membral release",
 };
 
 /** This CLI's version from its package.json; undefined in a bundle that has none. */
@@ -71,6 +78,13 @@ function readCliVersion(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** "musl" on musl Linux (no prebuilt server), else undefined. */
+function linuxLibc(): string | undefined {
+  if (process.platform !== "linux") return undefined;
+  const header = (process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
+  return header && !header.glibcVersionRuntime ? "musl" : undefined;
 }
 
 export const HEALTH_TIMEOUT_MS = 120_000;
@@ -92,6 +106,10 @@ export interface UpCommandDeps extends LocalDeps {
   isTTY?: boolean;
   /** `logs -f`: stream appended bytes until interrupted. */
   follow?: (path: string) => Promise<void>;
+  /** Asks a yes/no question (default: the terminal prompt). */
+  confirm?: (question: string) => Promise<boolean>;
+  /** Fetches the prebuilt server when none is found; tests only. */
+  downloadServer?: (a: DownloadServerArgs) => Promise<{ dir: string } | { error: string }>;
 }
 
 export interface UpCommandOptions {
@@ -101,6 +119,8 @@ export interface UpCommandOptions {
   yes?: boolean;
   noSweep?: boolean;
   email?: string;
+  /** Never download the prebuilt server; fail when none is found (`--no-download`). */
+  noDownload?: boolean;
 }
 
 interface Ctx {
@@ -230,10 +250,32 @@ export async function upCommand(opts: UpCommandOptions = {}, deps: UpCommandDeps
 
   const cwd = deps.cwd ?? process.cwd();
   const selfUrl = deps.selfUrl ?? import.meta.url;
-  const server = findServerDir({ flag: opts.serverDir, env: ctx.env, cwd, selfUrl });
+  const cliVersion = deps.cliVersion ?? readCliVersion();
+  const downloaded = cliVersion ? downloadedServerDir(cliVersion, deps.home) : undefined;
+  let server = findServerDir({ flag: opts.serverDir, env: ctx.env, cwd, selfUrl, downloaded });
+  // No build on this machine and none named: offer the prebuilt one from this version's release (one-command
+  // install). An explicit --server-dir / MEMBRAL_SERVER_DIR that is wrong stays an error.
+  if ("error" in server && !opts.serverDir && !ctx.env.MEMBRAL_SERVER_DIR && !opts.noDownload && cliVersion) {
+    const interactive = deps.isTTY ?? Boolean(process.stdin.isTTY);
+    const ok =
+      opts.yes === true ||
+      !interactive ||
+      (await (deps.confirm ?? defaultConfirm)(
+        `No local server build found. Download the prebuilt server for v${cliVersion} (${SERVER_DOWNLOAD_HINT}) from the Membral GitHub release? [y/N] `,
+      ));
+    if (ok) {
+      const got = await (deps.downloadServer ?? downloadServer)({
+        version: cliVersion,
+        home: deps.home,
+        fetchImpl: ctx.fetchImpl,
+        libc: linuxLibc(),
+      });
+      server = "error" in got ? { error: `${got.error}\n${server.error}` } : { dir: got.dir, via: "download" };
+    }
+  }
   if ("error" in server) return fail(server.error);
   console.log(`Server dir: ${server.dir} (${VIA_LABEL[server.via]})`);
-  const mismatch = versionMismatchWarning(deps.cliVersion ?? readCliVersion(), readServerVersion(server.dir));
+  const mismatch = versionMismatchWarning(cliVersion, readServerVersion(server.dir));
   if (mismatch) console.error(mismatch);
 
   // Files: .env with the same secrets as rung one, pgdata/, logs/

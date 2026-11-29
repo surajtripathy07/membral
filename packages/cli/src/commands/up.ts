@@ -14,6 +14,7 @@ export const upCmd: Command = {
       yes: boolFlag(flags, "yes"),
       noSweep: boolFlag(flags, "no-sweep"),
       email: stringFlag(flags, "email"),
+      noDownload: boolFlag(flags, "no-download"),
     });
   },
   help: HELP.up,
