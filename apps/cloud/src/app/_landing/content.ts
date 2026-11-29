@@ -134,7 +134,10 @@
 //   with their own account: README.md "Install in detail".
 // - Open source, MIT: LICENSE.
 // Start
-// - The command is `npx membral local up` (apps/cloud/src/lib/install-command.ts): it starts the stack, prints the URL and an API key, and runs setup: setup steps (sign in, scan agents,
+// - The command is `npx membral up` (quickStartCommand in apps/cloud/src/lib/install-command.ts): it starts the server, prints the URL and a
+//   sign-in password once, saves the API key to the "local" profile without printing it (local-command.ts provisionAndSetup;
+//   local-command.test.ts "password once, key never"), and runs setup; without `claude` on PATH, setup prints the
+//   `claude mcp add-json` line with the key in it (configure.ts, "not found on PATH"). Setup steps (sign in, scan agents,
 //   choose projects, first import, MCP): packages/cli/src/help.ts "membral setup".
 // - Node 22.5 or newer: packages/cli/package.json "engines". Built from packages/cli: apps/cloud/package.json
 //   "prebuild" (packages/cli/scripts/pack.mjs --out public/membral-cli.tgz). MIT: LICENSE.
@@ -164,7 +167,11 @@ export const PROOF_LABEL = "README, Proof";
 // - Fig. 4 measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
 //   main sessions and 302,385 excerpts), recorded in the build brief; full method belongs on /proof.
 // - Fig. 5 record: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
-// - Start steps: README.md "Run it locally", steps 1 to 4.
+// - Start steps: README.md "Run it locally". The model comes first because the server reads .env only when it starts
+//   (up-command.ts spawns it with that env; a second `up` only prints status). claude-code needs both `claude` on PATH
+//   and CLAUDE_CODE_OAUTH_TOKEN (server-launch.ts buildServerEnv; claude-code-provider.ts fails closed without it).
+// - Session-start note: only recent-work lines carry a session id; blocker and gotcha lines do not (current-work.ts).
+//   The note is built per request and not stored, so only its source records are searchable (preamble.ts, preamble route).
 export const HEADLINE = "Your coding agent can answer from what your past sessions found.";
 
 // The full proof: a question only past sessions could answer, as a text receipt (shown on /proof).
@@ -361,12 +368,12 @@ export const HARNESS_LINKS: Record<string, string> = {
 export const HANDOFF = {
   kicker: "the session-start note",
   heading: "Every session starts where the last one stopped.",
-  body: "When a session starts, Membral gives the agent a short note: the last session's handoff, what was done on this branch and in this repo in the last 7 days, fresh blockers and the repo's newest gotchas. Each line names the session to open. No file to write, nothing to remember.",
+  body: "When a session starts, Membral gives the agent a short note: the last session's handoff, what was done on this branch and in this repo in the last 7 days, fresh blockers and the repo's newest gotchas. Each piece of recent work names the session to open. No file to write, nothing to remember.",
   rows: [
     { k: "Written by", v: "Membral, from the sessions' own records" },
     { k: "Holds", v: "the last handoff, recent work, blockers, gotchas" },
     { k: "Served", v: "at the start of every session, in every connected agent" },
-    { k: "Found", v: "by search from any later session" },
+    { k: "Built", v: "fresh each time, from records any later session can search" },
     { k: "Your part", v: "nothing" },
   ],
 };
@@ -413,18 +420,13 @@ export const START = {
     "Node 22.5 or newer on macOS or Linux. Docker is optional. Extraction runs on your own Claude Code login, or on any OpenAI-compatible endpoint you set, including a local one.",
   steps: [
     {
-      title: "Start it.",
-      code: "npx membral up",
-      body: "It runs the whole server as one process with an embedded Postgres. The first run downloads the prebuilt server for your machine (70 to 90 MB) from the GitHub release and checks it against the release's SHA256SUMS. It prints the URL and an API key, and connects the agents it finds. Extraction uses claude when it is on your PATH.",
-    },
-    {
-      title: "Pick an extraction model, if claude is not on your PATH.",
-      body: "Put one choice in ~/.membral/local/.env (run mkdir -p ~/.membral/local first):",
+      title: "Pick an extraction model.",
+      body: "Put one choice in ~/.membral/local/.env before the first start (run mkdir -p ~/.membral/local first). To change it later, run npx membral down, then npx membral up again.",
       options: [
         {
           label: "Claude subscription",
           code: "CLAUDE_CODE_OAUTH_TOKEN=<from claude setup-token>",
-          note: "When claude is on your PATH and no other choice is set, up selects the claude-code provider for you.",
+          note: "Needs claude on your PATH too. With no other choice set, up then selects the claude-code provider.",
         },
         { label: "API key", code: "OPENAI_API_KEY=...", note: "Or OPENROUTER_API_KEY." },
         {
@@ -433,6 +435,11 @@ export const START = {
           note: "A 7B+ model such as qwen2.5:7b, run with this.",
         },
       ],
+    },
+    {
+      title: "Start it.",
+      code: "npx membral up",
+      body: "It runs the whole server as one process with an embedded Postgres. The first run downloads the prebuilt server for your machine (70 to 90 MB) from the GitHub release and checks it against the release's SHA256SUMS. It prints the URL and a sign-in password, saves an API key to your local profile, and connects the agents it finds.",
     },
     {
       title: "Or run it in Docker, for large stores.",
@@ -445,7 +452,7 @@ export const START = {
     },
   ],
   noteCommand: "npx membral up",
-  note: " prints the URL and an API key (in Docker, a sign-in password too). Treat that output as a secret.",
+  note: " prints the URL and a sign-in password, shown once. When claude is not on your PATH, it also prints a claude mcp add-json line that holds your API key. Treat that output as a secret.",
   remove:
     "npx membral down stops it; the data stays in ~/.membral/local/pgdata. In Docker, npx membral local down --wipe deletes the store.",
   signup: { text: "Or create an account first", href: "/signup" },
