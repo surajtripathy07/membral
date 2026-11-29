@@ -90,14 +90,14 @@ describe("paginateConversation", () => {
     expect(second.data.next_start).toBeNull();
   });
 
-  it("clamps max_chars to [5000, 200000] and defaults to 60000", () => {
+  it("clamps max_chars to [5000, 60000] and defaults to 60000", () => {
     expect(clampMaxChars(undefined)).toBe(DEFAULT_MAX_CHARS);
     expect(clampMaxChars(1)).toBe(MIN_MAX_CHARS);
     expect(clampMaxChars(10_000_000)).toBe(MAX_MAX_CHARS);
     expect(clampMaxChars(Number.NaN)).toBe(DEFAULT_MAX_CHARS);
     expect(clampMaxChars(12_345.9)).toBe(12_345);
     const { data } = paginateConversation(convo(Array(100).fill(3_000)), { maxChars: 10_000_000 });
-    expect(data.returned).toEqual({ start: 0, end: 66 });
+    expect(data.returned).toEqual({ start: 0, end: 20 }); // 20 × 3,000 = the 60,000 ceiling
   });
 
   it("negative start is treated as 0; start past the end returns no messages and a note", () => {
