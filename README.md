@@ -1,12 +1,14 @@
 # Membral
 
-A local memory store for coding agents. Every decision and learning it extracts keeps its verbatim quote and links
-back to the session turn it came from, and your agents search it over MCP.
+Memory for coding agents that picks up where your last session left off. When a session starts, Membral tells the
+agent what was done on this branch and in this repo lately, what is blocked and what tripped you up before. Every
+decision and learning keeps its verbatim quote and links back to the session turn it came from.
 
 Membral runs on your machine, as one process (`npx membral up`) or in Docker. It saves your coding-agent sessions (Claude Code, Codex, opencode, Copilot,
 Antigravity) in one store, extracts the decisions, learnings and outcomes, and keeps each one tied to its source: the
 exact words said, and the turn to open (`get_code_session` with a `turn`) to read what was around them. An agent can
-check a recalled fact against the transcript instead of trusting a summary.
+check a recalled fact against the transcript instead of trusting a summary. Agents search past decisions and your
+saved ChatGPT and Claude.ai chats over MCP.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![membral MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/surajtripathy07/membral/badges/score.svg)](https://glama.ai/mcp/servers/surajtripathy07/membral)
@@ -37,7 +39,7 @@ flowchart LR
   cli["membral CLI<br/>hooks · 20-min sweep · import"]
   ext["Chrome extension"]
 
-  subgraph stack["Your machine · membral local up (Docker)"]
+  subgraph stack["Your machine · membral up, or membral local up in Docker"]
     direction TB
     api["Membral app<br/>API · dashboard"]
     mcp["MCP server<br/>memory_search · get_code_session · …"]
@@ -62,7 +64,7 @@ flowchart LR
   api <-->|text in, vectors out| emb
   agents <-->|MCP tool calls| mcp
   mcp <-->|search| db
-  api -->|preamble · prompt lookup| cli
+  api -->|session-start preamble · prompt lookup if on| cli
   cli -->|added to the agent's context| agents
   api -->|dashboard| you
 
@@ -76,17 +78,23 @@ uploads them. Chats come in through the Chrome extension or an export file.
 new turns to an extraction model and stores the decisions, learnings and outcomes that come back. A local embedding
 model turns text into vectors so search can compare meaning.
 
-**Back to your agent.** Agents search over MCP. The CLI adds a preamble at session start and, in Claude Code,
-matching records at each prompt. The dashboard shows everything stored.
+**Back to your agent.** At session start the CLI adds a short preamble: what was done on this branch and in this
+repo in the last 7 days, fresh blockers and the repo's newest gotchas, each with the session to open. Agents also
+search over MCP. In Claude Code, matching records at each prompt are available but off by default
+(`membral setup --prompt-recall`). The dashboard shows everything stored.
 
 ## What it does
 
+- A session-start preamble for every supported agent: recent work on the branch and in the repo, fresh blockers and
+  gotchas, so a new session picks up where the last one stopped. Claude Code can also look up records at each
+  prompt, off by default.
+- Extracts decisions, learnings and outcomes, each with its quote and a link to the session turn.
 - One store for sessions from every agent, in one shape: turns, models, token usage, tools, files and sub-agents.
-- Extracts decisions, learnings and outcomes, each with its quote and a link to the session.
 - Searches by meaning, with keyword search as the fallback.
-- MCP tools (`memory_search`, `memory_recall`, `get_code_session`) for any MCP-capable agent. Clients that only speak stdio can run `membral mcp`.
-- A session-start preamble and, in Claude Code only, prompt-time lookup.
-- ChatGPT and Claude.ai chats saved next to your coding sessions, and a dashboard to browse it all.
+- MCP tools (`memory_search`, `memory_recall`, `get_code_session`, `search_conversations`) for any MCP-capable
+  agent. Clients that only speak stdio can run `membral mcp`.
+- ChatGPT and Claude.ai chats saved next to your coding sessions, which agents can search and open, and a dashboard
+  to browse it all.
 
 It is not live state: whether a PR is merged or what is deployed is checked in your forge. One store per person;
 no team or admin controls yet.
@@ -170,7 +178,7 @@ It syncs ChatGPT and Claude.ai chats to your local stack.
 | Antigravity | yes | yes | yes | yes |
 
 Capture reads the agent's transcripts. Sync is `membral sessions` plus the sweep. MCP is search by the agent. The
-preamble is added at session start. The per-prompt lookup is Claude Code only. A Claude Code plugin is an
+preamble is added at session start. The per-prompt lookup is Claude Code only and off by default. A Claude Code plugin is an
 alternative to the CLI hooks ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#claude-code-plugin)).
 
 ## Where your data goes
