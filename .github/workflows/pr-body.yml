@@ -1,0 +1,27 @@
+name: PR body
+
+# A PR that changes what Membral does must update the copy that describes it, or say why not: the "Visible
+# surfaces" section of the PR template. Re-runs when the body is edited.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  visible-surfaces:
+    name: visible surfaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    # Bot PRs (dependency updates) don't use the template.
+    if: github.event.pull_request.user.type != 'Bot'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The body goes in through env, never interpolated into the script.
+      - run: node scripts/check-visible-surfaces.mjs
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
