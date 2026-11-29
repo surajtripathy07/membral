@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Hosted memory extraction keeps most of each user's monthly budget for their own sessions: sub-agent sessions may spend at most a quarter of it (`MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE`, default 0.25). Before, sub-agent transcripts took most extraction runs and the budget could run out before the month did.
+- A top-level session skipped because the month's budget ran out is queued again by the daily reconcile once the next month starts. Before, it was never read.
+
 ## [0.3.2] - 2026-11-29
 
 ### Added

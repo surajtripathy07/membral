@@ -38,12 +38,14 @@ import {
   MEMORY_QUEUE_TABLE,
   MEMORY_RUN_DEADLINE_MS,
   MEMORY_SPEND_PASSES,
+  MEMORY_SUBAGENT_SHARE_REASON,
   processNextMemoryExtraction,
   reconcileMemoryExtractionQueue,
   resetNoModelLogForTests,
   resolveMemoryBackfillMaxAgeDays,
   resolveMemoryBackfillSessions,
   resolveMemoryLlmTimeoutMs,
+  resolveMemorySubagentBudgetShare,
   sessionGrewSinceExtraction,
   startOfUtcMonthIso,
 } from "../extraction-queue";
@@ -2133,5 +2135,142 @@ describe("issue #339: a reply cut off at the output token limit", () => {
     expect(r).toMatchObject({ sessionsProcessed: 1, stopReason: "windows_failed" });
     const touched = [queue(world, "s1"), queue(world, "s2")].find((q) => q.attempts === 1);
     expect(touched).toMatchObject({ status: "pending", attempts: 1, last_reason: "windows_failed" });
+  });
+});
+
+describe("sub-agent sessions get a share of the monthly budget; the rest is kept for top-level sessions", () => {
+  function markSubagent(world: World, id: string) {
+    const row = world.rows.code_sessions.find((r) => r.id === id);
+    if (!row) throw new Error(`no session ${id}`);
+    row.parent_source_session_id = "parent-1";
+  }
+
+  it("skips a sub-agent session once the month's spend reaches its share ($0.50 of $2 by default)", async () => {
+    const world = makeWorld(["s1"], { monthSpend: () => 0.5 });
+    markSubagent(world, "s1");
+    const step = await processNextMemoryExtraction("u1", { now: NOW });
+    expect(step).toMatchObject({
+      outcome: "skipped_budget",
+      reason: MEMORY_SUBAGENT_SHARE_REASON,
+      continueChain: false,
+    });
+    expect(queue(world, "s1")).toMatchObject({ status: "skipped_budget", last_reason: MEMORY_SUBAGENT_SHARE_REASON });
+    expect(mockCreateCostGuardedLlm).not.toHaveBeenCalled();
+  });
+
+  it("a top-level session at the same spend is still extracted", async () => {
+    makeWorld(["s1"], { monthSpend: () => 0.5 });
+    guardOk();
+    const step = await processNextMemoryExtraction("u1", { now: NOW });
+    expect(step).toMatchObject({ outcome: "done", sessionId: "s1" });
+  });
+
+  it("caps a sub-agent session at what is left of its share", async () => {
+    const world = makeWorld(["s1"], { monthSpend: () => 0.45 });
+    markSubagent(world, "s1");
+    guardOk();
+    await processNextMemoryExtraction("u1", { now: NOW });
+    expect((mockCreateCostGuardedLlm.mock.calls[0][2] as { capUsdOverride: number }).capUsdOverride).toBeCloseTo(
+      0.05,
+      10,
+    );
+  });
+
+  it("MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE sets the share; a bad value falls back to 0.25", async () => {
+    expect(resolveMemorySubagentBudgetShare({})).toBe(0.25);
+    expect(resolveMemorySubagentBudgetShare({ MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: "1" })).toBe(1);
+    expect(resolveMemorySubagentBudgetShare({ MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: "0" })).toBe(0);
+    expect(resolveMemorySubagentBudgetShare({ MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: "1.5" })).toBe(0.25);
+    expect(resolveMemorySubagentBudgetShare({ MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: "lots" })).toBe(0.25);
+
+    const world = makeWorld(["s1"], { monthSpend: () => 0.5 });
+    markSubagent(world, "s1");
+    guardOk();
+    const step = await processNextMemoryExtraction("u1", {
+      now: NOW,
+      env: { MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: "1" },
+    });
+    expect(step).toMatchObject({ outcome: "done", sessionId: "s1" });
+  });
+
+  it("open (self-hosted) mode has no share either", async () => {
+    mockGetAppMode.mockResolvedValue("open");
+    const world = makeWorld(["s1"], { monthSpend: () => 99 });
+    markSubagent(world, "s1");
+    guardOk();
+    const step = await processNextMemoryExtraction("u1", { now: NOW });
+    expect(step.outcome).toBe("done");
+  });
+});
+
+describe("reconcile retries top-level sessions skipped for budget in an earlier month", () => {
+  const NOW_R = new Date("2026-10-02T03:30:00.000Z");
+
+  function session(id: string, overrides: Partial<Row> = {}): Row {
+    return {
+      id,
+      user_id: "u1",
+      turn_count: 10,
+      ended_at: "2026-09-29T10:00:00.000Z",
+      started_at: "2026-09-29T09:00:00.000Z",
+      created_at: "2026-09-29T10:01:00.000Z",
+      checkpoint: null,
+      uncovered: null,
+      source: "claude-code",
+      source_session_id: id,
+      parent_source_session_id: null,
+      ...overrides,
+    };
+  }
+
+  it("requeues last month's skipped_budget top-level rows, not this month's, and not sub-agent rows", async () => {
+    const rows: Record<string, Row[]> = {
+      code_sessions: [
+        session("s-main-old"),
+        session("s-main-new"),
+        session("s-child-old", { parent_source_session_id: "s-main-old" }),
+        session("s-skipped-other"),
+      ],
+      memory_extraction_queue: [
+        queueRow("s-main-old", {
+          status: "skipped_budget",
+          last_reason: "monthly_budget_exhausted",
+          updated_at: "2026-09-29T11:00:00.000Z",
+        }),
+        queueRow("s-main-new", {
+          status: "skipped_budget",
+          last_reason: "monthly_budget_exhausted",
+          updated_at: "2026-10-01T09:00:00.000Z",
+        }),
+        queueRow("s-child-old", {
+          status: "skipped_budget",
+          last_reason: "subagent_share_reached",
+          updated_at: "2026-09-29T11:00:00.000Z",
+        }),
+        queueRow("s-skipped-other", {
+          status: "skipped",
+          last_reason: "disabled",
+          updated_at: "2026-09-29T11:00:00.000Z",
+        }),
+      ],
+    };
+    const args: Record<string, unknown>[] = [];
+    const rpcs = queueRpcs(rows);
+    fakeSupabase = makeFakeSupabase(rows, {
+      rpc: {
+        memory_extraction_enqueue: (a) => {
+          args.push(a);
+          return rpcs.memory_extraction_enqueue(a);
+        },
+      },
+    });
+    const summary = await reconcileMemoryExtractionQueue(fakeSupabase, { env: {}, now: NOW_R });
+    expect(summary).toMatchObject({ requeued: 1, ensured: 0, failedUsers: 0 });
+    expect(args).toEqual([{ p_user: "u1", p_requeue: ["s-main-old"], p_ensure: [] }]);
+    const byId = Object.fromEntries(rows.memory_extraction_queue.map((r) => [r.session_id, r]));
+    expect(byId["s-main-old"]).toMatchObject({ status: "pending", attempts: 0 });
+    expect(byId["s-main-new"].status).toBe("skipped_budget");
+    expect(byId["s-child-old"].status).toBe("skipped_budget");
+    expect(byId["s-skipped-other"].status).toBe("skipped");
   });
 });
