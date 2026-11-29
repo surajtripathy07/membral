@@ -10,13 +10,18 @@ today's defaults correctly. The numbers decide the order; the code decides what 
 
 ## 1. Pull the aggregates (read-only, counts only)
 
-The query is `scripts/usage/aggregates.sql`. It returns one JSON row and never reads record text, quotes or titles.
+The query is `scripts/usage/aggregates.sql`. It selects only the columns its counts need (no record text, quotes,
+titles, summaries or tool arguments) and returns one JSON row.
 Run it against whichever stores you can reach. Never write, restart or change config to get them.
 
 - **Local stack (`membral local up`, Docker):**
   `docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=60000' membral-db-1 psql -U postgres -d postgres -At < scripts/usage/aggregates.sql`
-  (`membral local status` names the containers if the project name differs.)
-- **No-Docker stack (`membral up`):** the embedded Postgres under `~/.membral/local`; connect read-only the same way.
+  The container is `<compose project>-db-1`: `membral-db-1` for the default stack, `<name>-db-1` for one started
+  with `--project <name>`.
+- **No-Docker stack (`membral up`):** not supported here. Its store is PGlite opened inside the server process
+  (`apps/cloud/src/lib/local/store/boot.ts`), with no database socket, and the data directory has a single-owner
+  lock. Do not open `~/.membral/local/pgdata` beside the running server; review the Docker or hosted store instead,
+  and say the no-Docker store was not read.
 - **Hosted store:** run the same SQL read-only through the Supabase connector (`execute_sql`) on the maintainer's
   hosted project. Ask which project if more than one is listed; never put its ref or keys in the repo.
 
@@ -41,8 +46,8 @@ Answer in a few lines, from the numbers:
 
 - `README.md`: the opening and "What it does" lead with the surface that lands; the per-prompt lookup is described as
   off by default (`membral setup --prompt-recall`); the quick start is `npx membral up` with Docker optional.
-- membral.me: copy in `apps/cloud/src/app/_landing/content.ts`, order in `apps/cloud/src/app/page.tsx`, hero command
-  from `quickStartCommand()` in `apps/cloud/src/lib/install-command.ts`. Same three checks; each changed sentence
+- membral.me: copy in `apps/cloud/src/app/_landing/content.ts`, order in `apps/cloud/src/app/page.tsx`, and the hero
+  command, which `page.tsx` takes from a function in `apps/cloud/src/lib/install-command.ts`. Same three checks; each changed sentence
   updates its SOURCES line in content.ts. The page states no money, speed-up or percentage figure.
 - Glama (`https://glama.ai/mcp/servers/surajtripathy07/membral`): its tool list matches
   `packages/core/src/mcp-tool-manifest.ts`, and `server.json` carries the current package version. A stale listing is
