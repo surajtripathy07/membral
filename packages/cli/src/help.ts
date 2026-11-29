@@ -430,7 +430,7 @@ It runs one batch at a time against the app, prints progress, and can be
 stopped with Ctrl-C and rerun: finished rows are never redone.`,
 
   up: `Usage
-  membral up [--port <n>] [--server-dir <dir>] [--foreground] [--email <addr>] [--yes] [--no-sweep]
+  membral up [--port <n>] [--server-dir <dir>] [--foreground] [--email <addr>] [--yes] [--no-sweep] [--no-download]
 
 Runs the whole server on this machine as one process, with no Docker: the
 Membral app on an embedded Postgres (PGlite) keeping its data in
@@ -440,7 +440,11 @@ local user and an API key, saves the "local" profile, makes it active, and
 points hooks and MCP at it. A second \`up\` while it runs just prints status.
 
 The server build is looked up in --server-dir, then MEMBRAL_SERVER_DIR, then
-apps/cloud/.next/standalone of the checkout you run this from.
+apps/cloud/.next/standalone of the checkout you run this from, then one
+downloaded earlier to ~/.membral/server. With none of these, \`up\` offers to
+download the prebuilt server for this version (70 to 90 MB) from the Membral
+GitHub release, checked against the release's SHA256SUMS (macOS and Linux,
+arm64 and x64; --yes, or no terminal, downloads without asking).
 Extraction uses \`claude\` when it is on PATH; otherwise put an API key in
 ~/.membral/local/.env (it stays off without one).
 
@@ -450,7 +454,8 @@ Flags
   --foreground        Stay attached; Ctrl-C stops the server
   --email <addr>      Local user's email (default you@membral.local)
   --yes               Accept setup defaults (implied when stdin is not a terminal)
-  --no-sweep          Don't schedule the backstop sweep`,
+  --no-sweep          Don't schedule the backstop sweep
+  --no-download       Never download the prebuilt server`,
 
   down: `Usage
   membral down [--wipe [--yes]]

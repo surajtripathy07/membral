@@ -249,11 +249,20 @@ describe("up", () => {
     expect(spawned).toHaveLength(0);
   });
 
-  it("fails clearly when no server build is found", async () => {
+  it("fails clearly when no server build is found and the download is declined", async () => {
+    const download = vi.fn();
     await upCommand(
       {},
-      deps({ fetchImpl: healthFetch().impl, selfUrl: pathToFileURL(join(dir, "bare", "index.js")).href }),
+      deps({
+        fetchImpl: healthFetch().impl,
+        selfUrl: pathToFileURL(join(dir, "bare", "index.js")).href,
+        home: dir,
+        cliVersion: "0.9.0",
+        confirm: async () => false,
+        downloadServer: download,
+      }),
     );
+    expect(download).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(err()).toMatch(/build:local-server.*--server-dir.*MEMBRAL_SERVER_DIR/s);
     expect(spawned).toHaveLength(0);
@@ -482,5 +491,100 @@ describe("logs", () => {
     await logsCommand({}, deps());
     expect(process.exitCode).toBe(1);
     expect(err()).toMatch(/No server log yet/);
+  });
+});
+
+describe("up: prebuilt server download", () => {
+  const bare = () => pathToFileURL(join(dir, "bare", "index.js")).href;
+
+  it("with no terminal, downloads the server for this CLI version and starts it", async () => {
+    const download = vi.fn(async () => ({ dir: serverDir }));
+    await upCommand(
+      {},
+      deps({
+        fetchImpl: healthFetch().impl,
+        selfUrl: bare(),
+        home: dir,
+        cliVersion: "0.9.0",
+        isTTY: false,
+        downloadServer: download,
+      }),
+    );
+    expect(download).toHaveBeenCalledWith(expect.objectContaining({ version: "0.9.0", home: dir }));
+    expect(out()).toContain(`Server dir: ${serverDir} (downloaded from the Membral release)`);
+    expect(spawned).toHaveLength(1);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("asks first in a terminal, naming the version and the size", async () => {
+    const asked: string[] = [];
+    await upCommand(
+      {},
+      deps({
+        fetchImpl: healthFetch().impl,
+        selfUrl: bare(),
+        home: dir,
+        cliVersion: "0.9.0",
+        confirm: async (q) => {
+          asked.push(q);
+          return true;
+        },
+        downloadServer: async () => ({ dir: serverDir }),
+      }),
+    );
+    expect(asked[0]).toMatch(/v0\.9\.0.*MB.*GitHub release/);
+    expect(spawned).toHaveLength(1);
+  });
+
+  it("a failed download fails with its reason and the build-it-yourself help", async () => {
+    await upCommand(
+      { yes: true },
+      deps({
+        fetchImpl: healthFetch().impl,
+        selfUrl: bare(),
+        home: dir,
+        cliVersion: "0.9.0",
+        downloadServer: async () => ({ error: "Release v0.9.0 has no prebuilt server yet." }),
+      }),
+    );
+    expect(process.exitCode).toBe(1);
+    expect(err()).toMatch(/no prebuilt server yet[\s\S]*build:local-server/);
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("never downloads with --no-download, or when --server-dir / MEMBRAL_SERVER_DIR names a wrong dir", async () => {
+    const download = vi.fn(async () => ({ dir: serverDir }));
+    const base = {
+      fetchImpl: healthFetch().impl,
+      selfUrl: bare(),
+      home: dir,
+      cliVersion: "0.9.0",
+      isTTY: false,
+      downloadServer: download,
+    };
+    await upCommand({ noDownload: true }, deps(base));
+    await upCommand({ serverDir: join(dir, "nope") }, deps(base));
+    await upCommand({}, deps({ ...base, env: { PATH: "/bin", MEMBRAL_SERVER_DIR: join(dir, "nope") } }));
+    expect(download).not.toHaveBeenCalled();
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("uses a server downloaded earlier for this version without asking again", async () => {
+    const pkg = join(dir, ".membral", "server", "0.9.0", "package");
+    mkdirSync(join(pkg, "apps", "cloud"), { recursive: true });
+    writeFileSync(join(pkg, SERVER_RELATIVE), "// fake server");
+    const download = vi.fn();
+    await upCommand(
+      {},
+      deps({
+        fetchImpl: healthFetch().impl,
+        selfUrl: bare(),
+        home: dir,
+        cliVersion: "0.9.0",
+        downloadServer: download,
+      }),
+    );
+    expect(download).not.toHaveBeenCalled();
+    expect(out()).toContain(`Server dir: ${pkg} (downloaded from the Membral release)`);
   });
 });

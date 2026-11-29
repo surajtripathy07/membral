@@ -66,19 +66,21 @@ export interface FindServerArgs {
   resolveFrom?: (specifier: string, from: string) => string | undefined;
   /** Where the CLI itself lives; defaults to this module's URL. */
   selfUrl?: string;
+  /** A server `membral up` downloaded earlier for this CLI version (server-download.ts), checked last. */
+  downloaded?: string;
 }
 
 export const SERVER_PACKAGE = "@membral/server";
 
 /** How `up` found the server dir. */
-export type ServerVia = "flag" | "env" | "checkout" | "package";
+export type ServerVia = "flag" | "env" | "checkout" | "package" | "download";
 
 // No `npx @membral/server` hint: the package is not published and its npm scope is unclaimed, so anyone could
 // register it. The npx form comes with the publish.
 export const SERVER_DIR_HELP =
   "No server build found. Build it with `npm run build:local-server` in a Membral checkout and run the CLI from " +
   "that checkout (packages/cli/dist), or pass --server-dir <dir> / set MEMBRAL_SERVER_DIR to a directory that " +
-  "holds apps/cloud/server.js. The `npx` install comes with the package publish.";
+  "holds apps/cloud/server.js. Without either, `membral up` offers to download the prebuilt server from the Membral release.";
 
 const defaultResolveFrom = (specifier: string, from: string): string | undefined => {
   try {
@@ -93,8 +95,9 @@ export const selfPathOf = (selfUrl: string): string => (selfUrl.startsWith("file
 /**
  * The directory that holds apps/cloud/server.js, in order: --server-dir, MEMBRAL_SERVER_DIR (both explicit), the
  * standalone build of the checkout the CLI itself runs from, then the @membral/server package installed next to the
- * CLI. The last two are found from the CLI's own module location only, never from cwd, so a global CLI started in
- * an untrusted repo does not execute that repo's server.
+ * CLI, then a server `membral up` downloaded from the project's release (`downloaded`, under ~/.membral/server).
+ * The checkout and the package are found from the CLI's own module location only, never from cwd, so a global CLI
+ * started in an untrusted repo does not execute that repo's server.
  */
 export function findServerDir(a: FindServerArgs): { dir: string; via: ServerVia } | { error: string } {
   const exists = a.exists ?? existsSync;
@@ -119,6 +122,7 @@ export function findServerDir(a: FindServerArgs): { dir: string; via: ServerVia 
     const dir = dirname(pkg);
     if (has(dir)) return { dir, via: "package" };
   }
+  if (a.downloaded && has(a.downloaded)) return { dir: a.downloaded, via: "download" };
   return { error: SERVER_DIR_HELP };
 }
 

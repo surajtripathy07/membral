@@ -3,7 +3,7 @@
 A local memory store for coding agents. Every decision and learning it extracts keeps its verbatim quote and links
 back to the session turn it came from, and your agents search it over MCP.
 
-Membral runs in Docker on your machine. It saves your coding-agent sessions (Claude Code, Codex, opencode, Copilot,
+Membral runs on your machine, as one process (`npx membral up`) or in Docker. It saves your coding-agent sessions (Claude Code, Codex, opencode, Copilot,
 Antigravity) in one store, extracts the decisions, learnings and outcomes, and keeps each one tied to its source: the
 exact words said, and the turn to open (`get_code_session` with a `turn`) to read what was around them. An agent can
 check a recalled fact against the transcript instead of trusting a summary.
@@ -93,7 +93,22 @@ no team or admin controls yet.
 
 ## Run it locally
 
-You need Node 22.5 or newer, Docker with Compose 2.23+ (40 GiB of VM disk), and one extraction model (step 1).
+### Quick start, no Docker
+
+```sh
+npx membral up
+```
+
+You need Node 22.5 or newer on macOS or Linux (arm64 or x64). The first run downloads the prebuilt server for your
+machine (70 to 90 MB) from this repository's GitHub release, checks it against the release's `SHA256SUMS`, and runs
+it as one process with an embedded Postgres. It prints the URL and an API key and connects the agents it finds.
+`npx membral down` stops it; the data stays in `~/.membral/local/pgdata`. Extraction uses `claude` when it is on your
+PATH; otherwise put a key in `~/.membral/local/.env` as in step 1 below. `--no-download` turns the download off.
+
+### With Docker
+
+For large stores, or to run it as a service. You need Node 22.5 or newer, Docker with Compose 2.23+ (40 GiB of VM
+disk), and one extraction model (step 1).
 `up` starts three containers: Postgres with pgvector, PostgREST, and the Membral app, which serves sign-in itself and
 runs extraction on a timer. Embeddings use a bundled model that downloads on first use (about 137 MB); Ollama is
 optional.
