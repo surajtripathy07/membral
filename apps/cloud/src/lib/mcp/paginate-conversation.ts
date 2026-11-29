@@ -14,7 +14,13 @@
 
 export const DEFAULT_MAX_CHARS = 60_000;
 export const MIN_MAX_CHARS = 5_000;
-export const MAX_MAX_CHARS = 200_000;
+/**
+ * The ceiling equals the default. `max_chars` counts item text only; the JSON around it (escapes, per-item fields,
+ * metadata, the first part's files and sub-agents) adds about 40%, so a 200,000 request came back as up to 280,000
+ * characters, past what Claude Code shows of one tool result (25,000 tokens). In mcp_tool_calls (Sep to Nov), 5 of 85
+ * get_code_session calls returned over 100,000 characters. At 60,000 a part stays near 85,000; longer reads page.
+ */
+export const MAX_MAX_CHARS = 60_000;
 
 export interface ConversationPart {
   /** The conversation with `messages` replaced by this part's slice, plus the paging fields. */

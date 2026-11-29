@@ -290,7 +290,7 @@ function registerChatTools(
           .number()
           .optional()
           .describe(
-            "Approximate content budget for this part, in characters (default 60000, clamped to 5000–200000). A single message larger than this is returned alone, cut, and marked truncated.",
+            "Approximate content budget for this part, in characters (default 60000, at most 60000, at least 5000). A single message larger than this is returned alone, cut, and marked truncated.",
           ),
         include_tool_io: z
           .boolean()
@@ -540,7 +540,7 @@ function registerCodeTools(
           .number()
           .optional()
           .describe(
-            "Approximate turn-text budget for this part, in characters (default 60000, or 12000 with turn; clamped to 5000–200000). A single turn larger than this is returned alone, cut, and marked truncated.",
+            "Approximate turn-text budget for this part, in characters (default 60000, or 12000 with turn; at most 60000, at least 5000). A single turn larger than this is returned alone, cut, and marked truncated.",
           ),
         turn: z
           .number()
