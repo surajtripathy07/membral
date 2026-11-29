@@ -26,8 +26,8 @@ jobs:
         include:
           - { runner: ubuntu-24.04, target: linux-x64 }
           - { runner: ubuntu-24.04-arm, target: linux-arm64 }
-          - { runner: macos-14, target: darwin-arm64 }
-          - { runner: macos-13, target: darwin-x64 }
+          - { runner: macos-15, target: darwin-arm64 }
+          - { runner: macos-15-intel, target: darwin-x64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -37,6 +37,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # package-lock.json lacks some native bindings for linux-arm64 and darwin-x64 (npm/cli#4828).
+      - name: Fetch native bindings npm ci left out
+        run: node scripts/local/ensure-native-bindings.mjs
       - name: Build and pack the server
         run: node scripts/local/build-server.mjs --pack --pack-dest dist
       - name: Check the tarball name matches this target
