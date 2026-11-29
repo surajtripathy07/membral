@@ -10,4 +10,7 @@ what the prompt names as UserPromptSubmit additionalContext. Skips slash
 commands and prompts under four words. Never exits non-zero, never takes
 more than about 2 seconds, never prints anything on any failure.
 
+Off by default: it does nothing unless `membral setup --prompt-recall`
+turned it on. The SessionStart handoff and preamble stay on either way.
+
 --- STDERR ---

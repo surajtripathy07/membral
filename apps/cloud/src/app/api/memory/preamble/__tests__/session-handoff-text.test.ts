@@ -1,5 +1,6 @@
-// Brief 2.3b: the preamble route's `handoff_text` field. Resume/compact only, behind MEMBRAL_HANDOFF_SYNTHESIS, absent
-// (response otherwise byte-identical) when off, on a fresh start, for an area-scoped key or when the session has none.
+// Brief 2.3b: the preamble route's `handoff_text` field, behind MEMBRAL_HANDOFF_SYNTHESIS. Resume/compact: the session's
+// own note. A fresh start: the previous session's note in the same repo. Absent (response otherwise byte-identical) when
+// off, for an older CLI, for an area-scoped key, or when there is no note.
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,14 +17,24 @@ vi.mock("@/lib/memory/preamble", () => ({ buildPreamble: (...a: unknown[]) => mo
 const mockSelf = vi.fn();
 vi.mock("@/lib/memory/prompt-recall", () => ({ buildSessionStartSelfRecall: (...a: unknown[]) => mockSelf(...a) }));
 const mockHandoff = vi.fn();
-vi.mock("@/lib/memory/session-handoff-serve", () => ({ loadServedHandoff: (...a: unknown[]) => mockHandoff(...a) }));
+const mockPrevious = vi.fn();
+vi.mock("@/lib/memory/session-handoff-serve", () => ({
+  loadServedHandoff: (...a: unknown[]) => mockHandoff(...a),
+  loadPreviousSessionHandoff: (...a: unknown[]) => mockPrevious(...a),
+}));
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "http://localhost:54321";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
 
 import { GET } from "../route";
 
-const served = { lines: ["preamble"], recall_token: "tok", open_blockers: [], record_ids: ["rec-a"] };
+const served = {
+  lines: ["preamble"],
+  recall_token: "tok",
+  open_blockers: [],
+  record_ids: ["rec-a"],
+  project_id: "proj-1",
+};
 const HEADERS = { authorization: "Bearer lls_good", accept: "application/json" };
 // The CLI sends `handoff=1` when it renders handoff_text; `capable: false` is an older CLI.
 const get = (qs: string, capable = true) =>
@@ -41,6 +52,7 @@ describe("preamble handoff_text", () => {
     mockBuildPreamble.mockResolvedValue(served);
     mockSelf.mockResolvedValue({ lines: ["self"], record_ids: ["self-1"] });
     mockHandoff.mockResolvedValue({ text: "HEADER\nNote", id: "note-1", truncated: false });
+    mockPrevious.mockResolvedValue({ text: "LAST\nPrevious", id: "note-0", truncated: false });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -66,18 +78,42 @@ describe("preamble handoff_text", () => {
     expect(mockInsert.mock.calls[0][0].record_ids).toEqual(["rec-a", "self-1"]);
   });
 
-  it("a fresh session (no self=, or self=startup) gets no note and no lookup", async () => {
-    for (const qs of ["session=s1", "session=s1&self=startup", "self=resume"]) {
-      const body = await (await get(qs)).json();
-      expect(body).not.toHaveProperty("handoff_text");
-    }
+  it("a fresh session (no self=, or self=startup) gets the previous session's note in this repo, never its own", async () => {
+    const res = await get("session=s1&self=startup&branch=main");
+    const body = await res.json();
+    expect(body).toMatchObject({ handoff_text: "LAST\nPrevious" });
+    expect(body).not.toHaveProperty("project_id"); // internal: never in the response
     expect(mockHandoff).not.toHaveBeenCalled();
+    expect(mockPrevious).toHaveBeenLastCalledWith(expect.anything(), "user-1", {
+      codeProjectId: "proj-1",
+      branch: "main",
+      excludeSourceSessionId: "s1",
+    });
+    expect(mockInsert.mock.calls[0][0].record_ids).toEqual(["rec-a", "note-0"]);
+    await get("session=s1");
+    expect(mockPrevious).toHaveBeenCalledTimes(2);
+  });
+
+  it("a fresh session gets nothing when the repo is unknown, the CLI is older, or there is no previous note", async () => {
+    mockBuildPreamble.mockResolvedValueOnce({ ...served, project_id: null });
+    expect(await (await get("session=s1")).json()).not.toHaveProperty("handoff_text");
+    expect(await (await get("session=s1", false)).json()).not.toHaveProperty("handoff_text");
+    expect(mockPrevious).not.toHaveBeenCalled();
+    mockPrevious.mockResolvedValue(null);
+    expect(await (await get("session=s1")).json()).not.toHaveProperty("handoff_text");
+  });
+
+  it("resume with the session's own note never also looks up the previous session", async () => {
+    await get("session=s1&self=resume");
+    expect(mockPrevious).not.toHaveBeenCalled();
   });
 
   it("flag off: no lookup, and the response is byte-identical to one for a session that has no note", async () => {
     vi.stubEnv("MEMBRAL_HANDOFF_SYNTHESIS", "");
     const off = await (await get("session=s1&self=resume")).text();
     expect(mockHandoff).not.toHaveBeenCalled();
+    await get("session=s1");
+    expect(mockPrevious).not.toHaveBeenCalled();
     vi.stubEnv("MEMBRAL_HANDOFF_SYNTHESIS", "1");
     mockHandoff.mockResolvedValue(null);
     const none = await (await get("session=s1&self=resume")).text();
@@ -93,7 +129,9 @@ describe("preamble handoff_text", () => {
       scopeNodeId: "n1",
     });
     expect(await (await get("session=s1&self=resume")).json()).not.toHaveProperty("handoff_text");
+    expect(await (await get("session=s1")).json()).not.toHaveProperty("handoff_text");
     expect(mockHandoff).not.toHaveBeenCalled();
+    expect(mockPrevious).not.toHaveBeenCalled();
   });
 
   it("passes a code-project-scoped key's project to the lookup", async () => {

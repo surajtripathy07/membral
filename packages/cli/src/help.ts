@@ -131,9 +131,9 @@ Flags
   --device-name <name>  Name this machine (also MEMBRAL_DEVICE_NAME)
   --dry-run             Preview every step, write nothing
   --no-sweep            Don't schedule the backstop sweep (launchd/systemd/cron)
-  --no-prompt-recall    Don't send prompts for related past work (removes the
-                        Claude Code UserPromptSubmit hook; remembered)
-  --prompt-recall       Turn prompt recall back on
+  --prompt-recall       Also send each prompt for related past work (adds the
+                        Claude Code UserPromptSubmit hook; off by default; remembered)
+  --no-prompt-recall    Turn prompt recall off again
   --copilot             Also commit Copilot config into this repo for teammates
                         (.vscode/mcp.json, .github/copilot-instructions.md)
   --copilot-cli         Install the Copilot CLI hooks + MCP even if Copilot is not detected
@@ -306,7 +306,10 @@ Code's UserPromptSubmit hook. Reads the hook's JSON off stdin, sends the
 prompt to your Membral server, and prints up to three past records about
 what the prompt names as UserPromptSubmit additionalContext. Skips slash
 commands and prompts under four words. Never exits non-zero, never takes
-more than about 2 seconds, never prints anything on any failure.`,
+more than about 2 seconds, never prints anything on any failure.
+
+Off by default: it does nothing unless \`membral setup --prompt-recall\`
+turned it on. The SessionStart handoff and preamble stay on either way.`,
 
   mcp: `Usage
   membral mcp [--api-url <url>] [--api-key <key>]

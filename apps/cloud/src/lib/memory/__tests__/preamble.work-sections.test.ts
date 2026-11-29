@@ -12,7 +12,7 @@ import {
   RECENT_WORK_HEADING,
   renderWorkSections,
 } from "../current-work";
-import { buildPreamble, ROUTING_LINE } from "../preamble";
+import { buildPreamble, MAX_WORK_BODY_LINES, ROUTING_LINE } from "../preamble";
 
 const NOW = Date.parse("2026-09-26T12:00:00Z");
 const USER = "user-1";
@@ -442,7 +442,7 @@ describe("buildPreamble: work sections (preamble redesign)", () => {
     expect(text).not.toMatch(/merged/);
   });
 
-  it("stays within 13 lines of at most 300 chars with many items and long memories", async () => {
+  it("caps the work body at MAX_WORK_BODY_LINES, lines of at most 300 chars, with many items and long memories", async () => {
     const long = "word ".repeat(120).trim();
     const sessions = Array.from({ length: 12 }, (_, i) =>
       session(
@@ -461,7 +461,9 @@ describe("buildPreamble: work sections (preamble redesign)", () => {
       repo: PROJECT_IDENTITY,
       branch: "feat-ledger",
     });
-    expect(result.lines).toHaveLength(13);
+    // Header + routing lines + footer around a body cut to MAX_WORK_BODY_LINES (was 9, so 13 lines in all).
+    expect(result.lines.length).toBeLessThanOrEqual(13);
+    expect(result.lines).toHaveLength(13 - (9 - MAX_WORK_BODY_LINES));
     for (const l of result.lines.slice(0, -1)) expect(l.length).toBeLessThanOrEqual(300);
     expect(result.lines).toContain(ON_BRANCH_HEADING);
     expect(result.lines).toContain(ELSEWHERE_HEADING);

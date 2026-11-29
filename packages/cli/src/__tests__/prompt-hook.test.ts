@@ -80,6 +80,7 @@ describe("promptHook", () => {
       apiUrl: "https://membral.example",
       fetchImpl,
       hookLogPath: join(root, "hook.log"),
+      enabled: true,
       write,
       ...extra,
     });
@@ -129,7 +130,13 @@ describe("promptHook", () => {
     await run(hookInput(), vi.fn().mockResolvedValue(jsonResponse({ lines: "nope" })));
     await run("{not json", vi.fn());
     await run(hookInput({ prompt: 42 }), vi.fn());
-    await promptHook({ stdin: Readable.from([hookInput()]), fetchImpl: vi.fn(), write, hookLogPath: join(root, "h") });
+    await promptHook({
+      stdin: Readable.from([hookInput()]),
+      fetchImpl: vi.fn(),
+      write,
+      hookLogPath: join(root, "h"),
+      enabled: true,
+    });
     expect(out).toBe("");
   });
 
@@ -397,6 +404,7 @@ describe("promptHook continuation", () => {
       apiUrl: "https://membral.example",
       fetchImpl,
       hookLogPath: join(root, "hook.log"),
+      enabled: true,
       write: (s: string) => {
         out += s;
       },
@@ -467,6 +475,7 @@ describe("promptHook dedupe across a session's prompts", () => {
       apiUrl: "https://membral.example",
       fetchImpl,
       hookLogPath: join(root, "hook.log"),
+      enabled: true,
       write: (s: string) => {
         out += s;
       },
@@ -549,5 +558,50 @@ describe("promptHook dedupe across a session's prompts", () => {
     await expect(stat(old)).rejects.toThrow();
     const saved = JSON.parse(await readFile(join(stateDir(), "__evil_sess_1.json"), "utf8"));
     expect(saved).toEqual({ ids: [ID_A] });
+  });
+});
+
+describe("promptHook opt-in", () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "membral-prompt-hook-optin-"));
+  });
+  afterEach(async () => rm(root, { recursive: true, force: true }));
+
+  it("does nothing until prompt recall is turned on: no stdin read, no request, no output, one log line", async () => {
+    const fetchImpl = vi.fn();
+    let out = "";
+    await promptHook({
+      stdin: Readable.from([JSON.stringify({ prompt: "why does the ledger sync skip refunds", cwd: root })]),
+      apiKey: "lls_x",
+      apiUrl: "https://membral.example",
+      fetchImpl,
+      hookLogPath: join(root, "hook.log"),
+      cliConfigPath: join(root, "config.json"),
+      write: (s: string) => {
+        out += s;
+      },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(out).toBe("");
+    const log = (await readFile(join(root, "hook.log"), "utf8")).trim().split("\n");
+    expect(log).toHaveLength(1);
+    expect(JSON.parse(log[0])).toMatchObject({ hook: "prompt", reason: "prompt-recall: skipped disabled" });
+  });
+
+  it("runs when the stored choice is on", async () => {
+    await writeFile(join(root, "config.json"), JSON.stringify({ prompt_recall: true }));
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ lines: [] }), { status: 200 }));
+    await promptHook({
+      stdin: Readable.from([JSON.stringify({ prompt: "why does the ledger sync skip refunds", cwd: root })]),
+      apiKey: "lls_x",
+      apiUrl: "https://membral.example",
+      fetchImpl,
+      hookLogPath: join(root, "hook.log"),
+      cliConfigPath: join(root, "config.json"),
+      write: () => {},
+    });
+    const log = await readFile(join(root, "hook.log"), "utf8");
+    expect(log).not.toContain("skipped disabled");
   });
 });
