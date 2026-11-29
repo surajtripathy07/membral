@@ -316,7 +316,7 @@ interface PreambleResponse {
   /** Present only when the request carried `self=`. */
   self_lines?: unknown;
   self_skipped?: unknown;
-  /** Present on resume/compact when the session has a handoff note; absent from servers that predate it. */
+  /** Present when a handoff note is served (resume/compact: this session's; a fresh start: the previous session's); absent from servers that predate it. */
   handoff_text?: unknown;
   recall_token: string;
   open_blockers: unknown[];
@@ -451,9 +451,10 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
   if (selfSource) {
     params.set("self", selfSource);
     params.set("line_max", String(MAX_SELF_LINE_CHARS));
-    // Capability flag: this CLI shows `handoff_text`. The server serves (and logs) a handoff note only when it is set.
-    params.set("handoff", "1");
   }
+  // Capability flag: this CLI shows `handoff_text`. The server serves (and logs) a handoff note only when it is set:
+  // on resume/compact the session's own note, on a fresh start the previous session's note in this repo.
+  params.set("handoff", "1");
 
   // Design note §4: one budget for the whole call, fallback included —
   // startBy = abortAt = start + timeout. The signal stays attached through
@@ -515,8 +516,14 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
       const lines = body.lines
         .slice(0, MAX_INJECTED_LINES)
         .map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS - 1)}…` : l));
-      // The handoff note is this session's own summary: it covers the self-recall records, so those lines are dropped.
+      // On resume/compact the handoff note is this session's own summary: it covers the self-recall records, so those
+      // lines are dropped. On a fresh start it is the previous session's note and there are no self lines.
       const context = fitContextBudget(handoff, lines, handoff ? [] : selfLines);
+      // What session start costs the agent, so it can be checked in hook.log: about 4 chars a token.
+      appendPreambleHookLog(
+        hookLogPath,
+        `preamble: injected ${context.length} chars (~${Math.ceil(context.length / 4)} tokens)${handoff ? " with handoff" : ""}`,
+      );
       if (opts.format === "text") {
         process.stdout.write(`${context}\n`);
         return;

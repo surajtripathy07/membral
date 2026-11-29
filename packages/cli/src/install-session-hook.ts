@@ -26,7 +26,7 @@ export interface InstallSessionHookOptions {
   remove?: boolean;
   /** Overrides the resolved node+entry invocation — tests only; see configure.ts's resolveCliInvocation. */
   cliInvocation?: CliInvocation;
-  /** False removes only the UserPromptSubmit hook. Omitted: the stored choice in ~/.membral/config.json (default on). */
+  /** False removes only the UserPromptSubmit hook. Omitted: the stored choice in ~/.membral/config.json (default off). */
   promptRecall?: boolean;
   /** Also install the Antigravity hooks (`~/.gemini/config/hooks.json`). Removal always includes them. */
   agy?: boolean;

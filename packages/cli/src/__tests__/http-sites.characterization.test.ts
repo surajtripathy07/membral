@@ -1426,7 +1426,9 @@ describe("preamble-hook.ts preambleHookInner fetch (:146)", () => {
     const logged = readFileSync(hookLogPath, "utf8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l));
+      .map((l) => JSON.parse(l))
+      // The size line ("preamble: injected N chars") is routine; this test is about the fallback line.
+      .filter((l) => !String(l.reason ?? l.message ?? "").startsWith("preamble: injected"));
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ hook: "preamble" });
     expect(String(logged[0].reason)).toContain("MEMBRAL_API_KEY was rejected");

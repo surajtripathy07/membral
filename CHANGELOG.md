@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A fresh Claude Code session now starts with the previous session's handoff note for the same repo (same branch first, ended within 3 days, up to 1,600 characters). Before, the note was served only when that same session was resumed or compacted.
+- Per-prompt recall (the UserPromptSubmit hook) is now off by default. Turn it on with `membral setup --prompt-recall`. An installed hook does nothing until then.
+- The session-start preamble shows at most 6 recent-work lines (was 9), and `hook.log` records the size of each injection.
 - MCP `session_summary` now serves a session's handoff note (#27).
 - `membral local up/status/logs` have clearer help and diagnostics and accept `--project` (#15).
 - Local images pull the caddy and node base images from ECR Public (#18).

@@ -1,10 +1,13 @@
 // ~/.membral/config.json — machine-wide CLI choices that later commands must
 // honour, in the same per-file style as sync.json. Today one key:
-//   prompt_recall: false — `membral setup --no-prompt-recall` turned the
-//   Claude Code UserPromptSubmit recall hook off; every later `membral setup`
-//   and `membral install-session-hook` keeps it off until `--prompt-recall`
-//   turns it back on (docs/design/prompt-time-recall.md §4).
-// A missing key means the default (on). Unknown keys are kept on write.
+//   prompt_recall: true — `membral setup --prompt-recall` turned the Claude
+//   Code UserPromptSubmit recall hook on; every later `membral setup` and
+//   `membral install-session-hook` keeps it on until `--no-prompt-recall`
+//   turns it off again (docs/design/prompt-time-recall.md §4).
+// A missing key means the default: OFF. Prompt recall is opt-in because the
+// served-record influence check showed the session-start handoff and
+// preamble being used while per-prompt injections almost never were.
+// Unknown keys are kept on write.
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -45,9 +48,9 @@ export function saveCliConfig(config: CliConfig, path: string = defaultCliConfig
   }
 }
 
-/** Prompt recall is on unless the user turned it off. */
+/** Prompt recall is off unless the user turned it on (`membral setup --prompt-recall`). */
 export function promptRecallEnabled(path: string = defaultCliConfigPath()): boolean {
-  return loadCliConfig(path).prompt_recall !== false;
+  return loadCliConfig(path).prompt_recall === true;
 }
 
 /**
@@ -57,8 +60,8 @@ export function promptRecallEnabled(path: string = defaultCliConfigPath()): bool
 export function setPromptRecall(enabled: boolean, path: string = defaultCliConfigPath()): boolean {
   try {
     const config = loadCliConfig(path);
-    if (enabled) delete config.prompt_recall;
-    else config.prompt_recall = false;
+    if (enabled) config.prompt_recall = true;
+    else delete config.prompt_recall;
     saveCliConfig(config, path);
     return true;
   } catch {

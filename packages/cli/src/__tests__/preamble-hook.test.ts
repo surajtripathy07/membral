@@ -393,6 +393,24 @@ describe("preambleHook self-recall (source compact/resume)", () => {
     expect(ctx).toContain("p0-");
   });
 
+  it("a fresh start also sends handoff=1, renders the previous session's note first and logs the injected size", async () => {
+    const note = "Where the last session here left off (session s0 on branch main, ended 2h ago).\nShipped the parser.";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ lines: ["preamble"], recall_token: "t", open_blockers: [], handoff_text: note }),
+      );
+    await run(hookInput({ source: "startup" }), fetchMock);
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.searchParams.get("self")).toBeNull();
+    expect(url.searchParams.get("handoff")).toBe("1");
+    const ctx: string = JSON.parse(output()).hookSpecificOutput.additionalContext;
+    expect(ctx).toBe(`${note}\npreamble`);
+    expect(await readFile(join(root, "hook.log"), "utf8")).toContain(
+      `preamble: injected ${ctx.length} chars (~${Math.ceil(ctx.length / 4)} tokens) with handoff`,
+    );
+  });
+
   it("ignores a non-string or blank handoff_text, and an old-shape response is unchanged", async () => {
     for (const handoff_text of [7, "   ", null, ["x"]]) {
       writeSpy.mockClear();

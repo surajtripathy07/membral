@@ -63,6 +63,9 @@ export interface PreambleResult {
   // (#361: the route logs them as a surface='preamble' recall event). Not part
   // of the route's response body.
   record_ids: string[];
+  // The resolved code project, or null when the repo has none yet (the route's previous-session handoff lookup).
+  // Not part of the route's response body.
+  project_id?: string | null;
 }
 
 /** The installed CLIs' caps (preamble-hook.ts MAX_INJECTED_LINES / MAX_LINE_CHARS): lines beyond are dropped or cut. */
@@ -294,7 +297,15 @@ export async function retiredRootCountsFor(
 
 type ProjectRow = { id: string; display_name: string | null; repo_identity: string };
 /** Lines between the routing lines and the recall_token line (13 total, the installed CLIs' cap): header + routing + token are fixed. */
-const MAX_BODY_LINES = MAX_PREAMBLE_LINES - (1 + ROUTING_LINES.length + 1);
+const MAX_BODY_ROOM = MAX_PREAMBLE_LINES - (1 + ROUTING_LINES.length + 1);
+/**
+ * Work-section lines actually used, headings included: about five items. Was the full room (9). Session-start
+ * feedback named a block of eight recent-work items unrelated to the task; the previous session's handoff note now
+ * carries "where things stand" on a fresh start (session-handoff-serve.ts loadPreviousSessionHandoff), so the
+ * recent-work list only has to point at what else moved.
+ */
+export const MAX_WORK_BODY_LINES = 6;
+const MAX_BODY_LINES = Math.min(MAX_BODY_ROOM, MAX_WORK_BODY_LINES);
 /** Newest live memories read for the work sections. */
 const WORK_MEMORY_LIMIT = 500;
 
@@ -363,6 +374,7 @@ export async function buildPreamble(
       recall_token: recallToken,
       open_blockers: [],
       record_ids: [],
+      project_id: null,
     };
   }
 
@@ -506,5 +518,6 @@ export async function buildPreamble(
     // Kept for installed CLIs, which check the key is an array; the redesign renders no blocker lines.
     open_blockers: [],
     record_ids: work.memoryIds,
+    project_id: project.id,
   };
 }

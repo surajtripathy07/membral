@@ -22,7 +22,7 @@ import { log } from "@/lib/log";
 import { buildPreamble } from "@/lib/memory/preamble";
 import { buildSessionStartSelfRecall } from "@/lib/memory/prompt-recall";
 import { recordRecallEvent } from "@/lib/memory/search";
-import { loadServedHandoff } from "@/lib/memory/session-handoff-serve";
+import { loadPreviousSessionHandoff, loadServedHandoff } from "@/lib/memory/session-handoff-serve";
 import { keyBucket } from "@/lib/rate-limit";
 
 // #361: the harness's own session id (Claude Code's SessionStart
@@ -65,14 +65,15 @@ export const GET = withRoute(
     const wantSelf = (selfSource === "compact" || selfSource === "resume") && harnessSessionId !== null;
 
     const db = getServiceClient();
-    // Resume and compact only (design section 5): the session's own handoff note, in a response field of its own.
-    // Off with MEMBRAL_HANDOFF_SYNTHESIS (no note is written then either), for a scoped-to-node key, and on a fresh start.
+    // Resume and compact (design section 5): the session's own handoff note, in a response field of its own.
+    // A fresh start: the previous session's note in this repo (loadPreviousSessionHandoff), same field.
+    // Off with MEMBRAL_HANDOFF_SYNTHESIS (no note is written then either) and for a scoped-to-node key.
     // `?handoff=1` is the CLI saying it renders `handoff_text`; an older CLI sends nothing, so it gets no field and no
-    // log entry for a note it never showed.
+    // log entry for a note it never showed (and an older CLI only ever sent it on resume/compact).
     const handoffCapable = req.nextUrl.searchParams.get("handoff") === "1";
-    const wantHandoff =
-      wantSelf && handoffCapable && harnessSessionId !== null && !key.scopeNodeId && handoffSynthesisEnabled();
-    const [result, self, handoff] = await Promise.all([
+    const handoffAllowed = handoffCapable && !key.scopeNodeId && handoffSynthesisEnabled();
+    const wantHandoff = wantSelf && handoffAllowed && harnessSessionId !== null;
+    const [result, self, ownHandoff] = await Promise.all([
       buildPreamble(db, userId, { repo, branch, head_sha, session: harnessSessionId }, key.scopeCodeProjectId),
       wantSelf && harnessSessionId && !key.scopeNodeId
         ? buildSessionStartSelfRecall(
@@ -96,6 +97,15 @@ export const GET = withRoute(
           )
         : Promise.resolve(null),
     ]);
+    const handoff =
+      ownHandoff ??
+      (!wantSelf && handoffAllowed && result.project_id
+        ? await loadPreviousSessionHandoff(db, userId, {
+            codeProjectId: result.project_id,
+            branch: branch ?? null,
+            excludeSourceSessionId: harnessSessionId,
+          })
+        : null);
 
     // #361: log what was served (one surface='preamble' event, the record ids
     // actually rendered into lines) so import-time reconciliation can mark

@@ -44,6 +44,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { promptRecallEnabled } from "./cli-config.js";
 import { createUploadClient, resolveUploadConfig } from "./code-session-upload.js";
 import { resolveGitRemote } from "./git-remote.js";
 import type { ApiClient } from "./lib/api-client.js";
@@ -167,6 +168,10 @@ export interface PromptHookOptions {
   hookLogPath?: string;
   /** Injected in tests; defaults to process.stdout.write. */
   write?: (s: string) => void;
+  /** Overrides the stored opt-in (~/.membral/config.json prompt_recall) — tests only. */
+  enabled?: boolean;
+  /** ~/.membral/config.json override — tests only. */
+  cliConfigPath?: string;
 }
 
 /** Why a prompt is not sent: a slash command or fewer than MIN_PROMPT_WORDS words. Pure. */
@@ -220,6 +225,12 @@ export async function promptHook(opts: PromptHookOptions = {}): Promise<void> {
   // Recursion guard (questionnaire.ts): the session-end questionnaire's forked claude gets nothing injected.
   if (isQuestionnaireRun(opts.env)) return;
   const hookLogPath = opts.hookLogPath ?? join(homedir(), ".membral", "hook.log");
+  // Opt-in (cli-config.ts): a hook entry left in settings.json by an older setup, when prompt recall was on by
+  // default, does nothing until the user turns it on. No stdin read, no request, one log line.
+  if (!(opts.enabled ?? promptRecallEnabled(opts.cliConfigPath))) {
+    appendHookLog(hookLogPath, "prompt-recall: skipped disabled");
+    return;
+  }
   let outcome = "prompt-recall: error unexpected";
   const seen: { session?: string } = {};
   try {
