@@ -1,0 +1,52 @@
+# Publishes the `membral` CLI (packages/cli) to npm with npm trusted publishing: GitHub's OIDC token proves the run
+# came from this workflow in this repo, so no npm token or login is stored anywhere. One-time setup on npmjs.com:
+#   membral package > Settings > Trusted Publisher > GitHub Actions
+#   user surajtripathy07, repository membral, workflow npm-publish.yml, environment empty.
+# Run it from the Actions tab (workflow_dispatch) on main after bumping packages/cli/package.json.
+# It refuses to publish a version that is already on npm, or one whose GitHub release (v<version>, built by
+# server-release.yml) is not published yet, because `membral up` downloads the server from that release.
+name: npm-publish
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest
+      - run: npm ci
+      - name: Check the version is new and its server release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          echo "version=$version"
+          if npm view "membral@$version" version >/dev/null 2>&1; then
+            echo "::error::membral@$version is already on npm. Bump packages/cli/package.json first."
+            exit 1
+          fi
+          draft=$(gh api "repos/${{ github.repository }}/releases/tags/v$version" --jq .draft 2>/dev/null || echo missing)
+          if [ "$draft" != "false" ]; then
+            echo "::error::GitHub release v$version is not published (got: $draft). Run server-release and publish its draft first."
+            exit 1
+          fi
+      - name: Publish
+        working-directory: packages/cli
+        run: npm publish --access public
