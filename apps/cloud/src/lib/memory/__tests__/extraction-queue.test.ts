@@ -2152,10 +2152,23 @@ describe("sub-agent sessions get a share of the monthly budget; the rest is kept
     expect(step).toMatchObject({
       outcome: "skipped_budget",
       reason: MEMORY_SUBAGENT_SHARE_REASON,
-      continueChain: false,
+      continueChain: true,
     });
     expect(queue(world, "s1")).toMatchObject({ status: "skipped_budget", last_reason: MEMORY_SUBAGENT_SHARE_REASON });
     expect(mockCreateCostGuardedLlm).not.toHaveBeenCalled();
+  });
+
+  it("a sub-agent skipped for its share does not end the invocation: the top-level session behind it runs", async () => {
+    const world = makeWorld(["s1", "s2"], { monthSpend: () => 0.5 });
+    markSubagent(world, "s1");
+    guardOk();
+    const r = await runMemoryExtractionStep("u1", {
+      process: (id, o) => processNextMemoryExtraction(id, { ...o, now: NOW }),
+      clock: () => 0,
+    });
+    expect(queue(world, "s1")).toMatchObject({ status: "skipped_budget", last_reason: MEMORY_SUBAGENT_SHARE_REASON });
+    expect(queue(world, "s2")).toMatchObject({ status: "done" });
+    expect(r).toMatchObject({ sessionsProcessed: 2, stopReason: "none_claimed" });
   });
 
   it("a top-level session at the same spend is still extracted", async () => {
@@ -2230,6 +2243,18 @@ describe("reconcile retries top-level sessions skipped for budget in an earlier 
         session("s-main-new"),
         session("s-child-old", { parent_source_session_id: "s-main-old" }),
         session("s-skipped-other"),
+        // Ended early last month: outside reconcile's 14-day lookback, inside the claim's 30-day max age.
+        session("s-main-early", {
+          ended_at: "2026-09-10T10:00:00.000Z",
+          started_at: "2026-09-10T09:00:00.000Z",
+          created_at: "2026-09-10T10:01:00.000Z",
+        }),
+        // Older than the claim's max age: the claim would only mark it not_queued.
+        session("s-main-aged", {
+          ended_at: "2026-08-20T10:00:00.000Z",
+          started_at: "2026-08-20T09:00:00.000Z",
+          created_at: "2026-08-20T10:01:00.000Z",
+        }),
       ],
       memory_extraction_queue: [
         queueRow("s-main-old", {
@@ -2252,6 +2277,16 @@ describe("reconcile retries top-level sessions skipped for budget in an earlier 
           last_reason: "disabled",
           updated_at: "2026-09-29T11:00:00.000Z",
         }),
+        queueRow("s-main-early", {
+          status: "skipped_budget",
+          last_reason: "monthly_budget_exhausted",
+          updated_at: "2026-09-10T11:00:00.000Z",
+        }),
+        queueRow("s-main-aged", {
+          status: "skipped_budget",
+          last_reason: "monthly_budget_exhausted",
+          updated_at: "2026-08-20T11:00:00.000Z",
+        }),
       ],
     };
     const args: Record<string, unknown>[] = [];
@@ -2265,12 +2300,16 @@ describe("reconcile retries top-level sessions skipped for budget in an earlier 
       },
     });
     const summary = await reconcileMemoryExtractionQueue(fakeSupabase, { env: {}, now: NOW_R });
-    expect(summary).toMatchObject({ requeued: 1, ensured: 0, failedUsers: 0 });
-    expect(args).toEqual([{ p_user: "u1", p_requeue: ["s-main-old"], p_ensure: [] }]);
+    expect(summary).toMatchObject({ requeued: 2, ensured: 0, failedUsers: 0 });
+    expect(args).toHaveLength(1);
+    expect(args[0]).toMatchObject({ p_user: "u1", p_ensure: [] });
+    expect([...(args[0].p_requeue as string[])].sort()).toEqual(["s-main-early", "s-main-old"]);
     const byId = Object.fromEntries(rows.memory_extraction_queue.map((r) => [r.session_id, r]));
     expect(byId["s-main-old"]).toMatchObject({ status: "pending", attempts: 0 });
     expect(byId["s-main-new"].status).toBe("skipped_budget");
     expect(byId["s-child-old"].status).toBe("skipped_budget");
     expect(byId["s-skipped-other"].status).toBe("skipped");
+    expect(byId["s-main-early"]).toMatchObject({ status: "pending", attempts: 0 });
+    expect(byId["s-main-aged"].status).toBe("skipped_budget");
   });
 });

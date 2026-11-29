@@ -159,9 +159,10 @@ export async function enqueueMemoryExtraction(
 export const MEMORY_RECONCILE_DAYS = 14;
 
 /**
- * Sub-agent sessions may spend at most this share of a user's monthly memory
- * budget (hosted mode), so the rest is kept for the user's own top-level
- * sessions. On the maintainer's store (Oct-Nov 2026) sub-agent sessions took
+ * Sub-agent sessions are read only while the user's memory spend this month
+ * (all sessions, hosted mode) is below this share of the monthly budget, so
+ * the rest is kept for the user's own top-level sessions. A sub-agent can be
+ * skipped having spent nothing itself once top-level sessions used the share. On the maintainer's store (Oct-Nov 2026) sub-agent sessions took
  * about 86% of extraction runs but gave about 14% of the memories a later
  * session quoted, and the budget ran out before the month did.
  */
@@ -219,13 +220,6 @@ export interface ReconcileSummary {
   failedUsers: number;
 }
 
-/** True when a queue row was last touched before the current UTC month began (an unknown time counts as not). */
-function skippedBeforeMonth(updatedAt: string | null | undefined, monthStartMs: number): boolean {
-  if (!updatedAt) return false;
-  const t = Date.parse(updatedAt);
-  return Number.isFinite(t) && t < monthStartMs;
-}
-
 /**
  * P10 round 3 R3-M1 / N-m4: the upload never fails when its enqueue fails,
  * so the daily cron repairs what it missed. For each user's most recent
@@ -235,9 +229,9 @@ function skippedBeforeMonth(updatedAt: string | null | undefined, monthStartMs: 
  *   - 'done' or 'not_queued'   -> `requeue` when the session grew since its
  *     last extraction (sessionGrewSinceExtraction).
  * Pending and running rows already wait; skipped and failed rows are left
- * alone (a new upload re-pends them). A top-level session's skipped_budget row
- * last touched before this UTC month is requeued (a new month, a new budget);
- * a sub-agent session's stays skipped. Goes through the same
+ * alone (a new upload re-pends them), except that
+ * requeueEarlierMonthBudgetSkips (run after) retries top-level skipped_budget
+ * rows from an earlier month. Goes through the same
  * enqueue RPC as the upload, so a running row is only marked dirty.
  * A per-user failure is logged and counted; a listing failure throws.
  */
@@ -302,22 +296,20 @@ export async function reconcileMemoryExtractionQueue(
       // length — a failed chunk throws (below) the same as the unchunked
       // lookup used to, so it is never mistaken for "no rows" and rows that
       // are actually queued don't get wrongly re-`ensure`d.
-      const queueRows: { session_id: string; status: string; updated_at: string | null }[] = [];
+      const queueRows: { session_id: string; status: string }[] = [];
       for (const idChunk of chunkArray(
         recent.map((r) => r.id),
         RECONCILE_QUEUE_CHUNK_SIZE,
       )) {
         const { data, error } = await supabase
           .from(MEMORY_QUEUE_TABLE)
-          .select("session_id, status, updated_at")
+          .select("session_id, status")
           .eq("user_id", userId)
           .in("session_id", idChunk);
         if (error) throw new Error(error.message);
-        queueRows.push(...((data ?? []) as { session_id: string; status: string; updated_at: string | null }[]));
+        queueRows.push(...((data ?? []) as { session_id: string; status: string }[]));
       }
       const statusBySession = new Map(queueRows.map((q) => [q.session_id, q.status]));
-      const updatedBySession = new Map(queueRows.map((q) => [q.session_id, q.updated_at]));
-      const monthStartMs = Date.parse(startOfUtcMonthIso(now));
       const ensure: string[] = [];
       const requeue: string[] = [];
       for (const session of recent) {
@@ -337,14 +329,6 @@ export async function reconcileMemoryExtractionQueue(
           sessionGrewSinceExtraction(session.turn_count ?? 0, session.checkpoint, session.uncovered)
         ) {
           requeue.push(session.id);
-        } else if (
-          status === "skipped_budget" &&
-          session.parent_source_session_id == null &&
-          skippedBeforeMonth(updatedBySession.get(session.id), monthStartMs)
-        ) {
-          // The month's budget ran out before this top-level session was read. A new month brings a new budget,
-          // so queue it again; sub-agent sessions skipped for budget stay skipped.
-          requeue.push(session.id);
         }
       }
       if (ensure.length === 0 && requeue.length === 0) continue;
@@ -361,7 +345,79 @@ export async function reconcileMemoryExtractionQueue(
       });
     }
   }
+  await requeueEarlierMonthBudgetSkips(supabase, env, now, summary);
   return summary;
+}
+
+/**
+ * A top-level session whose memory budget ran out in an earlier UTC month gets
+ * a new month's budget: its skipped_budget row (last touched before this month
+ * began) is queued again. Found from the queue itself, not from reconcile's
+ * MEMORY_RECONCILE_DAYS lookback, so a session skipped early in a month is
+ * still retried; only sessions inside the claim's max age
+ * (MEMBRAL_MEMORY_BACKFILL_MAX_AGE_DAYS) are, since the claim would mark an
+ * older one not_queued. Sub-agent sessions skipped for budget stay skipped.
+ * Counts into `summary`; a per-user failure is logged and counted, a listing
+ * failure throws.
+ */
+async function requeueEarlierMonthBudgetSkips(
+  supabase: Db,
+  env: Record<string, string | undefined>,
+  now: Date,
+  summary: ReconcileSummary,
+): Promise<void> {
+  const monthStart = startOfUtcMonthIso(now);
+  const skipped = await selectAllRows<{ session_id: string; user_id: string }>((from, to) =>
+    supabase
+      .from(MEMORY_QUEUE_TABLE)
+      .select("session_id, user_id")
+      .eq("status", "skipped_budget")
+      .lt("updated_at", monthStart)
+      .order("session_id")
+      .range(from, to),
+  );
+  if (skipped.length === 0) return;
+
+  const maxAgeCutoffMs = now.getTime() - resolveMemoryBackfillMaxAgeDays(env) * 24 * 60 * 60 * 1000;
+  const sessions: Pick<
+    ReconcileSessionRow,
+    "id" | "user_id" | "ended_at" | "started_at" | "created_at" | "parent_source_session_id"
+  >[] = [];
+  for (const idChunk of chunkArray(
+    skipped.map((q) => q.session_id),
+    RECONCILE_QUEUE_CHUNK_SIZE,
+  )) {
+    const { data, error } = await supabase
+      .from("code_sessions")
+      .select("id, user_id, ended_at, started_at, created_at, parent_source_session_id")
+      .in("id", idChunk);
+    if (error) throw new Error(error.message);
+    sessions.push(...((data ?? []) as typeof sessions));
+  }
+
+  const byUser = new Map<string, string[]>();
+  for (const s of sessions) {
+    if (s.parent_source_session_id != null) continue;
+    const recency = Date.parse(s.ended_at ?? s.started_at ?? s.created_at);
+    if (!Number.isFinite(recency) || recency < maxAgeCutoffMs) continue;
+    const list = byUser.get(s.user_id) ?? [];
+    list.push(s.id);
+    byUser.set(s.user_id, list);
+  }
+  for (const [userId, requeue] of byUser) {
+    try {
+      await enqueueMemoryExtraction(supabase, userId, { requeue, ensure: [] });
+      summary.requeued += requeue.length;
+    } catch (err) {
+      summary.failedUsers++;
+      logMemoryExtraction({
+        event: "fail",
+        reason: "reconcile_failed",
+        userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
 }
 
 export interface MemoryClaim {
@@ -694,10 +750,11 @@ export async function processNextMemoryExtraction(
     reason: string,
     spentUsd?: number,
     limitUsd?: number | null,
+    continueChain = false,
   ): Promise<MemoryStepResult> => {
     await finishClaim(supabase, claim, status, reason);
     logMemoryExtraction({ event: "skip", reason, userId, sessionId, spentUsd, limitUsd });
-    return { outcome: status, sessionId, reason, continueChain: false };
+    return { outcome: status, sessionId, reason, continueChain };
   };
 
   // Not the session's fault: back to 'pending' with the attempt uncounted.
@@ -779,7 +836,9 @@ export async function processNextMemoryExtraction(
         const subagentLimitUsd = monthlyBudgetUsd * resolveMemorySubagentBudgetShare(env);
         const subagentRemaining = subagentLimitUsd - monthSpentUsd;
         if (subagentRemaining <= 0) {
-          return skip("skipped_budget", MEMORY_SUBAGENT_SHARE_REASON, monthSpentUsd, subagentLimitUsd);
+          // Only this sub-agent session is out of budget: the month still has room for top-level sessions,
+          // so the invocation goes on to the next claimable row instead of stopping here.
+          return skip("skipped_budget", MEMORY_SUBAGENT_SHARE_REASON, monthSpentUsd, subagentLimitUsd, true);
         }
         allowances.push(subagentRemaining);
       }
