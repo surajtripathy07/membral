@@ -128,6 +128,7 @@ const SURFACE: Record<Flavour, ReadonlySet<Method>> = {
     "is",
     "in",
     "gte",
+    "lt",
     "contains",
     "not",
     "or",
@@ -715,6 +716,10 @@ export class FakeQuery implements PromiseLike<ExecResult> {
           return row[f.col] >= (f.val as never);
         case "lte":
           return row[f.col] <= (f.val as never);
+        case "lt":
+          // Postgres: a null never compares less than anything.
+          if (row[f.col] === null || row[f.col] === undefined) return false;
+          return row[f.col] < (f.val as never);
         case "contains":
           return Array.isArray(row[f.col]) && f.val.every((v) => (row[f.col] as unknown[]).includes(v));
         case "not":

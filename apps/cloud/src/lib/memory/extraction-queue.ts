@@ -159,6 +159,28 @@ export async function enqueueMemoryExtraction(
 export const MEMORY_RECONCILE_DAYS = 14;
 
 /**
+ * Sub-agent sessions are read only while the user's memory spend this month
+ * (all sessions, hosted mode) is below this share of the monthly budget, so
+ * the rest is kept for the user's own top-level sessions. A sub-agent can be
+ * skipped having spent nothing itself once top-level sessions used the share. On the maintainer's store (Oct-Nov 2026) sub-agent sessions took
+ * about 86% of extraction runs but gave about 14% of the memories a later
+ * session quoted, and the budget ran out before the month did.
+ */
+export const DEFAULT_MEMORY_SUBAGENT_BUDGET_SHARE = 0.25;
+
+export function resolveMemorySubagentBudgetShare(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_MEMORY_SUBAGENT_BUDGET_SHARE;
+  const n = Number(raw);
+  if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
+  log.warn("MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE: not a number from 0 to 1, default used", { raw });
+  return DEFAULT_MEMORY_SUBAGENT_BUDGET_SHARE;
+}
+
+/** Last reason on a row skipped because sub-agent sessions used their share of the month's budget. */
+export const MEMORY_SUBAGENT_SHARE_REASON = "subagent_share_reached";
+
+/**
  * True when a session has turns its last extraction never saw. Turn idx is
  * contiguous (0..turn_count-1, packages/core/src/sessions), and a run stores
  * its checkpoint plus how many tail turns it left uncovered, so the turns
@@ -206,8 +228,10 @@ export interface ReconcileSummary {
  *   - no queue row             -> `ensure` (queued only if still missing);
  *   - 'done' or 'not_queued'   -> `requeue` when the session grew since its
  *     last extraction (sessionGrewSinceExtraction).
- * Pending and running rows already wait; skipped, skipped_budget and failed
- * rows are left alone (a new upload re-pends them). Goes through the same
+ * Pending and running rows already wait; skipped and failed rows are left
+ * alone (a new upload re-pends them), except that
+ * requeueEarlierMonthBudgetSkips (run after) retries top-level skipped_budget
+ * rows from an earlier month. Goes through the same
  * enqueue RPC as the upload, so a running row is only marked dirty.
  * A per-user failure is logged and counted; a listing failure throws.
  */
@@ -321,7 +345,79 @@ export async function reconcileMemoryExtractionQueue(
       });
     }
   }
+  await requeueEarlierMonthBudgetSkips(supabase, env, now, summary);
   return summary;
+}
+
+/**
+ * A top-level session whose memory budget ran out in an earlier UTC month gets
+ * a new month's budget: its skipped_budget row (last touched before this month
+ * began) is queued again. Found from the queue itself, not from reconcile's
+ * MEMORY_RECONCILE_DAYS lookback, so a session skipped early in a month is
+ * still retried; only sessions inside the claim's max age
+ * (MEMBRAL_MEMORY_BACKFILL_MAX_AGE_DAYS) are, since the claim would mark an
+ * older one not_queued. Sub-agent sessions skipped for budget stay skipped.
+ * Counts into `summary`; a per-user failure is logged and counted, a listing
+ * failure throws.
+ */
+async function requeueEarlierMonthBudgetSkips(
+  supabase: Db,
+  env: Record<string, string | undefined>,
+  now: Date,
+  summary: ReconcileSummary,
+): Promise<void> {
+  const monthStart = startOfUtcMonthIso(now);
+  const skipped = await selectAllRows<{ session_id: string; user_id: string }>((from, to) =>
+    supabase
+      .from(MEMORY_QUEUE_TABLE)
+      .select("session_id, user_id")
+      .eq("status", "skipped_budget")
+      .lt("updated_at", monthStart)
+      .order("session_id")
+      .range(from, to),
+  );
+  if (skipped.length === 0) return;
+
+  const maxAgeCutoffMs = now.getTime() - resolveMemoryBackfillMaxAgeDays(env) * 24 * 60 * 60 * 1000;
+  const sessions: Pick<
+    ReconcileSessionRow,
+    "id" | "user_id" | "ended_at" | "started_at" | "created_at" | "parent_source_session_id"
+  >[] = [];
+  for (const idChunk of chunkArray(
+    skipped.map((q) => q.session_id),
+    RECONCILE_QUEUE_CHUNK_SIZE,
+  )) {
+    const { data, error } = await supabase
+      .from("code_sessions")
+      .select("id, user_id, ended_at, started_at, created_at, parent_source_session_id")
+      .in("id", idChunk);
+    if (error) throw new Error(error.message);
+    sessions.push(...((data ?? []) as typeof sessions));
+  }
+
+  const byUser = new Map<string, string[]>();
+  for (const s of sessions) {
+    if (s.parent_source_session_id != null) continue;
+    const recency = Date.parse(s.ended_at ?? s.started_at ?? s.created_at);
+    if (!Number.isFinite(recency) || recency < maxAgeCutoffMs) continue;
+    const list = byUser.get(s.user_id) ?? [];
+    list.push(s.id);
+    byUser.set(s.user_id, list);
+  }
+  for (const [userId, requeue] of byUser) {
+    try {
+      await enqueueMemoryExtraction(supabase, userId, { requeue, ensure: [] });
+      summary.requeued += requeue.length;
+    } catch (err) {
+      summary.failedUsers++;
+      logMemoryExtraction({
+        event: "fail",
+        reason: "reconcile_failed",
+        userId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
 }
 
 export interface MemoryClaim {
@@ -381,6 +477,34 @@ async function finishClaim(
       status,
       err: error.message,
     });
+  }
+}
+
+/**
+ * True when the session is a sub-agent transcript (it has a parent session). A failed lookup answers false: the
+ * share is a preference, and the monthly budget above still caps the spend.
+ */
+async function isSubagentSession(supabase: Db, sessionId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("code_sessions")
+      .select("parent_source_session_id")
+      .eq("id", sessionId)
+      .maybeSingle();
+    if (error) {
+      log.warn("memory: sub-agent lookup failed, session treated as top-level", {
+        session_id: sessionId,
+        err: error.message,
+      });
+      return false;
+    }
+    return Boolean((data as { parent_source_session_id: string | null } | null)?.parent_source_session_id);
+  } catch (err) {
+    log.warn("memory: sub-agent lookup failed, session treated as top-level", {
+      session_id: sessionId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return false;
   }
 }
 
@@ -626,10 +750,11 @@ export async function processNextMemoryExtraction(
     reason: string,
     spentUsd?: number,
     limitUsd?: number | null,
+    continueChain = false,
   ): Promise<MemoryStepResult> => {
     await finishClaim(supabase, claim, status, reason);
     logMemoryExtraction({ event: "skip", reason, userId, sessionId, spentUsd, limitUsd });
-    return { outcome: status, sessionId, reason, continueChain: false };
+    return { outcome: status, sessionId, reason, continueChain };
   };
 
   // Not the session's fault: back to 'pending' with the attempt uncounted.
@@ -707,6 +832,16 @@ export async function processNextMemoryExtraction(
         return skip("skipped_budget", "monthly_budget_exhausted", monthSpentUsd, monthlyBudgetUsd);
       }
       allowances.push(monthlyRemaining);
+      if (await isSubagentSession(supabase, sessionId)) {
+        const subagentLimitUsd = monthlyBudgetUsd * resolveMemorySubagentBudgetShare(env);
+        const subagentRemaining = subagentLimitUsd - monthSpentUsd;
+        if (subagentRemaining <= 0) {
+          // Only this sub-agent session is out of budget: the month still has room for top-level sessions,
+          // so the invocation goes on to the next claimable row instead of stopping here.
+          return skip("skipped_budget", MEMORY_SUBAGENT_SHARE_REASON, monthSpentUsd, subagentLimitUsd, true);
+        }
+        allowances.push(subagentRemaining);
+      }
     }
 
     // 3. Global (all users) daily + monthly ceilings — fail closed (review
