@@ -5,8 +5,19 @@
 // file created with O_EXCL holding `{ pid, started_at }`; it is stale — and
 // taken over — after 15 minutes or once its pid is gone. A second run finds
 // the lock held and exits 0 ("another import is running"): the holder is
-// importing the same window already.
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+// importing the same window already. Setup's background first import is the
+// exception: it waits for the lock (first-import.ts's waitForImportLock).
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -100,10 +111,20 @@ export function acquireImportLock(opts: AcquireImportLockOptions = {}): ImportLo
       const refresh = () => {
         if (released || readLock(path)?.pid !== process.pid) return;
         const fresh: LockBody = { pid: process.pid, started_at: new Date(now()).toISOString() };
+        // Temp file + rename, never an in-place write: a writeFileSync truncates
+        // first, and a run reading the lock in that moment would see an empty
+        // (corrupt, so stale) lock and take it over.
+        const tmp = `${path}.tmp-${process.pid}`;
         try {
-          writeFileSync(path, JSON.stringify(fresh), { mode: 0o600 });
+          writeFileSync(tmp, JSON.stringify(fresh), { mode: 0o600 });
+          renameSync(tmp, path);
         } catch {
           // best-effort: the worst case is the old 15-minute takeover
+          try {
+            rmSync(tmp, { force: true });
+          } catch {
+            // nothing to clean up
+          }
         }
       };
       process.once("exit", release);

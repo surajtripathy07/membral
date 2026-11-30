@@ -10,13 +10,16 @@ import {
   createFirstImportProgress,
   defaultFirstImportLogPath,
   type FirstImportProgress,
+  firstImportRunning,
   firstImportStatusLine,
   orderSourcesByRecency,
   readFirstImportProgress,
   spawnFirstImport,
+  waitForImportLock,
   writeFirstImportProgress,
 } from "../first-import.js";
 import type { HarnessProject } from "../harness-scan.js";
+import { IMPORT_LOCK_STALE_MS } from "../import-lock.js";
 
 const BASE: FirstImportProgress = {
   total: 480,
@@ -28,26 +31,61 @@ const BASE: FirstImportProgress = {
 };
 const alive = () => true;
 const dead = () => false;
+// One minute after BASE.updatedAt: a fresh progress file.
+const NOW = Date.parse("2026-11-30T10:06:00.000Z");
 
 describe("firstImportStatusLine", () => {
   it("is absent with no progress file", () => {
-    expect(firstImportStatusLine(null, alive)).toBeNull();
+    expect(firstImportStatusLine(null, alive, NOW)).toBeNull();
   });
 
-  it("says still running while the pid is alive", () => {
-    expect(firstImportStatusLine(BASE, alive)).toBe("First import: 120 of 480 sessions, still running");
+  it("says still running while the pid is alive and the file is fresh", () => {
+    expect(firstImportStatusLine(BASE, alive, NOW)).toBe("First import: 120 of 480 sessions, still running");
+  });
+
+  it("says stopped when the file is older than the lock's stale window, even if the pid is alive (reused pid)", () => {
+    const stale = Date.parse(BASE.updatedAt) + IMPORT_LOCK_STALE_MS + 1000;
+    expect(firstImportStatusLine(BASE, alive, stale)).toBe(
+      "First import: stopped at 120 of 480; run `membral sessions` to finish",
+    );
+    expect(firstImportRunning(BASE, alive, stale)).toBe(false);
+    expect(firstImportRunning(BASE, alive, NOW)).toBe(true);
+    expect(firstImportRunning({ ...BASE, updatedAt: "garbage" }, alive, NOW)).toBe(false);
+  });
+
+  it("says waiting while it waits for the lock, and stopped once that wait goes stale", () => {
+    const waiting = { ...BASE, total: 0, done: 0, waiting: true };
+    expect(firstImportStatusLine(waiting, alive, NOW)).toBe("First import: waiting for another import to finish");
+    expect(firstImportStatusLine(waiting, dead, NOW)).toBe(
+      "First import: stopped at 0 of 0; run `membral sessions` to finish",
+    );
+  });
+
+  it("names the reason when it ended without importing", () => {
+    const ended = { ...BASE, total: 0, done: 0, finishedAt: "2026-11-30T10:06:00.000Z" };
+    expect(firstImportStatusLine({ ...ended, error: "auth" }, dead, NOW)).toBe(
+      "First import: couldn't sign in (the API key was rejected); run `membral login`, then `membral sessions`",
+    );
+    expect(firstImportStatusLine({ ...ended, error: "lock-timeout" }, dead, NOW)).toBe(
+      "First import: gave up waiting for another import to finish; run `membral sessions`",
+    );
+    expect(firstImportStatusLine({ ...ended, error: "failed" }, dead, NOW)).toBe(
+      "First import: ended with an error (see ~/.membral/logs/first-import.log); run `membral sessions`",
+    );
   });
 
   it("says done once finished", () => {
     const done = { ...BASE, done: 480, finishedAt: "2026-11-30T14:00:00.000Z" };
-    expect(firstImportStatusLine(done, dead)).toBe("First import: done, 480 sessions");
-    expect(firstImportStatusLine({ ...done, failed: 3 }, dead)).toBe("First import: done, 480 sessions (3 failed)");
+    expect(firstImportStatusLine(done, dead, NOW)).toBe("First import: done, 480 sessions");
+    expect(firstImportStatusLine({ ...done, failed: 3 }, dead, NOW)).toBe(
+      "First import: done, 480 sessions (3 failed)",
+    );
   });
 
   it("says stopped when the pid is gone without finishing, or it finished short", () => {
     const stopped = "First import: stopped at 120 of 480; run `membral sessions` to finish";
-    expect(firstImportStatusLine(BASE, dead)).toBe(stopped);
-    expect(firstImportStatusLine({ ...BASE, finishedAt: "2026-11-30T10:06:00.000Z" }, dead)).toBe(stopped);
+    expect(firstImportStatusLine(BASE, dead, NOW)).toBe(stopped);
+    expect(firstImportStatusLine({ ...BASE, finishedAt: "2026-11-30T10:06:00.000Z" }, dead, NOW)).toBe(stopped);
   });
 });
 
@@ -68,6 +106,39 @@ describe("first-import progress file", () => {
     expect(readFirstImportProgress(path)).toBeNull();
   });
 
+  it("reads waiting and error back, and an unknown error as failed (never as done)", () => {
+    const path = join(dir, "first-import.json");
+    writeFirstImportProgress(path, { ...BASE, waiting: true });
+    expect(readFirstImportProgress(path)).toEqual({ ...BASE, waiting: true });
+    writeFileSync(path, JSON.stringify({ ...BASE, finishedAt: BASE.updatedAt, error: "from-the-future" }));
+    expect(readFirstImportProgress(path)?.error).toBe("failed");
+  });
+
+  it("writes a waiting state, re-stamps updatedAt on every poll, and clears it on start", () => {
+    const path = join(dir, "first-import.json");
+    let t = Date.parse("2026-11-30T10:00:00.000Z");
+    const now = () => new Date(t);
+    const progress = createFirstImportProgress({ path, pid: 777, now, waiting: true });
+    expect(readFirstImportProgress(path)).toMatchObject({ total: 0, done: 0, waiting: true });
+    t += 15_000;
+    progress.poll();
+    expect(readFirstImportProgress(path)).toMatchObject({ waiting: true, updatedAt: "2026-11-30T10:00:15.000Z" });
+    progress.start();
+    expect(readFirstImportProgress(path)?.waiting).toBeUndefined();
+    progress.update({ total: 10, done: 0, failed: 0 });
+    expect(readFirstImportProgress(path)?.waiting).toBeUndefined();
+  });
+
+  it("finish(error) records the reason, and drops the waiting flag", () => {
+    const path = join(dir, "first-import.json");
+    const progress = createFirstImportProgress({ path, pid: 777, waiting: true });
+    progress.finish("lock-timeout");
+    const final = readFirstImportProgress(path);
+    expect(final).toMatchObject({ total: 0, done: 0, error: "lock-timeout" });
+    expect(final?.waiting).toBeUndefined();
+    expect(typeof final?.finishedAt).toBe("string");
+  });
+
   it("adds each harness's counts to the ones before it, and stamps finishedAt at the end", () => {
     const path = join(dir, "first-import.json");
     let t = Date.parse("2026-11-30T10:00:00.000Z");
@@ -84,7 +155,7 @@ describe("first-import progress file", () => {
     progress.endSource();
     progress.update({ total: 180, done: 60, failed: 0 });
     expect(readFirstImportProgress(path)).toMatchObject({ total: 480, done: 360, failed: 2 });
-    expect(firstImportStatusLine(readFirstImportProgress(path), alive)).toBe(
+    expect(firstImportStatusLine(readFirstImportProgress(path), alive, t)).toBe(
       "First import: 360 of 480 sessions, still running",
     );
 
@@ -94,6 +165,51 @@ describe("first-import progress file", () => {
     const final = readFirstImportProgress(path);
     expect(final).toMatchObject({ total: 480, done: 480, failed: 2, startedAt: "2026-11-30T10:00:01.000Z" });
     expect(typeof final?.finishedAt).toBe("string");
+  });
+});
+
+describe("waitForImportLock", () => {
+  const lock = { release: () => {} };
+
+  it("polls every pollMs until the lock is free, calling onPoll before each wait", async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const acquire = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValueOnce(lock);
+    const onPoll = vi.fn();
+    const got = await waitForImportLock({
+      acquire,
+      onPoll,
+      pollMs: 15_000,
+      maxWaitMs: 60_000,
+      now: () => t,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        t += ms;
+      },
+    });
+    expect(got).toBe(lock);
+    expect(acquire).toHaveBeenCalledTimes(3);
+    expect(onPoll).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([15_000, 15_000]);
+  });
+
+  it("returns null once maxWaitMs has passed, without sleeping past the deadline", async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const acquire = vi.fn(() => null);
+    const got = await waitForImportLock({
+      acquire,
+      pollMs: 15_000,
+      maxWaitMs: 40_000,
+      now: () => t,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        t += ms;
+      },
+    });
+    expect(got).toBeNull();
+    expect(sleeps).toEqual([15_000, 15_000, 10_000]);
+    expect(acquire).toHaveBeenCalledTimes(4);
   });
 });
 

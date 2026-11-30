@@ -10,13 +10,18 @@
 // (import-lock.ts) and writes its progress to ~/.membral/first-import.json,
 // which `membral status` turns into one line. `membral setup --wait` keeps
 // the old foreground import.
+//
+// On macOS setup's step 5 loads the sweep with RunAtLoad, so a sweep usually
+// holds the lock when this run starts. A first import does not skip then, as
+// a plain `membral sessions` does: it writes a "waiting" progress file and
+// polls for the lock (waitForImportLock) until the sweep is done.
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { CliInvocation } from "./configure.js";
 import type { HarnessId, HarnessProject } from "./harness-scan.js";
-import { pidAlive } from "./import-lock.js";
+import { IMPORT_LOCK_STALE_MS, type ImportLock, pidAlive } from "./import-lock.js";
 
 export function defaultFirstImportProgressPath(home: string = homedir()): string {
   return join(home, ".membral", "first-import.json");
@@ -26,6 +31,16 @@ export function defaultFirstImportLogPath(home: string = homedir()): string {
   return join(home, ".membral", "logs", "first-import.log");
 }
 
+/**
+ * Why a first import ended without importing: "auth" — the server rejected
+ * the API key; "lock-timeout" — another import held the lock past
+ * FIRST_IMPORT_LOCK_MAX_WAIT_MS; "failed" — a harness or the server failed
+ * before any session counts were reported (see the log).
+ */
+export type FirstImportError = "auth" | "lock-timeout" | "failed";
+
+const FIRST_IMPORT_ERRORS: readonly string[] = ["auth", "lock-timeout", "failed"];
+
 /** ~/.membral/first-import.json. Counts are sessions (sub-agents included) across every harness read so far. */
 export interface FirstImportProgress {
   total: number;
@@ -33,8 +48,12 @@ export interface FirstImportProgress {
   failed: number;
   startedAt: string;
   updatedAt: string;
-  /** Set once the run ends; a missing value with a dead pid means the run was stopped. */
+  /** Set once the run ends; a missing value with a dead pid (or a stale updatedAt) means the run was stopped. */
   finishedAt?: string;
+  /** Set while the run waits for another import to release the lock; updatedAt is re-stamped on every poll. */
+  waiting?: boolean;
+  /** Set with finishedAt when the run ended without importing (FirstImportError). */
+  error?: FirstImportError;
   pid: number;
 }
 
@@ -57,6 +76,11 @@ export function readFirstImportProgress(path: string = defaultFirstImportProgres
       startedAt: body.startedAt,
       updatedAt: typeof body.updatedAt === "string" ? body.updatedAt : body.startedAt,
       ...(typeof body.finishedAt === "string" ? { finishedAt: body.finishedAt } : {}),
+      ...(body.waiting === true ? { waiting: true } : {}),
+      // An error this version doesn't know still reads as an error, never as "done".
+      ...(typeof body.error === "string"
+        ? { error: FIRST_IMPORT_ERRORS.includes(body.error) ? body.error : ("failed" as const) }
+        : {}),
       pid: body.pid,
     };
   } catch {
@@ -80,17 +104,46 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-/** The one `membral status` line, or null when there is no first import to report. Pure apart from `isAlive`. */
+/**
+ * True while the run that wrote `progress` is still going: not finished, its
+ * pid alive, and the file written within IMPORT_LOCK_STALE_MS. The run writes
+ * after every batch and on every lock poll, so an older file means the run
+ * died (reboot, kill) and the pid may since belong to an unrelated process
+ * (or to root, which pidAlive reads as alive through EPERM).
+ */
+export function firstImportRunning(
+  progress: FirstImportProgress,
+  isAlive: (pid: number) => boolean = pidAlive,
+  now: number = Date.now(),
+): boolean {
+  if (progress.finishedAt) return false;
+  const updated = Date.parse(progress.updatedAt);
+  if (Number.isNaN(updated) || now - updated > IMPORT_LOCK_STALE_MS) return false;
+  return isAlive(progress.pid);
+}
+
+/** The one `membral status` line, or null when there is no first import to report. Pure apart from `isAlive` and `now`. */
 export function firstImportStatusLine(
   progress: FirstImportProgress | null,
   isAlive: (pid: number) => boolean = pidAlive,
+  now: number = Date.now(),
 ): string | null {
   if (!progress) return null;
+  if (progress.finishedAt && progress.error === "auth") {
+    return "First import: couldn't sign in (the API key was rejected); run `membral login`, then `membral sessions`";
+  }
+  if (progress.finishedAt && progress.error === "lock-timeout") {
+    return "First import: gave up waiting for another import to finish; run `membral sessions`";
+  }
+  if (progress.finishedAt && progress.error === "failed") {
+    return "First import: ended with an error (see ~/.membral/logs/first-import.log); run `membral sessions`";
+  }
   const failedNote = progress.failed > 0 ? ` (${progress.failed} failed)` : "";
   if (progress.finishedAt && progress.done >= progress.total) {
     return `First import: done, ${plural(progress.total, "session")}${failedNote}`;
   }
-  if (!progress.finishedAt && isAlive(progress.pid)) {
+  if (firstImportRunning(progress, isAlive, now)) {
+    if (progress.waiting) return "First import: waiting for another import to finish";
     return `First import: ${progress.done} of ${plural(progress.total, "session")}, still running`;
   }
   return `First import: stopped at ${progress.done} of ${progress.total}; run \`membral sessions\` to finish`;
@@ -108,10 +161,16 @@ export interface SourceProgress {
  * --first-import` walks each harness in turn. Harnesses are read one after
  * another, so the total grows as each one is parsed.
  */
-export function createFirstImportProgress(opts: { path?: string; pid?: number; now?: () => Date } = {}): {
+export function createFirstImportProgress(
+  opts: { path?: string; pid?: number; now?: () => Date; waiting?: boolean } = {},
+): {
+  /** Re-stamps updatedAt while waiting for the lock, so `membral status` still reads the run as alive. */
+  poll(): void;
+  /** The lock is ours: clears the waiting state. */
+  start(): void;
   update(source: SourceProgress): void;
   endSource(): void;
-  finish(): void;
+  finish(error?: FirstImportError): void;
 } {
   const path = opts.path ?? defaultFirstImportProgressPath();
   const now = opts.now ?? (() => new Date());
@@ -119,7 +178,8 @@ export function createFirstImportProgress(opts: { path?: string; pid?: number; n
   const pid = opts.pid ?? process.pid;
   const finished = { total: 0, done: 0, failed: 0 };
   let current: SourceProgress = { total: 0, done: 0, failed: 0 };
-  const write = (finishedAt?: string) =>
+  let waiting = opts.waiting === true;
+  const write = (finishedAt?: string, error?: FirstImportError) =>
     writeFirstImportProgress(path, {
       total: finished.total + current.total,
       done: finished.done + current.done,
@@ -127,10 +187,19 @@ export function createFirstImportProgress(opts: { path?: string; pid?: number; n
       startedAt,
       updatedAt: now().toISOString(),
       ...(finishedAt ? { finishedAt } : {}),
+      ...(waiting && !finishedAt ? { waiting: true } : {}),
+      ...(error ? { error } : {}),
       pid,
     });
   write();
   return {
+    poll() {
+      write();
+    },
+    start() {
+      waiting = false;
+      write();
+    },
     update(source) {
       current = { ...source };
       write();
@@ -141,10 +210,44 @@ export function createFirstImportProgress(opts: { path?: string; pid?: number; n
       finished.failed += current.failed;
       current = { total: 0, done: 0, failed: 0 };
     },
-    finish() {
-      write(now().toISOString());
+    finish(error) {
+      write(now().toISOString(), error);
     },
   };
+}
+
+/** How often a waiting first import retries the lock, and for how long before it gives up. */
+export const FIRST_IMPORT_LOCK_POLL_MS = 15_000;
+export const FIRST_IMPORT_LOCK_MAX_WAIT_MS = 2 * 60 * 60_000;
+
+export interface WaitForImportLockOptions {
+  acquire: () => ImportLock | null;
+  /** Called before every wait, so the waiting progress file stays fresh. */
+  onPoll?: () => void;
+  pollMs?: number;
+  maxWaitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Retries `acquire` every pollMs until it returns a lock, or null once
+ * maxWaitMs has passed. A sweep or a plain `membral sessions` holds the lock
+ * for minutes, so the default two hours only runs out when something is stuck.
+ */
+export async function waitForImportLock(opts: WaitForImportLockOptions): Promise<ImportLock | null> {
+  const pollMs = opts.pollMs ?? FIRST_IMPORT_LOCK_POLL_MS;
+  const maxWaitMs = opts.maxWaitMs ?? FIRST_IMPORT_LOCK_MAX_WAIT_MS;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = opts.now ?? Date.now;
+  const deadline = now() + maxWaitMs;
+  for (;;) {
+    const lock = opts.acquire();
+    if (lock) return lock;
+    if (now() >= deadline) return null;
+    opts.onPoll?.();
+    await sleep(Math.min(pollMs, Math.max(0, deadline - now())));
+  }
 }
 
 /**

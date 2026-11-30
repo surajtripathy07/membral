@@ -1,6 +1,15 @@
 // ~/.membral/import.lock — every test uses a temp path, never the real ~/.membral.
 import { execFile as execFileCb } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +58,18 @@ describe("acquireImportLock", () => {
     lock?.refresh?.();
     expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(new Date(t).toISOString());
     expect(acquireImportLock({ path, now: () => t })).toBeNull();
+    lock?.release();
+  });
+
+  it("refresh replaces the lock atomically (temp file + rename, never an in-place truncate)", () => {
+    const lock = acquireImportLock({ path });
+    const before = statSync(path).ino;
+    lock?.refresh?.();
+    // A rename swaps in a new file; an in-place write would keep the inode and
+    // leave a moment where a concurrent reader sees an empty lock.
+    expect(statSync(path).ino).not.toBe(before);
+    expect(JSON.parse(readFileSync(path, "utf8")).pid).toBe(process.pid);
+    expect(readdirSync(dir)).toEqual(["import.lock"]);
     lock?.release();
   });
 

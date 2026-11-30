@@ -378,9 +378,47 @@ describe("statusCommand — first import line", () => {
   }
   const progress = { total: 480, done: 120, failed: 0, startedAt: "2026-11-30T10:00:00.000Z" };
 
-  it("says still running while its pid is alive", async () => {
-    expect(await firstImportLines({ ...progress, pid: process.pid })).toEqual([
+  it("says still running while its pid is alive and the file is fresh", async () => {
+    expect(await firstImportLines({ ...progress, updatedAt: new Date().toISOString(), pid: process.pid })).toEqual([
       "First import: 120 of 480 sessions, still running",
+    ]);
+  });
+
+  it("says stopped when the file is stale, even though its pid is alive (reused after a reboot)", async () => {
+    const stale = new Date(Date.now() - 16 * 60_000).toISOString();
+    expect(await firstImportLines({ ...progress, updatedAt: stale, pid: process.pid })).toEqual([
+      "First import: stopped at 120 of 480; run `membral sessions` to finish",
+    ]);
+  });
+
+  it("says waiting while it waits for another import's lock", async () => {
+    const now = new Date().toISOString();
+    expect(
+      await firstImportLines({
+        total: 0,
+        done: 0,
+        failed: 0,
+        startedAt: now,
+        updatedAt: now,
+        waiting: true,
+        pid: process.pid,
+      }),
+    ).toEqual(["First import: waiting for another import to finish"]);
+  });
+
+  it("points at `membral login` when the key was rejected, never at done", async () => {
+    expect(
+      await firstImportLines({
+        total: 0,
+        done: 0,
+        failed: 0,
+        startedAt: progress.startedAt,
+        finishedAt: "2026-11-30T10:00:05.000Z",
+        error: "auth",
+        pid: process.pid,
+      }),
+    ).toEqual([
+      "First import: couldn't sign in (the API key was rejected); run `membral login`, then `membral sessions`",
     ]);
   });
 
