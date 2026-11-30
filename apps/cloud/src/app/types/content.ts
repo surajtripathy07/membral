@@ -17,13 +17,13 @@ export const TYPES_PAGE = {
   description:
     "Sixteen AI types from four habits: a crew or one chat, a brief or a conversation, the deepest model or the quickest, bursts or every day. Find yours with one command that runs on your machine.",
   howHeading: "How it works",
-  how: "Your type is four letters, one from each axis below. Each axis splits at the median of all Membral users and is recalibrated every month, so about half of people land on each side. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
+  how: "Your type is four letters, one from each axis below. For now each axis splits at a fixed point set by hand; once enough people have made a profile, it will move to the middle of real usage. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
   axesHeading: "The four axes",
   axesFig: "four axes, two sides each",
   measureLabel: "Measure",
   gridHeading: "The sixteen types",
   gridFig: "sixteen types",
-  gridCaption: "Each row shares the first two letters and each column the last two.",
+  gridCaption: "Types are listed in groups of four that share their first two letters.",
 };
 
 export const FIND_TYPE = {
