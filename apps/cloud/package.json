@@ -32,7 +32,7 @@
     "@electric-sql/pglite-pgvector": "^0.0.12",
     "@huggingface/transformers": "4.3.1",
     "@membral/core": "*",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.4",
     "@tailwindcss/postcss": "^4.2.2",
