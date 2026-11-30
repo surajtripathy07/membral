@@ -2,12 +2,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SessionSummary } from "@membral/core";
+import { computeProfileStats, earnedBadges, type SessionSummary } from "@membral/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlags } from "../args.js";
 import {
+  browserOpener,
+  openInBrowser,
   parseProfileOptions,
   RECENT_DAYS_LEFT_OUT,
+  recentFallbackNotice,
   runProfile,
   summaryLines,
   windowSessions,
@@ -115,6 +118,45 @@ describe("windowSessions", () => {
     expect(ids).not.toContain("new-kid");
   });
 
+  it("recounts a parent's sub-agents from the ones kept, so this week's crew never counts", () => {
+    // Twelve sessions 10..21 days old; the oldest sent out 60 sub-agents, all started today.
+    const twelve = Array.from({ length: 12 }, (_, i) => summary(10 + i, { id: `p${i}` }));
+    twelve[11] = { ...twelve[11], subAgentCount: 60 };
+    const crew = Array.from({ length: 60 }, (_, i) =>
+      summary(0, { id: `crew-${i}`, isSubAgent: true, parentId: "p11", modelTier: "haiku" }),
+    );
+    const all = [...twelve, ...crew];
+    const w = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: false });
+    expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
+    expect(w.sessions.filter((s) => s.isSubAgent)).toEqual([]);
+    expect(w.sessions.find((s) => s.id === "p11")?.subAgentCount).toBe(0);
+    expect(all.find((s) => s.id === "p11")?.subAgentCount).toBe(60); // the input is left as it was
+    const stats = computeProfileStats(w.sessions, "UTC");
+    expect(stats.totals.subAgents).toBe(0);
+    expect(stats.records.mostSubAgentsInOneSession).toBe(0);
+    expect(stats.axes.delegationShare).toBe(0);
+    expect(stats.monthly.every((m) => m.subAgents === 0)).toBe(true);
+    expect(earnedBadges(stats).map((b) => b.id)).not.toContain("big-crew");
+  });
+
+  it("keeps the old sub-agents of a resumed session and drops only this week's from its count", () => {
+    const parent = summary(12, { id: "resumed", subAgentCount: 5 });
+    const oldKids = [12, 11, 9].map((d, i) => summary(d, { id: `old-${i}`, isSubAgent: true, parentId: "resumed" }));
+    const newKids = [3, 0].map((d, i) => summary(d, { id: `new-${i}`, isSubAgent: true, parentId: "resumed" }));
+    const all = [...ten, parent, ...oldKids, ...newKids];
+    const w = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: false });
+    expect(w.sessions.find((s) => s.id === "resumed")?.subAgentCount).toBe(3);
+    expect(w.sessions.filter((s) => s.isSubAgent).map((s) => s.id)).toEqual(["old-0", "old-1", "old-2"]);
+    const stats = computeProfileStats(w.sessions, "UTC");
+    expect(stats.totals.subAgents).toBe(3);
+    expect(stats.records.mostSubAgentsInOneSession).toBe(3);
+    expect(stats.axes.delegationShare).toBeCloseTo(1 / 11);
+    // With the recent week in, all five count again.
+    const every = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: true });
+    expect(every.sessions.find((s) => s.id === "resumed")?.subAgentCount).toBe(5);
+    expect(computeProfileStats(every.sessions, "UTC").totals.subAgents).toBe(5);
+  });
+
   it("puts the recent week back when leaving it out would leave fewer than 10 sessions", () => {
     const w = windowSessions([...ten.slice(0, 9), summary(1)], { nowMs: NOW.getTime(), includeRecent: false });
     expect(w.topLevel).toBe(10);
@@ -183,7 +225,8 @@ describe("runProfile", () => {
     expect(doc.classification.status).toBe("classified");
     expect(doc.window).toEqual({ recentDaysLeftOut: 7 });
     expect(html).toContain("Ada Example&#39;s AI profile");
-    expect(html).toContain("membral.me/@ada");
+    expect(html).toContain('<div class="handle">@ada · ');
+    expect(html).not.toContain("membral.me/@");
     expect(logs[0]).toMatch(/^You're [OH][BT][DL][SR] · The /);
     expect(logs.some((l) => l.includes(join(out, "index.html")))).toBe(true);
     expect(logs.at(-1)).toBe("Nothing left this machine: counts only, read from your local agent logs.");
@@ -206,12 +249,36 @@ describe("runProfile", () => {
     expect(doc.window.recentDaysLeftOut).toBe(0);
   });
 
-  it("includes the recent week and says so when too few older sessions remain", async () => {
+  it("includes the recent week and says so on stderr when too few older sessions remain", async () => {
     writeDailySessions(root, NOW, 5, 10);
     writeDailySessions(root, NOW, 6, 1);
     expect(await run([])).toBe(0);
-    expect(logs.some((l) => l.startsWith("Fewer than 10 sessions before the last 7 days"))).toBe(true);
+    expect(errors).toEqual([recentFallbackNotice()]);
+    expect(recentFallbackNotice()).toBe(
+      "Fewer than 10 sessions before the last 7 days, so the page includes them too.",
+    );
+    expect(logs.some((l) => l.startsWith("Fewer than"))).toBe(false);
     expect(logs[0]).toMatch(/^You're /);
+  });
+
+  it("--json still says the recent week was put back, on stderr, and keeps stdout pure JSON", async () => {
+    writeDailySessions(root, NOW, 5, 10);
+    writeDailySessions(root, NOW, 6, 1);
+    const printed: string[] = [];
+    expect(await run(["--json"], { print: (t) => printed.push(t) })).toBe(0);
+    expect(errors).toEqual([recentFallbackNotice()]);
+    expect(logs).toEqual([]);
+    const doc = JSON.parse(printed.join(""));
+    expect(doc.window.recentDaysLeftOut).toBe(0);
+  });
+
+  it("says nothing on stderr when the recent week is left out or --include-recent keeps it", async () => {
+    writeDailySessions(root, NOW, 12, 8);
+    writeDailySessions(root, NOW, 3, 1);
+    await run(["--json"], { print: () => {} });
+    await run(["--json", "--include-recent"], { print: () => {} });
+    await run([]);
+    expect(errors).toEqual([]);
   });
 
   it("writes a page that says there is not enough data yet under ten sessions", async () => {
@@ -269,18 +336,48 @@ describe("summaryLines", () => {
     const doc = {
       classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
     } as unknown as Parameters<typeof summaryLines>[0];
-    const lines = summaryLines(doc, "/p/index.html", {
-      sessions: [],
-      topLevel: 20,
-      recentDaysLeftOut: 7,
-      recentFallback: false,
-    });
+    const lines = summaryLines(doc, "/p/index.html");
     expect(lines).toEqual([
       "You're HTLR · The Explorer: I explore with AI every day, one question at a time.",
       "Your page: /p/index.html (with profile.json next to it)",
       "Host it anywhere: it is one file with no scripts and no outside requests.",
       "Nothing left this machine: counts only, read from your local agent logs.",
     ]);
+  });
+});
+
+describe("openInBrowser", () => {
+  const path = "C:\\Users\\a&b\\profile\\index.html";
+
+  it.each([
+    ["darwin", "open"],
+    ["win32", "explorer.exe"],
+    ["linux", "xdg-open"],
+    ["freebsd", "xdg-open"],
+  ] as const)("on %s runs %s with the path as its one argument", (platform, cmd) => {
+    expect(browserOpener(path, platform)).toEqual([cmd, [path]]);
+  });
+
+  it("never goes through cmd or a shell", () => {
+    for (const platform of ["darwin", "win32", "linux"] as const) {
+      const [cmd, args] = browserOpener(path, platform);
+      expect(cmd).not.toMatch(/^(cmd|sh|bash|powershell)(\.exe)?$/i);
+      expect(args).not.toContain("/c");
+    }
+    const run = vi.fn(() => ({ on: vi.fn(), unref: vi.fn() }));
+    openInBrowser(path, run as never);
+    expect(run).toHaveBeenCalledWith(
+      expect.any(String),
+      [path],
+      expect.objectContaining({ shell: false, detached: true }),
+    );
+  });
+
+  it("swallows a launcher that throws", () => {
+    const run = vi.fn(() => {
+      throw new Error("ENOENT");
+    });
+    expect(() => openInBrowser("/tmp/x.html", run as never)).not.toThrow();
   });
 });
 

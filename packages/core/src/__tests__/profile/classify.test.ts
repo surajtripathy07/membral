@@ -10,7 +10,7 @@ import {
 } from "../../profile/classify.js";
 import { type AxisInputs, computeProfileStats } from "../../profile/stats.js";
 import { AI_TYPE_CODES } from "../../profile/types-catalog.js";
-import { person } from "./people.js";
+import { person, session } from "./people.js";
 
 const totals = (topLevelSessions: number) => ({ topLevelSessions }) as Parameters<typeof classifyProfile>[0]["totals"];
 
@@ -39,6 +39,18 @@ describe("classifyProfile", () => {
     expect(result.code).toBe("OBDS");
     expect(result.type.name).toBe("The Conductor");
     expect(result.axes.map((a) => a.side)).toEqual(["left", "left", "left", "left"]);
+  });
+
+  it("reads twelve Fable sessions as Deep: Fable is a top tier, like Opus", () => {
+    const fable = Array.from({ length: 12 }, (_, i) =>
+      session({ startedAt: `2026-05-${String(1 + i).padStart(2, "0")}T10:00:00Z`, modelTier: "fable" }),
+    );
+    const stats = computeProfileStats(fable, "UTC");
+    expect(stats.axes.topTierShare).toBe(1);
+    const result = classifyProfile(stats);
+    if (result.status !== "classified") throw new Error("expected a type");
+    expect(result.code[2]).toBe("D");
+    expect(result.axes.find((a) => a.id === "model")?.side).toBe("left");
   });
 
   it("puts a value exactly on a threshold on the left letter (>= for shares, <= for prompts)", () => {
@@ -112,7 +124,7 @@ describe("axisLine", () => {
     const a = axes({ delegationShare: 0.62, medianPrompts: 4, topTierShare: 0.64, burstShare: 0.5 });
     expect(axisLine(readAxis("delegation", a))).toBe("62% of my sessions send out sub-agents.");
     expect(axisLine(readAxis("prompting", a))).toBe("4 prompts in a typical session, then the agents run.");
-    expect(axisLine(readAxis("model", a))).toBe("64% of the sessions I start run on Opus, the top model.");
+    expect(axisLine(readAxis("model", a))).toBe("64% of the sessions I start run on a top-tier model (Fable or Opus).");
     expect(axisLine(readAxis("rhythm", a))).toBe("50% of my sessions fall on my busiest fifth of days.");
     expect(axisLine(readAxis("prompting", axes({ medianPrompts: 1 })))).toBe(
       "1 prompt in a typical session, then the agents run.",

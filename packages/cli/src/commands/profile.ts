@@ -112,7 +112,11 @@ export interface WindowedSessions {
   recentFallback: boolean;
 }
 
-/** Keeps top-level sessions inside the window, and the sub-agents of the ones kept. */
+/**
+ * Keeps top-level sessions inside the window, and the sub-agents of the ones kept. Each kept
+ * parent's `subAgentCount` is recounted from the sub-agent rows kept with it, so the child rows
+ * stay the one source of truth: a sub-agent left out of the window is left out of every count.
+ */
 function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, toMs: number | undefined) {
   const kept = new Set<string>();
   for (const s of all) {
@@ -123,9 +127,15 @@ function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, 
   }
   // A sub-agent also has to start before the window ends: a week-old session resumed today must not
   // bring today's date into the page through its new sub-agents.
-  const sessions = all.filter((s) =>
-    s.isSubAgent ? s.parentId !== undefined && kept.has(s.parentId) && !startsAtOrAfter(s, toMs) : kept.has(s.id),
+  const children = all.filter(
+    (s) => s.isSubAgent && s.parentId !== undefined && kept.has(s.parentId) && !startsAtOrAfter(s, toMs),
   );
+  const childCount = new Map<string, number>();
+  for (const c of children) childCount.set(c.parentId!, (childCount.get(c.parentId!) ?? 0) + 1);
+  const parents = all
+    .filter((s) => !s.isSubAgent && kept.has(s.id))
+    .map((s) => ({ ...s, subAgentCount: childCount.get(s.id) ?? 0 }));
+  const sessions = [...parents, ...children];
   return { sessions, topLevel: kept.size };
 }
 
@@ -156,16 +166,22 @@ function todayIn(timeZone: string, now: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-/** Opens a file in the default browser, detached; best-effort. */
-export function openInBrowser(path: string): void {
-  const [cmd, args] =
-    process.platform === "darwin"
-      ? ["open", [path]]
-      : process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", path]]
-        : ["xdg-open", [path]];
+/**
+ * The command that opens `path` in the default browser on `platform`. The path is always one plain
+ * argument and nothing runs through a shell: on Windows that rules out `cmd /c start`, which would
+ * parse cmd metacharacters in a path built from HOME or --out, so explorer.exe opens it instead.
+ */
+export function browserOpener(path: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
+  if (platform === "darwin") return ["open", [path]];
+  if (platform === "win32") return ["explorer.exe", [path]];
+  return ["xdg-open", [path]];
+}
+
+/** Opens a file in the default browser, detached and with no shell; best-effort. */
+export function openInBrowser(path: string, run: typeof spawn = spawn): void {
+  const [cmd, args] = browserOpener(path);
   try {
-    const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    const child = run(cmd, args, { detached: true, stdio: "ignore", shell: false });
     child.on("error", () => {});
     child.unref();
   } catch {
@@ -173,8 +189,13 @@ export function openInBrowser(path: string): void {
   }
 }
 
+/** Said on stderr, with or without --json, when the recent week had to be put back in. */
+export function recentFallbackNotice(): string {
+  return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
+}
+
 /** The 3-4 friendly lines printed after the page is written. */
-export function summaryLines(doc: ProfileDocument, htmlPath: string, w: WindowedSessions): string[] {
+export function summaryLines(doc: ProfileDocument, htmlPath: string): string[] {
   const lines: string[] = [];
   const c = doc.classification;
   const type = c.status === "classified" ? getAiType(c.code) : undefined;
@@ -183,11 +204,6 @@ export function summaryLines(doc: ProfileDocument, htmlPath: string, w: Windowed
   } else if (c.status === "not-enough-data") {
     lines.push(
       `Not enough sessions yet for an AI type (${c.topLevelSessions} of ${c.needed}); the page shows your counts so far.`,
-    );
-  }
-  if (w.recentFallback) {
-    lines.push(
-      `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`,
     );
   }
   lines.push(`Your page: ${htmlPath} (with profile.json next to it)`);
@@ -241,10 +257,12 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   writeFileSync(htmlPath, renderProfilePage(doc));
   writeFileSync(join(opts.out, "profile.json"), json);
 
+  // On stderr, so it reaches the person with --json too and stdout stays pure JSON.
+  if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    for (const line of summaryLines(doc, htmlPath, windowed)) log(line);
+    for (const line of summaryLines(doc, htmlPath)) log(line);
   }
   if (opts.open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;

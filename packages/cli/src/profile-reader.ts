@@ -49,6 +49,7 @@ export interface ReadSummariesResult {
 /** A model id → its tier. Only the tier is kept, never the full id. */
 export function modelTierOf(model: string | undefined): ModelTier {
   const m = (model ?? "").toLowerCase();
+  if (m.includes("fable")) return "fable";
   if (m.includes("opus")) return "opus";
   if (m.includes("sonnet")) return "sonnet";
   if (m.includes("haiku")) return "haiku";
@@ -125,7 +126,9 @@ async function readClaudeCode(root: string, warn: (m: string) => void, out: Read
       continue;
     }
     if (!countable(parent)) continue;
-    out.sessions.push(summarizeSession(parent, { isSubAgent: false, subAgentCount: parent.subAgents?.length ?? 0 }));
+    // Counted from the sub-agent rows pushed below, so a parent never counts a sub-agent the stats can't see.
+    const top = summarizeSession(parent, { isSubAgent: false, subAgentCount: 0 });
+    out.sessions.push(top);
     let children: RawCodeSession[] = [];
     try {
       children = claudeCodeParser.parseSubAgentSessions?.(parent, extras) ?? [];
@@ -134,6 +137,7 @@ async function readClaudeCode(root: string, warn: (m: string) => void, out: Read
     }
     for (const child of children) {
       if (!child.startedAt) continue;
+      top.subAgentCount++;
       out.sessions.push(
         summarizeSession(child, { isSubAgent: true, parentId: parent.sourceSessionId, subAgentCount: 0 }),
       );

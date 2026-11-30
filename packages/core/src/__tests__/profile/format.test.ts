@@ -46,6 +46,7 @@ describe("profile formatters", () => {
     expect(agentName("codex")).toBe("Codex");
     expect(agentName("copilot-cli")).toBe("Copilot CLI");
     expect(agentName("something")).toBe("something");
+    expect(tierName("fable")).toBe("Fable");
     expect(tierName("opus")).toBe("Opus");
     expect(tierName("sonnet")).toBe("Sonnet");
     expect(tierName("haiku")).toBe("Haiku");

@@ -89,6 +89,7 @@ export function agentName(source: string): string {
 
 /** Model tier → display name. */
 export function tierName(tier: string): string {
+  if (tier === "fable") return "Fable";
   if (tier === "opus") return "Opus";
   if (tier === "sonnet") return "Sonnet";
   if (tier === "haiku") return "Haiku";
