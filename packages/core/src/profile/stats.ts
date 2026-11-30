@@ -6,9 +6,13 @@
 // the coding-agent logs on disk (counts only, never text, paths or names) and
 // hands them here. Every figure below is a count, a share or a date.
 
-export type ModelTier = "opus" | "sonnet" | "haiku" | "other";
+/** Claude model tiers, highest first (Fable sits above Opus), then everything else as "other". */
+export type ModelTier = "fable" | "opus" | "sonnet" | "haiku" | "other";
 
-export const MODEL_TIERS: readonly ModelTier[] = ["opus", "sonnet", "haiku", "other"];
+export const MODEL_TIERS: readonly ModelTier[] = ["fable", "opus", "sonnet", "haiku", "other"];
+
+/** The tiers the Deep/Lean axis counts as the top tier. */
+export const TOP_MODEL_TIERS: readonly ModelTier[] = ["fable", "opus"];
 
 /** Four-bucket token usage of one session. */
 export interface TokenCounts {
@@ -40,7 +44,10 @@ export interface SessionSummary {
   /** Files touched, counted by lower-case extension without the dot ("rb": 12). */
   extensions: Record<string, number>;
   tokens: TokenCounts;
-  /** Sub-agents this session sent out. */
+  /**
+   * Sub-agents this session sent out: the number of its sub-agent rows (`parentId` === this `id`)
+   * in the same list. The reader and the CLI's windowing keep the two in step.
+   */
   subAgentCount: number;
 }
 
@@ -101,7 +108,7 @@ export interface AxisInputs {
   delegationShare: number;
   /** Median user prompts per top-level session. */
   medianPrompts: number;
-  /** Share of top-level sessions on the opus tier. */
+  /** Share of top-level sessions on a top tier (TOP_MODEL_TIERS: Fable or Opus). */
   topTierShare: number;
   /** Share of top-level sessions on the busiest 20% of active days. */
   burstShare: number;
@@ -473,7 +480,8 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
     axes: {
       delegationShare: topCount > 0 ? delegating / topCount : 0,
       medianPrompts: median(prompts),
-      topTierShare: topCount > 0 ? (topTiers.get("opus") ?? 0) / topCount : 0,
+      topTierShare:
+        topCount > 0 ? TOP_MODEL_TIERS.reduce((sum, tier) => sum + (topTiers.get(tier) ?? 0), 0) / topCount : 0,
       burstShare: busiestFifthShare([...topLevelPerDay.values()]),
     },
   };

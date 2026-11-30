@@ -79,7 +79,7 @@ export type {
   Share,
   TokenCounts,
 } from "./profile/stats.js";
-export { computeProfileStats, languageOf, MODEL_TIERS, sessionTokens } from "./profile/stats.js";
+export { computeProfileStats, languageOf, MODEL_TIERS, sessionTokens, TOP_MODEL_TIERS } from "./profile/stats.js";
 export type { Tokenmaxxing, TokenTier, TokenTierId } from "./profile/tokenmaxxing.js";
 export { readTokenmaxxing, TOKEN_TIERS, tokenScalePosition, tokenTier } from "./profile/tokenmaxxing.js";
 export type { AiAxis, AiType, AiTypeCode, AxisId, AxisSide } from "./profile/types-catalog.js";

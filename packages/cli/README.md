@@ -20,7 +20,8 @@ Put one extraction model choice in `~/.membral/local/.env` before `up`; see the 
 - `npx membral local status` checks it.
 - `npx membral mcp` runs the MCP server over stdio for clients that need it.
 - `npx membral profile` builds your AI profile page (`~/.membral/profile/index.html`) from your local
-  Claude Code and opencode logs. It needs no account or setup, and nothing leaves the machine.
+  Claude Code and opencode logs. It needs no account or setup, and nothing leaves the machine. By default
+  it leaves out the last 7 days; when that leaves fewer than 10 sessions it puts them back and says so on stderr.
 
 Run `npx membral --help` for the rest.
 

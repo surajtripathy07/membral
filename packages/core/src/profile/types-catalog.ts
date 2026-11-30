@@ -4,8 +4,10 @@
 // public /types pages on membral.me (which describe each type). Copy only —
 // no thresholds live here; see classify.ts for how a person lands on a side.
 //
-// Each axis splits at the median of all Membral users, so every letter is a
-// rough 50/50 and the sixteen types spread out instead of piling into one.
+// Each axis splits at a hand-set, provisional threshold (classify.ts), picked
+// so every letter is roughly a 50/50 and the sixteen types spread out instead
+// of piling into one. The thresholds are meant to be replaced by the medians
+// of real users once there is a population to measure.
 
 export type AxisId = "delegation" | "prompting" | "model" | "rhythm";
 

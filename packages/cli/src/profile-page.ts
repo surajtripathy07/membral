@@ -64,13 +64,12 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .wrap{max-width:1120px;margin:0 auto}
 .note{font-size:13px;color:var(--mute)}
 .lede{color:var(--ink2);max-width:62ch;margin:6px 0 0}
-.top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px;align-items:center}
+.top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
 .avatar{width:72px;height:72px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;font:700 30px var(--serif);color:var(--acc)}
 .avatar.small{font-size:22px}
 .who{color:var(--mute);font-size:15px;margin:0 0 4px}
 .handle{color:var(--mute);font-size:15px;margin-top:6px}
 .arch{display:inline-flex;gap:8px;align-items:center;margin-top:10px;padding:4px 10px;border-radius:3px;background:var(--accsoft);color:var(--acc);font-weight:600;font-size:15px;text-decoration:none}
-.share{display:inline-flex;align-items:center;font:600 15px var(--sans);color:var(--accink);background:var(--acc);border-radius:3px;padding:0 18px;min-height:44px;text-decoration:none;white-space:nowrap}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:26px}
 .fig1{background:var(--panel);padding:16px 18px}
 .big{font-size:clamp(30px,4.2vw,40px);font-weight:700;white-space:nowrap;font-variant-numeric:lining-nums}
@@ -138,7 +137,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .badge span{color:var(--mute);font-size:14px}
 .cta{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:24px}
 @media (max-width:760px){.two,.type{grid-template-columns:minmax(0,1fr)}.types{grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:600px){.top{grid-template-columns:auto minmax(0,1fr)}.top .share{grid-column:1/-1;justify-content:center}.avatar{width:56px;height:56px;font-size:24px}
+@media (max-width:600px){.avatar{width:56px;height:56px;font-size:24px}
 .grid{grid-template-columns:2.2em repeat(16,minmax(0,1fr));gap:2px}.grid .h:nth-child(even){visibility:hidden}.grid .r,.grid .h{font-size:11px}
 .row{grid-template-columns:6em minmax(0,1fr) 3em}.months .odd{visibility:hidden}.tscale{grid-template-columns:minmax(0,1fr);margin-top:12px}.pin{display:none}}
 `;
@@ -273,14 +272,14 @@ function renderFigures(stats: ProfileStats): string {
 function renderTop(doc: ProfileDocument): string {
   const type = typeOf(doc);
   const since = doc.stats.firstDay ? `using AI agents since ${monthName(doc.stats.firstDay.slice(0, 7))}` : "";
-  const handle = doc.handle ? `membral.me/@${doc.handle}` : "";
+  // The handle as the person typed it, in plain text: nothing is hosted under it.
+  const handle = doc.handle ? `@${doc.handle}` : "";
   const meta = [handle, since].filter(Boolean).join(" · ");
   const avatar = initials(doc.displayName);
   const pill =
     doc.classification.status === "classified" && type
       ? `<a class="arch" href="${esc(typeUrl(type.code))}">AI type ${esc(type.code)} · ${esc(type.name)}</a>`
       : "";
-  const share = doc.handle ? `<a class="share" href="${esc(`${SITE}/@${doc.handle}`)}">${esc(handle)}</a>` : "";
   return `<div class="top">
     <div class="avatar${avatar.length > 1 ? " small" : ""}" aria-hidden="true">${esc(avatar)}</div>
     <div>
@@ -289,7 +288,6 @@ function renderTop(doc: ProfileDocument): string {
       ${meta ? `<div class="handle">${esc(meta)}</div>` : ""}
       ${pill}
     </div>
-    ${share}
   </div>`;
 }
 
@@ -478,7 +476,6 @@ function renderHead(doc: ProfileDocument): string {
   const description = type
     ? `${headline(doc)}. ${type.tagline}`
     : `${headline(doc)}: ${groupDigits(t.topLevelSessions)} sessions and ${compactNumber(t.tokens)} tokens so far.`;
-  const url = doc.handle ? `<meta property="og:url" content="${esc(`${SITE}/@${doc.handle}`)}">` : "";
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(pageTitle)}</title>
@@ -487,7 +484,6 @@ function renderHead(doc: ProfileDocument): string {
 <meta property="og:site_name" content="Membral">
 <meta property="og:title" content="${esc(pageTitle)}">
 <meta property="og:description" content="${esc(description)}">
-${url}
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${esc(pageTitle)}">
 <meta name="twitter:description" content="${esc(description)}">

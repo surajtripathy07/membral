@@ -124,6 +124,22 @@ describe("computeProfileStats", () => {
     expect(stats.records.mostSubAgentsInOneSession).toBe(2);
   });
 
+  it("counts Fable and Opus together as the top tier, and nothing else", () => {
+    const stats = computeProfileStats(
+      [
+        session({ modelTier: "fable" }),
+        session({ modelTier: "opus" }),
+        session({ modelTier: "sonnet" }),
+        session({ modelTier: "other" }),
+        session({ modelTier: "fable", isSubAgent: true }),
+      ],
+      "UTC",
+    );
+    expect(stats.axes.topTierShare).toBe(0.5);
+    expect(stats.topLevelModelTiers.map((t) => t.key)).toEqual(["fable", "opus", "other", "sonnet"]);
+    expect(stats.modelTiers[0]).toEqual({ key: "fable", count: 2, share: 0.4 });
+  });
+
   it("fills the heatmap, peak hour and busiest weekday in the given zone", () => {
     const sessions = [
       session({ startedAt: "2026-03-02T08:45:00Z" }), // Mon 14:15 in Kolkata

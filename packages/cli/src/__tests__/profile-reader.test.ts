@@ -8,6 +8,8 @@ import { FIXTURE_SECRETS, fakeSession, writeFakeSession } from "./fixtures/profi
 
 describe("modelTierOf / extensionOf", () => {
   it("maps model ids to tiers by family name", () => {
+    expect(modelTierOf("claude-fable-5")).toBe("fable");
+    expect(modelTierOf("anthropic/Claude-Fable-5-20261101")).toBe("fable");
     expect(modelTierOf("claude-opus-4-5")).toBe("opus");
     expect(modelTierOf("anthropic/claude-sonnet-4")).toBe("sonnet");
     expect(modelTierOf("claude-3-5-HAIKU")).toBe("haiku");

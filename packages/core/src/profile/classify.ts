@@ -1,10 +1,11 @@
 // Reads a person's AI type from their ProfileStats: one letter per axis
 // (types-catalog.ts), each axis split at a threshold.
 //
-// Each threshold stands for the median of all Membral users, so every letter
-// is a rough 50/50. These are provisional defaults: membral.me recalibrates
-// them monthly from the published profiles, and a later profile can carry the
-// thresholds it was read with.
+// The thresholds are hand-set, provisional values, picked so each letter
+// should split people roughly in half. They are meant to be replaced by the
+// medians of real users once there is a population to measure; nothing
+// recalibrates them yet. Each profile.json records the thresholds it was read
+// with, so a later change does not silently re-read an old file.
 
 import { percent } from "./format.js";
 import type { AxisInputs, ProfileStats } from "./stats.js";
@@ -14,7 +15,7 @@ import { AI_AXES, type AiType, type AxisId, getAiType } from "./types-catalog.js
 export const DELEGATION_THRESHOLD = 0.3;
 /** Median prompts per top-level session; at or below → B (Briefer). */
 export const PROMPTING_THRESHOLD = 6;
-/** Share of top-level sessions on the top (opus) tier; at or above → D (Deep). */
+/** Share of top-level sessions on a top tier (Fable or Opus); at or above → D (Deep). */
 export const MODEL_THRESHOLD = 0.4;
 /** Share of sessions on the busiest fifth of active days; at or above → S (Sprinter). */
 export const RHYTHM_THRESHOLD = 0.45;
@@ -133,7 +134,7 @@ export function axisLine(reading: AxisReading): string {
       return reading.side === "left" ? `${prompts}, then the agents run.` : `${prompts}; I talk the work through.`;
     }
     case "model":
-      return `${percent(reading.value)} of the sessions I start run on Opus, the top model.`;
+      return `${percent(reading.value)} of the sessions I start run on a top-tier model (Fable or Opus).`;
     case "rhythm":
       return `${percent(reading.value)} of my sessions fall on my busiest fifth of days.`;
   }

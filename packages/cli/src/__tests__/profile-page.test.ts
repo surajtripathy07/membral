@@ -70,7 +70,10 @@ describe("renderProfilePage", () => {
     expect(html).toContain("Counts only, never what I wrote. Made with");
     expect(html).toContain("membral.me/types</a>");
     expect(html).toContain('<meta property="og:title" content="Ada Example&#39;s AI profile: OBDS · The Conductor">');
-    expect(html).toContain('<meta property="og:url" content="https://membral.me/@ada">');
+    // The handle is plain text: no page is hosted under it yet.
+    expect(html).toContain('<div class="handle">@ada · ');
+    expect(html).not.toContain("membral.me/@");
+    expect(html).not.toContain("og:url");
     expect(html).toContain("prefers-color-scheme:dark");
     // Self-contained: no scripts, no stylesheets or fonts from elsewhere, no images.
     expect(html).not.toMatch(/<script|<link|@import|<img|url\(/i);
@@ -108,6 +111,24 @@ describe("renderProfilePage", () => {
     expect(html).not.toContain('class="pin"');
     expect(html).toContain("Jan ’26");
     expect(html).toContain("Counts from Jan 5, 2025 to Feb 5, 2026, times in UTC.");
+  });
+
+  it("reads a Fable user as Deep, names Fable as the Sun and calls it all Claude", () => {
+    const list = Array.from({ length: 12 }, (_, i) =>
+      s(`2026-05-${String(1 + i).padStart(2, "0")}T10:00:00Z`, { modelTier: "fable", subAgentCount: 0 }),
+    );
+    const d = doc({}, list);
+    if (d.classification.status !== "classified") throw new Error("expected a type");
+    expect(d.classification.code[2]).toBe("D");
+    expect(d.bigThree.sun?.value).toBe("Fable");
+    const heading = mixHeading(d.stats);
+    expect(heading).toBe("Mostly Ruby, all Claude");
+    expect(heading).not.toMatch(/mix of models|Other/);
+    const html = renderProfilePage(d);
+    expect(html).toContain("<b>Fable</b>");
+    expect(html).toContain("100% of the sessions I start run on a top-tier model (Fable or Opus).");
+    expect(html).not.toContain("a mix of models");
+    expect(html).not.toMatch(/<span>Other<\/span>/);
   });
 
   it("holds only counts: nothing from a session beyond its numbers can reach the page", () => {
@@ -159,6 +180,8 @@ describe("headings", () => {
       s("2026-01-05T10:00:00Z", { modelTier: "other" }),
     ];
     expect(mixHeading(base(some))).toBe("Mostly Ruby, mostly Claude");
+    const fable = [s("2026-01-05T10:00:00Z", { modelTier: "fable" })];
+    expect(mixHeading(base(fable))).toBe("Mostly Ruby, all Claude");
     expect(mixHeading(base([]))).toBe("What my agents work in");
   });
 });

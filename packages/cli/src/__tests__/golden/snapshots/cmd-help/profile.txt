@@ -15,19 +15,19 @@ host anywhere, and profile.json, the same counts as data. Only counts and
 shares are read and written: never prompts, code, file paths, project or
 branch names.
 
-The last 7 days are left out so the page can't show where you are today;
-if that leaves fewer than 10 sessions, they are included and the command
-says so.
+By default the last 7 days are left out so the page can't show where you
+are today. If that leaves fewer than 10 sessions, they are included and a
+notice says so on stderr (with --json too, so stdout stays pure JSON).
 
 Flags
   --out <dir>        Where to write index.html and profile.json
                      (default ~/.membral/profile)
   --name <name>      Display name on the page (default: "My AI profile")
-  --handle <handle>  Show membral.me/@<handle> on the page
+  --handle <handle>  Show @<handle> on the page, as plain text
   --tz <zone>        IANA time zone for days and hours (default: this
                      machine's, e.g. Europe/Berlin)
   --days <n>         Only the last <n> days (default: all history)
-  --include-recent   Include the last 7 days too
+  --include-recent   Always include the last 7 days
   --open             Open the page in your browser
   --json             Also print profile.json to stdout
 

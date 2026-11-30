@@ -28,6 +28,15 @@ describe("readBigThree", () => {
     expect(three.rising?.detail).toBe("67% of sessions, opencode for the rest");
   });
 
+  it("names Fable as the Sun for someone who starts their sessions on it", () => {
+    const sessions = [session({ modelTier: "fable" }), session({ modelTier: "fable" }), session({ modelTier: "opus" })];
+    expect(readBigThree(computeProfileStats(sessions, "UTC")).sun).toEqual({
+      label: "Sun, the model I trust",
+      value: "Fable",
+      detail: "Runs 67% of the sessions I start",
+    });
+  });
+
   it("says every session for a single agent, one session in the singular, and others past two agents", () => {
     const one = readBigThree(computeProfileStats([session({ startedAt: "2026-03-02T14:05:00Z" })], "UTC"));
     expect(one.rising?.detail).toBe("Every session I start");
