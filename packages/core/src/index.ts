@@ -38,6 +38,8 @@ export {
 } from "./importers/index.js";
 export { MCP_SERVER_INFO, MCP_TOOL_MANIFEST, MCP_TOOL_MANIFEST_INSTRUCTIONS } from "./mcp-tool-manifest.js";
 export { normalizeConversation, toISO } from "./normalizer.js";
+export type { AiAxis, AiType, AiTypeCode, AxisId, AxisSide } from "./profile/types-catalog.js";
+export { AI_AXES, AI_TYPE_CODES, AI_TYPES, getAiType } from "./profile/types-catalog.js";
 export { claudeCodeParser, SessionRootUnreadableError, subAgentSessionId } from "./sessions/claude-code.js";
 export { CODEX_SESSIONS_DIR, CODEX_SOURCE, codexParser, codexThreadIdFromFileName } from "./sessions/codex.js";
 export { COPILOT_CLI_SOURCE, COPILOT_EVENTS_FILE, copilotCliParser } from "./sessions/copilot-cli.js";
