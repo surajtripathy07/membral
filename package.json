@@ -26,11 +26,16 @@
     "diff:run": "node scripts/diff-run.mjs",
     "coverage": "npm exec --workspaces -- vitest run --coverage",
     "ci:local": "bash scripts/ci-local.sh",
-    "check:ci-local-sync": "node scripts/check-ci-local-sync.mjs"
+    "check:ci-local-sync": "node scripts/check-ci-local-sync.mjs",
+    "check:audit": "npm audit --omit=dev --audit-level=high"
   },
   "packageManager": "npm@11.19.0",
   "overrides": {
-    "zod": "^4.3.6"
+    "zod": "^4.6.6",
+    "next": {
+      "postcss": "^8.5.34"
+    },
+    "postcss-selector-parser": "^6.1.6"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.11",

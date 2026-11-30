@@ -52,6 +52,11 @@ jobs:
 
       - run: npm ci
 
+      # Fails when a shipped (non-dev) dependency has a high or critical advisory,
+      # so a vulnerable dependency stops the merge instead of waiting to be noticed.
+      - name: Dependency audit (shipped deps, high and critical)
+        run: npm run check:audit
+
       - run: npx turbo run build test lint typecheck
 
       # The db tests on the embedded store (in-memory PGlite behind the PostgREST shim). Needs the built

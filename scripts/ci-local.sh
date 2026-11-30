@@ -75,6 +75,7 @@ step() {
 # grep turbo's own "Cached: N cached, N total" summary line out of after
 # the run, for the receipt's cache-hit line.
 gate_turbo() { npx turbo run build test lint typecheck 2>&1 | tee "$TURBO_LOG"; }
+gate_audit() { npm run check:audit; }
 gate_db_pglite() { MEMBRAL_TEST_STORE=pglite npm run test:db --workspace=@membral/cloud; }
 gate_mock_paths() { npm run check:mock-paths; }
 gate_ratchets() { npm run check:ratchets; }
@@ -93,6 +94,7 @@ gate_move_coverage() {
 }
 
 step "ci-local sync" npm run check:ci-local-sync
+step "Dependency audit (shipped deps, high and critical)" gate_audit
 step "turbo build test lint typecheck" gate_turbo
 step "DB tests on the embedded store (pglite)" gate_db_pglite
 step "Mock-path guard (G6)" gate_mock_paths
