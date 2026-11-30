@@ -18,6 +18,5 @@ export default defineConfig({
     hookTimeout: 300_000,
   },
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  esbuild: { jsx: "automatic" },
-  oxc: { jsx: { runtime: "automatic" } }, // Vite 8: see vitest.config.ts
+  oxc: { jsx: { runtime: "automatic" } }, // see vitest.config.ts
 });

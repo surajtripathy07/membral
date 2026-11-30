@@ -28,12 +28,8 @@ export default defineConfig({
   },
   // Automatic JSX runtime (issue #21 M4): lets .tsx component tests use
   // renderToStaticMarkup without every source file needing an explicit
-  // `import React from "react"` — matches Next.js's own bundler JSX runtime,
-  // no new dependency (esbuild ships this transform already).
-  esbuild: {
-    jsx: "automatic",
-  },
-  // The same setting for Vite 8, which compiles with oxc and reads tsconfig's `jsx: "preserve"` (Next's setting)
-  // unless told otherwise. Without it every .tsx import fails to parse once Vite 8 is the one installed.
+  // `import React from "react"`, matching Next.js's own JSX runtime. Vite 8
+  // compiles with oxc, which otherwise follows tsconfig's `jsx: "preserve"`
+  // (Next's setting) and leaves JSX unparsed.
   oxc: { jsx: { runtime: "automatic" } },
 });
