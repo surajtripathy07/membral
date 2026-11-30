@@ -865,7 +865,8 @@ describe("chunkMissingConversations", () => {
         };
       }
       return base;
-    });
+      // The insert override returns a union the original double's type doesn't name; vitest 4+ types vi.fn by it.
+    }) as unknown as typeof originalFrom;
 
     // biome-ignore lint/suspicious/noExplicitAny: test double, not a real SupabaseClient
     const result = await chunkMissingConversations(supabase as any, "user-1", 10);
