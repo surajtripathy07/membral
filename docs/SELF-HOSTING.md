@@ -96,8 +96,8 @@ creates one local user and an API key, saves and activates the `local` profile, 
 A second run changes nothing. The app is on `127.0.0.1:3000` and the gateway on `127.0.0.1:54421`, loopback
 only. Use `--port` and `--gateway-port` to change them.
 
-`up` prints the new API key and, when `claude` is not on your PATH, a `claude mcp add-json` line that contains
-it as a Bearer token. Treat that terminal output as a secret (do not paste it into a ticket or a recording).
+`up` does not print the API key itself, but when `claude` is not on your PATH it prints a `claude mcp add-json`
+line that contains the key as a Bearer token. Treat that terminal output as a secret (do not paste it into a ticket or a recording).
 
 **Sign in** at the printed URL with `you@membral.local` and the password printed once.
 `membral local status --show-password` prints it again.

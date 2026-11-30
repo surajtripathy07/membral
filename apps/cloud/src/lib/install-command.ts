@@ -12,7 +12,12 @@ import { isLocalMode } from "@/lib/local/mode";
 // cli:install`, see CONTRIBUTING.md).
 export const START_COMMAND = "npx membral local up --embeddings ollama";
 
-/** The one-command local install and start; the landing page always shows this one. */
+/** The no-Docker quick start (README "Quick start, no Docker"); the landing page always shows this one. */
+export function quickStartCommand(): string {
+  return "npx membral up";
+}
+
+/** The one-command local install and start in Docker. */
 export function localInstallCommand(): string {
   return "npx membral local up";
 }
