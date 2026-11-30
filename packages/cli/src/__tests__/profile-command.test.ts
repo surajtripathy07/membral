@@ -105,6 +105,16 @@ describe("windowSessions", () => {
     expect(w.recentFallback).toBe(false);
   });
 
+  it("leaves out this week's sub-agents of an older session that was resumed", () => {
+    const old = summary(12, { id: "old", subAgentCount: 2 });
+    const oldKid = summary(12, { id: "old-kid", isSubAgent: true, parentId: "old" });
+    const newKid = summary(1, { id: "new-kid", isSubAgent: true, parentId: "old" });
+    const w = windowSessions([...ten, old, oldKid, newKid], { nowMs: NOW.getTime(), includeRecent: false });
+    const ids = w.sessions.map((s) => s.id);
+    expect(ids).toContain("old-kid");
+    expect(ids).not.toContain("new-kid");
+  });
+
   it("puts the recent week back when leaving it out would leave fewer than 10 sessions", () => {
     const w = windowSessions([...ten.slice(0, 9), summary(1)], { nowMs: NOW.getTime(), includeRecent: false });
     expect(w.topLevel).toBe(10);

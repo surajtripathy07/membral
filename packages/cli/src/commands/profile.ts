@@ -121,10 +121,18 @@ function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, 
     if (Number.isNaN(at) || (fromMs !== undefined && at < fromMs) || (toMs !== undefined && at >= toMs)) continue;
     kept.add(s.id);
   }
+  // A sub-agent also has to start before the window ends: a week-old session resumed today must not
+  // bring today's date into the page through its new sub-agents.
   const sessions = all.filter((s) =>
-    s.isSubAgent ? s.parentId !== undefined && kept.has(s.parentId) : kept.has(s.id),
+    s.isSubAgent ? s.parentId !== undefined && kept.has(s.parentId) && !startsAtOrAfter(s, toMs) : kept.has(s.id),
   );
   return { sessions, topLevel: kept.size };
+}
+
+function startsAtOrAfter(s: SessionSummary, toMs: number | undefined): boolean {
+  if (toMs === undefined) return false;
+  const at = Date.parse(s.startedAt);
+  return !Number.isNaN(at) && at >= toMs;
 }
 
 /** Applies --days and the recent-week rule. */
