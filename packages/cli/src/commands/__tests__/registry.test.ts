@@ -133,6 +133,7 @@ describe("setup", () => {
       "--copilot",
       "--copilot-cli",
       "--agy",
+      "--wait",
     ]);
     expect(setup).toHaveBeenCalledWith({
       apiUrl: "https://api.example",
@@ -147,6 +148,7 @@ describe("setup", () => {
       copilot: true,
       copilotCli: true,
       agy: true,
+      wait: true,
     });
   });
 
@@ -166,6 +168,7 @@ describe("setup", () => {
       copilot: false,
       copilotCli: false,
       agy: false,
+      wait: false,
     });
   });
 });

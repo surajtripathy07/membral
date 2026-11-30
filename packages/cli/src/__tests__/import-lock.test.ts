@@ -42,6 +42,16 @@ describe("acquireImportLock", () => {
     expect(acquireImportLock({ path })).not.toBeNull();
   });
 
+  it("refresh re-stamps started_at so a long run is not taken over as stale", () => {
+    let t = Date.parse("2026-11-30T10:00:00.000Z");
+    const lock = acquireImportLock({ path, now: () => t });
+    t += IMPORT_LOCK_STALE_MS + 60_000;
+    lock?.refresh?.();
+    expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(new Date(t).toISOString());
+    expect(acquireImportLock({ path, now: () => t })).toBeNull();
+    lock?.release();
+  });
+
   it("takes over a corrupt lock file", () => {
     writeFileSync(path, "not json");
     expect(acquireImportLock({ path })).not.toBeNull();

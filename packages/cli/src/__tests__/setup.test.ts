@@ -96,6 +96,19 @@ const configureUserPromptSubmitHookMock = vi.fn(async (..._a: unknown[]) => ({ s
 vi.mock("../configure.js", () => ({
   configureMCPServer: (...a: unknown[]) => configureMCPServerMock(...a),
   configureUserPromptSubmitHook: (...a: unknown[]) => configureUserPromptSubmitHookMock(...a),
+  resolveCliInvocation: () => ({ argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] }),
+}));
+
+// Issue #94: step 6 starts the first import in the background by default —
+// never a real child process here. --wait runs importSessions in-process.
+const spawnFirstImportMock = vi.fn((..._a: unknown[]) => ({
+  ok: true,
+  pid: 4242,
+  logPath: "/home/test/.membral/logs/first-import.log",
+}));
+vi.mock("../first-import.js", () => ({
+  orderSourcesByRecency: (sources: readonly string[]) => [...sources],
+  spawnFirstImport: (...a: unknown[]) => spawnFirstImportMock(...a),
 }));
 
 // Prompt recall's stored choice (~/.membral/config.json), in memory.
@@ -761,7 +774,7 @@ describe("setup", () => {
       ]);
       detectToolsMock.mockResolvedValue([{ name: "Claude Code", id: "claude-code", detected: true }]);
 
-      await setup({ yes: true });
+      await setup({ yes: true, wait: true });
 
       const hookOrder = installSessionHookMock.mock.invocationCallOrder[0];
       const pluginOrder = installOpencodePluginMock.mock.invocationCallOrder[0];
@@ -1057,7 +1070,7 @@ describe("setup", () => {
   });
 
   it("runs the first import with the resolved apiUrl/apiKey, once per harness (finding 11 — every DEFAULT_IMPORT_SOURCES entry)", async () => {
-    await setup({ yes: true });
+    await setup({ yes: true, wait: true });
     expect(importSessionsMock).toHaveBeenCalledTimes(2);
     expect(importSessionsMock).toHaveBeenCalledWith({
       apiUrl: "https://membral.me",
@@ -1083,7 +1096,7 @@ describe("setup", () => {
       sessionFacts: [{ harness: "claude-code", startedAt: "2026-09-20T08:00:00Z", isSubAgent: false }],
     });
     const logSpy = vi.spyOn(console, "log");
-    await setup({ yes: true });
+    await setup({ yes: true, wait: true });
     expect(importSessionsMock).toHaveBeenCalledTimes(1);
     const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(out).not.toContain("Found on this machine");
@@ -1104,7 +1117,7 @@ describe("setup", () => {
           : [],
     }));
     const logSpy = vi.spyOn(console, "log");
-    await setup({ yes: true });
+    await setup({ yes: true, wait: true });
     const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(out).toContain("Found on this machine, last 30 days: 2 sessions");
     expect(out).toContain("Sub-agents: 1 of 2 (50%)");
@@ -1119,7 +1132,7 @@ describe("setup", () => {
       sessionFacts: [{ harness: "claude-code", startedAt: "2026-09-20T08:00:00Z", isSubAgent: false }],
     });
     const logSpy = vi.spyOn(console, "log");
-    await setup({ yes: true });
+    await setup({ yes: true, wait: true });
     const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(out).not.toContain("Found on this machine");
   });
@@ -1128,7 +1141,7 @@ describe("setup", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-02T12:00:00.000Z"));
     try {
-      await setup({ yes: true });
+      await setup({ yes: true, wait: true });
     } finally {
       vi.useRealTimers();
     }
@@ -1136,6 +1149,73 @@ describe("setup", () => {
       expect((c[0] as { since?: string }).since).toBe("2026-09-02T12:00:00.000Z");
     }
     expect(importSessionsMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Issue #94: setup returns in seconds — the first import runs in the background.
+  describe("background first import (issue #94)", () => {
+    it("starts the import detached, with the validated key and every harness, and never imports in-process", async () => {
+      const logSpy = vi.spyOn(console, "log");
+      await setup({ yes: true });
+      expect(importSessionsMock).not.toHaveBeenCalled();
+      expect(spawnFirstImportMock).toHaveBeenCalledTimes(1);
+      expect(spawnFirstImportMock).toHaveBeenCalledWith({
+        apiUrl: "https://membral.me",
+        apiKey: "lls_key",
+        sources: ["claude-code", "opencode"],
+        invocation: { argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] },
+      });
+      const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(out).toContain(
+        "Bringing in your last 30 days of sessions in the background. Run `membral status` to see progress.",
+      );
+      expect(out).toContain("First import: running in the background (log: /home/test/.membral/logs/first-import.log)");
+      expect(out).not.toContain("Found on this machine");
+    });
+
+    it("starts it only after capture is installed", async () => {
+      detectToolsMock.mockResolvedValue([{ name: "Claude Code", id: "claude-code", detected: true }]);
+      await setup({ yes: true });
+      const spawnOrder = spawnFirstImportMock.mock.invocationCallOrder[0];
+      expect(installSweepAgentMock.mock.invocationCallOrder[0]).toBeLessThan(spawnOrder);
+      expect(configureMCPServerMock.mock.invocationCallOrder[0]).toBeLessThan(spawnOrder);
+    });
+
+    it("says how to import by hand when the background run could not start", async () => {
+      spawnFirstImportMock.mockReturnValueOnce({ ok: false, error: "could not start membral" } as never);
+      const logSpy = vi.spyOn(console, "log");
+      await setup({ yes: true });
+      const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(out).toContain("Could not start the background import (could not start membral).");
+      expect(out).toContain("Run `membral sessions` to bring in your last 30 days of sessions.");
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("--dry-run starts nothing", async () => {
+      await setup({ dryRun: true });
+      expect(spawnFirstImportMock).not.toHaveBeenCalled();
+    });
+
+    it("--wait imports in the foreground and setup does not return until the import has", async () => {
+      let finish: (v: unknown) => void = () => {};
+      importSessionsMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      let settled = false;
+      const run = setup({ yes: true, wait: true }).then(() => {
+        settled = true;
+      });
+      await vi.waitFor(() => expect(importSessionsMock).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(settled).toBe(false);
+      finish({ ok: true, totalImported: 0, totalErrored: 0, totalSessions: 0 });
+      await run;
+      expect(settled).toBe(true);
+      expect(importSessionsMock).toHaveBeenCalledTimes(2);
+      expect(spawnFirstImportMock).not.toHaveBeenCalled();
+    });
   });
 
   // Issue #136: setup must validate the resolved key BEFORE writing the MCP
@@ -1150,7 +1230,7 @@ describe("setup", () => {
         validation: { status: "valid" },
       });
 
-      await setup({ yes: true });
+      await setup({ yes: true, wait: true });
 
       expect(importSessionsMock).toHaveBeenCalledWith({
         apiUrl: "https://from-validated.example",
@@ -1181,7 +1261,7 @@ describe("setup", () => {
       ]);
 
       const logSpy = vi.spyOn(console, "log");
-      await setup({ yes: true });
+      await setup({ yes: true, wait: true });
 
       const output = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
       expect(output).toContain("MEMBRAL_API_KEY environment variable was rejected");

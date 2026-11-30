@@ -1,5 +1,6 @@
 import { parseFlags, stringFlag } from "../args.js";
 import { createUploadClient, resolveUploadConfig } from "../code-session-upload.js";
+import { createFirstImportProgress } from "../first-import.js";
 import { HELP } from "../help.js";
 import { acquireImportLock } from "../import-lock.js";
 import { DEFAULT_IMPORT_SOURCES, importSessions, sendHeartbeatPing } from "../import-sessions.js";
@@ -27,6 +28,13 @@ import type { Command } from "./types.js";
 // --root REQUIRES an explicit --source — guessing which harness it was
 // meant for would silently import the wrong directory (or the real one
 // instead of a throwaway --root the caller only meant for one harness).
+//
+// Issue #94: `--first-import` (hidden, setup-only) is the run `membral setup`
+// starts in the background (first-import.ts). It walks the harnesses named by
+// the hidden `--sources a,b,c` in that order (setup puts the most recently
+// active first), writes ~/.membral/first-import.json as it goes, and keeps the
+// import lock fresh after every batch so a run of several hours is not taken
+// over as stale by the sweep.
 export const sessionsCommand: Command = {
   name: "sessions",
   async run(rest) {
@@ -40,7 +48,11 @@ export const sessionsCommand: Command = {
       process.exitCode = 1;
       return;
     }
-    const sources = explicitSource ? [explicitSource] : DEFAULT_IMPORT_SOURCES;
+    const firstImport = flags["first-import"] === true;
+    const ordered = firstImport
+      ? (stringFlag(flags, "sources") ?? "").split(",").filter((s) => DEFAULT_IMPORT_SOURCES.includes(s))
+      : [];
+    const sources = explicitSource ? [explicitSource] : ordered.length > 0 ? ordered : DEFAULT_IMPORT_SOURCES;
     const apiUrl = stringFlag(flags, "api-url");
     const apiKey = stringFlag(flags, "api-key");
     const dryRun = flags["dry-run"] === true;
@@ -66,6 +78,8 @@ export const sessionsCommand: Command = {
     // env-key fallback (a stale MEMBRAL_API_KEY costs one 401 per run).
     const config = resolveUploadConfig({ apiUrl, apiKey });
     const client = !dryRun && config.apiKey ? createUploadClient(config, { log: (l) => console.warn(l) }) : undefined;
+    // Taken only after the lock: a second first import leaves the running one's file alone.
+    const firstImportProgress = firstImport && !dryRun ? createFirstImportProgress() : undefined;
     let anyFailed = false;
     let authRejected = false;
     let combinedTotalSessions = 0;
@@ -85,9 +99,18 @@ export const sessionsCommand: Command = {
           // review, finding 12) — sent below once every source has reported
           // in, only if the grand total across all of them was zero.
           heartbeat: sources.length > 1 ? false : undefined,
+          ...(firstImportProgress
+            ? {
+                onProgress: (p: { total: number; done: number; failed: number }) => {
+                  firstImportProgress.update(p);
+                  lock.refresh?.();
+                },
+              }
+            : {}),
         },
         client,
       );
+      firstImportProgress?.endSource();
       if (!result.ok) anyFailed = true;
       combinedTotalSessions += result.totalSessions;
       if (result.authRejected) {
@@ -109,6 +132,7 @@ export const sessionsCommand: Command = {
     if (!dryRun && !authRejected) {
       await kickMemoryExtraction({ apiUrl, apiKey }, undefined, undefined, {}, client);
     }
+    firstImportProgress?.finish();
     lock.release();
     if (anyFailed) process.exitCode = 1;
   },
