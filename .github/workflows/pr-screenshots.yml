@@ -1,0 +1,199 @@
+name: PR screenshots
+
+# Desktop and phone screenshots of every page a PR changes, before and after, posted as one PR comment that
+# each push updates. scripts/pr-screenshots.mjs finds the pages (it follows imports from the changed files up to
+# the app router's page and layout files), captures them on a base build and a head build, and keeps only the
+# pages that look different. The images live on the `pr-screenshots` branch, so the comment can show them inline.
+#
+# Two jobs, so the PR's own code never runs next to a write token: `capture` builds and runs the PR with a
+# read-only token and hands the images over as an artifact; `publish` runs no repo code, pushes the images and
+# posts the comment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "apps/cloud/src/**"
+      - "apps/cloud/public/**"
+      - "scripts/pr-screenshots.mjs"
+      - ".github/workflows/pr-screenshots.yml"
+
+permissions: {}
+
+concurrency:
+  group: pr-screenshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: capture changed pages
+    # A fork's PR gets a read-only token, so publish could neither push the images nor comment.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      # Placeholders: the signed-out pages build and render without a database, and nothing here signs in.
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: screenshot-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: screenshot-placeholder
+      NEXT_PUBLIC_APP_URL: https://membral.me
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm install -g npm@11.19.0
+
+      - name: Find the changed pages
+        id: routes
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          mkdir -p "$OUT"
+          BASE_SHA="$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")"
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          node scripts/pr-screenshots.mjs routes "$BASE_SHA" "$HEAD_SHA" > "$OUT/routes.json"
+          cat "$OUT/routes.json"
+          echo "count=$(jq '.routes | length' "$OUT/routes.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Build and capture the head
+        if: steps.routes.outputs.count != '0'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx turbo run build --filter=@membral/cloud...
+          (cd apps/cloud && npx next start -p 3101 > "$RUNNER_TEMP/head-server.log" 2>&1 &)
+          up=""
+          for i in $(seq 1 90); do curl -fs -o /dev/null http://127.0.0.1:3101/ && up=1 && break; sleep 2; done
+          if [ -z "$up" ]; then
+            echo "::error::The head build's server did not answer on port 3101."
+            tail -n 80 "$RUNNER_TEMP/head-server.log"
+            exit 1
+          fi
+          mapfile -t ROUTES < <(jq -r '.routes[]' "$OUT/routes.json")
+          node scripts/pr-screenshots.mjs capture http://127.0.0.1:3101 "$RUNNER_TEMP/after" "${ROUTES[@]}"
+          pkill -f next-server || true
+
+      - name: Build and capture the base
+        if: steps.routes.outputs.count != '0'
+        env:
+          BASE_SHA: ${{ steps.routes.outputs.base }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          (cd "$RUNNER_TEMP/base" && npm ci && npx turbo run build --filter=@membral/cloud...)
+          (cd "$RUNNER_TEMP/base/apps/cloud" && npx next start -p 3102 > "$RUNNER_TEMP/base-server.log" 2>&1 &)
+          up=""
+          for i in $(seq 1 90); do curl -fs -o /dev/null http://127.0.0.1:3102/ && up=1 && break; sleep 2; done
+          if [ -z "$up" ]; then
+            echo "::error::The base build's server did not answer on port 3102."
+            tail -n 80 "$RUNNER_TEMP/base-server.log"
+            exit 1
+          fi
+          mapfile -t ROUTES < <(jq -r '.routes[]' "$OUT/routes.json")
+          node scripts/pr-screenshots.mjs capture http://127.0.0.1:3102 "$RUNNER_TEMP/before" "${ROUTES[@]}"
+          pkill -f next-server || true
+
+      - name: Write the comment
+        run: |
+          PREFIX="https://raw.githubusercontent.com/$REPO/pr-screenshots/pr-$PR/${HEAD_SHA:0:7}"
+          node scripts/pr-screenshots.mjs report "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" \
+            "$OUT/publish" "$PREFIX" "$OUT/routes.json" > "$OUT/comment.md"
+          cat "$OUT/comment.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-screenshots
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+
+      - name: Server logs
+        if: failure()
+        run: tail -n 50 "$RUNNER_TEMP"/*-server.log || true
+
+  publish:
+    name: post the screenshots
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # contents: write pushes the images to the pr-screenshots branch; pull-requests: write posts the comment.
+    # No checkout: nothing from the PR runs here.
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-screenshots
+          path: ${{ runner.temp }}/out
+
+      - name: Push the images
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          if [ ! -d "$OUT/publish" ] || [ -z "$(ls -A "$OUT/publish")" ]; then
+            echo "No changed images to push."
+            exit 0
+          fi
+          DIR="pr-$PR/${HEAD_SHA:0:7}"
+          # One try: start from the branch tip, keep only this PR's latest images, commit and push.
+          attempt() {
+            rm -rf "$RUNNER_TEMP/shots" && mkdir "$RUNNER_TEMP/shots" && cd "$RUNNER_TEMP/shots" || return 1
+            git init -q
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+            if git fetch -q --depth 1 origin pr-screenshots; then
+              git checkout -q -B pr-screenshots FETCH_HEAD || return 1
+            else
+              git checkout -q --orphan pr-screenshots || return 1
+              # Images only. Vercel deploys every branch, so tell it to skip this one.
+              printf '# PR screenshots\n\nImages for the screenshot comments on pull requests, written by .github/workflows/pr-screenshots.yml.\n' > README.md
+              mkdir -p apps/cloud
+              printf '{\n  "git": { "deploymentEnabled": false },\n  "ignoreCommand": "exit 0"\n}\n' | tee vercel.json > apps/cloud/vercel.json
+            fi
+            rm -rf "pr-$PR" && mkdir -p "$DIR" && cp -r "$OUT/publish/." "$DIR/" || return 1
+            git add -A
+            if git diff --cached --quiet; then return 0; fi
+            git commit -q -m "screenshots for #$PR at ${HEAD_SHA:0:7}" || return 1
+            git push -q origin HEAD:pr-screenshots
+          }
+          for i in 1 2 3; do
+            if (attempt); then exit 0; fi
+            echo "Push attempt $i failed; starting again from the branch tip."
+            sleep $((i * 5))
+          done
+          echo "::error::Could not push the screenshots to the pr-screenshots branch after 3 tries."
+          exit 1
+
+      - name: Post or update the comment
+        run: |
+          EXISTING="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-screenshots -->"))) | .id' | head -1)"
+          NOTHING="$(jq '(.routes | length) == 0 and (.skipped | length) == 0' "$OUT/routes.json")"
+          if [ "$NOTHING" = true ] && [ -z "$EXISTING" ]; then
+            echo "This PR changes no page; no comment to post."
+            exit 0
+          fi
+          if [ -n "$EXISTING" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING" -F body=@"$OUT/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$OUT/comment.md" > /dev/null
+          fi
