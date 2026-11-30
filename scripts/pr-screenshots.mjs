@@ -38,6 +38,11 @@ const IGNORED = /(^|\/)(__tests__|__golden__)\/|\.test\.[cm]?[jt]sx?$|\.md$/;
 const EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".css"];
 const PAGE_FILE = /\/(page|loading|error|not-found|default)\.tsx$/;
 const LAYOUT_FILE = /\/(layout|template)\.tsx$/;
+// Dynamic routes whose pages are public and prerendered, with the file that lists their slugs. Each slug is
+// captured as its own page. Any other dynamic route needs a real id and is listed instead.
+const DYNAMIC = {
+  "/[harness]": { file: `${APP}/(harness)/[harness]/harnesses.ts`, slugs: /^\s*slug:\s*"([^"]+)"/gm },
+};
 
 /** URL path for a directory under the app router, or null when it is not a page (an api route). */
 export function routeOfDir(segments) {
@@ -72,8 +77,13 @@ function resolveImport(from, spec, srcDir) {
 
 const rel = (repo, p) => relative(repo, p).split(sep).join("/");
 
-// Block comments, and line comments that don't follow a colon or a quote (so "https://..." survives).
-const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+// Drops comment lines (// ..., and the * lines of a block comment) so an import named in prose doesn't count.
+// Line-based on purpose: a regex for block comments trips on text like "lib/*.ts" inside a line comment.
+export const stripComments = (text) =>
+  text
+    .split("\n")
+    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+    .join("\n");
 const IMPORT_SPEC = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["']([^"']+)["']/g;
 
 /** Imported file (repo-relative) -> the files under apps/cloud/src that import it, and the list of files. */
@@ -96,6 +106,29 @@ function importersGraph(repo) {
   return { graph, files };
 }
 
+const readRepo = (repo) => (file) => (existsSync(join(repo, file)) ? readFileSync(join(repo, file), "utf8") : null);
+
+/** The concrete routes of a dynamic route listed in DYNAMIC, or null. read(file) returns its text or null. */
+function expandDynamic(route, read) {
+  const dyn = DYNAMIC[route];
+  const text = dyn && read(dyn.file);
+  if (!text) return null;
+  const slugs = [...text.matchAll(dyn.slugs)].map((m) => m[1]);
+  return slugs.length ? slugs.map((s) => route.replace(/\[[^\]]+\]/, s)) : null;
+}
+
+/** Every page route in a tree, from its list of repo-relative files. Used to tell new and removed pages apart. */
+export function pageRoutes(files, read) {
+  const out = new Set();
+  for (const f of files) {
+    if (!f.startsWith(`${APP}/`) || !/\/page\.tsx$/.test(f) || IGNORED.test(f)) continue;
+    const r = routeOfDir(f.slice(APP.length + 1).split("/").slice(0, -1));
+    if (r === null) continue;
+    for (const e of expandDynamic(r, read) ?? [r]) out.add(e);
+  }
+  return out;
+}
+
 /** Maps changed file paths (repo-relative) to the routes they render on. */
 export function routesFor(changed, { repo = root } = {}) {
   const routes = new Set();
@@ -107,7 +140,9 @@ export function routesFor(changed, { repo = root } = {}) {
   const addPage = (pageFile) => {
     const r = routeOfDir(pageFile.slice(APP.length + 1).split("/").slice(0, -1));
     if (r === null) return;
-    if (r.includes("[")) skipped.add(`${r} (needs a real id)`);
+    const expanded = expandDynamic(r, readRepo(repo));
+    if (expanded) for (const e of expanded) routes.add(e);
+    else if (r.includes("[")) skipped.add(`${r} (needs a real id)`);
     else routes.add(r);
   };
   const reached = (file) => {
@@ -159,40 +194,55 @@ const readResult = (dir) => {
 const codeList = (routes) => routes.map((r) => `\`${r}\``).join(", ");
 
 /** Builds the PR comment and copies the changed images into publishDir. Returns the markdown. */
-export function report(beforeDir, afterDir, publishDir, prefix, { routes = [], skipped = [] } = {}) {
+export function report(beforeDir, afterDir, publishDir, prefix, plan = {}) {
+  const { routes = [], skipped = [], added = [], removed = [] } = plan;
   const before = readResult(beforeDir);
   const after = readResult(afterDir);
+  const redirectOf = (res, route) => res.redirected.find((r) => r.route === route)?.to ?? null;
   const lines = [MARKER, "## Screenshots of changed pages", ""];
   const same = [];
-  const signIn = after.redirected.map((r) => r.route);
-  const beforeSignIn = new Set(before.redirected.map((r) => r.route));
-  const beforeMissing = new Set(before.missing);
+  const signIn = [];
+  const elsewhere = [];
   const truncated = new Set(
     [...before.captured, ...after.captured].filter((c) => c.truncated).map((c) => `${c.route} ${c.view}`),
   );
   const failed = [...new Set([...before.failed, ...after.failed].map((f) => f.route))];
   let shown = 0;
   for (const route of routes) {
-    if (signIn.includes(route)) continue;
+    const isNew = added.includes(route);
+    const isGone = removed.includes(route);
+    // A side where the page doesn't exist redirects too; that redirect says nothing about the page.
+    const bTo = isNew ? null : redirectOf(before, route);
+    const aTo = isGone ? null : redirectOf(after, route);
     const views = ["desktop", "phone"].map((view) => {
       const file = `${slug(route)}-${view}.jpg`;
-      const b = hashOf(join(beforeDir, file));
-      const a = hashOf(join(afterDir, file));
-      return { view, file, b, a, changed: a !== b };
+      const b = isNew ? null : hashOf(join(beforeDir, file));
+      const a = isGone ? null : hashOf(join(afterDir, file));
+      return { view, file, b, a };
     });
-    if (views.every((v) => v.a === null && v.b === null)) continue; // nothing captured either time
-    if (!views.some((v) => v.changed)) {
+    const anyImage = views.some((v) => v.a !== null || v.b !== null);
+    if (!anyImage) {
+      // Nothing to show on either side: say why in one line.
+      const to = aTo ?? bTo;
+      if (to === "/login") signIn.push(route);
+      else if (to) elsewhere.push(`\`${route}\` (to \`${to}\`)`);
+      continue;
+    }
+    if (!isNew && !isGone && !bTo && !aTo && views.every((v) => v.a === v.b)) {
       same.push(route);
       continue;
     }
     shown++;
     lines.push(`### \`${route}\``, "", "| | Before | After |", "| --- | --- | --- |");
     for (const v of views) {
-      const cell = (side, present) => {
-        if (!present) {
-          if (side === "after") return after.missing.includes(route) ? "page removed" : "not captured";
-          if (beforeSignIn.has(route)) return "needed sign-in";
-          return beforeMissing.has(route) ? "new page" : "not captured";
+      const cell = (side) => {
+        const hash = side === "before" ? v.b : v.a;
+        if (hash === null) {
+          if (side === "before" && (isNew || before.missing.includes(route))) return "new page";
+          if (side === "after" && (isGone || after.missing.includes(route))) return "page removed";
+          const to = side === "before" ? bTo : aTo;
+          if (to) return `redirected to \`${to}\``;
+          return "not captured";
         }
         const src = join(side === "before" ? beforeDir : afterDir, v.file);
         mkdirSync(join(publishDir, side), { recursive: true });
@@ -203,7 +253,7 @@ export function report(beforeDir, afterDir, publishDir, prefix, { routes = [], s
       };
       let label = v.view === "phone" ? "Phone (390 px)" : "Desktop (1440 px)";
       if (truncated.has(`${route} ${v.view}`)) label += "<br>(cut at Chromium's image limit)";
-      lines.push(`| ${label} | ${cell("before", v.b !== null)} | ${cell("after", v.a !== null)} |`);
+      lines.push(`| ${label} | ${cell("before")} | ${cell("after")} |`);
     }
     lines.push("");
   }
@@ -211,6 +261,7 @@ export function report(beforeDir, afterDir, publishDir, prefix, { routes = [], s
   else if (shown === 0) lines.push("No page looks different at this commit.", "");
   if (same.length) lines.push(`Look the same: ${codeList(same)}.`);
   if (signIn.length) lines.push(`Need sign-in, not captured: ${codeList(signIn)}.`);
+  if (elsewhere.length) lines.push(`Redirect elsewhere, not captured: ${elsewhere.join(", ")}.`);
   if (failed.length) lines.push(`Failed to capture (see the workflow log): ${codeList(failed)}.`);
   if (skipped.length) lines.push(`Check by hand: ${skipped.join(", ")}.`);
   lines.push("", "Full-page captures, reduced motion. Tap an image for full size.");
@@ -296,7 +347,28 @@ if (cmd === "routes") {
   const names = execFileSync("git", ["diff", "--name-only", `${base}...${head}`], { cwd: root, encoding: "utf8" })
     .split("\n")
     .filter(Boolean);
-  process.stdout.write(`${JSON.stringify(routesFor(names))}\n`);
+  const at = (sha) => ({
+    files: execFileSync("git", ["ls-tree", "-r", "--name-only", sha, "--", APP], { cwd: root, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean),
+    read: (file) => {
+      try {
+        return execFileSync("git", ["show", `${sha}:${file}`], { cwd: root, encoding: "utf8", stdio: "pipe" });
+      } catch {
+        return null;
+      }
+    },
+  });
+  const b = at(base);
+  const h = at(head);
+  const baseRoutes = pageRoutes(b.files, b.read);
+  const headRoutes = pageRoutes(h.files, h.read);
+  const found = routesFor(names);
+  // A page added or removed in the diff: the side without it redirects to /login (the middleware's answer to any
+  // path it doesn't list as public), which would otherwise read as "needs sign-in".
+  found.added = found.routes.filter((r) => !baseRoutes.has(r));
+  found.removed = found.routes.filter((r) => !headRoutes.has(r));
+  process.stdout.write(`${JSON.stringify(found)}\n`);
 } else if (cmd === "capture") {
   const [server, out, ...routes] = args;
   await capture(server, out, routes);

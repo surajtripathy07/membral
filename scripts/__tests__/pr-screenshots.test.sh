@@ -34,6 +34,16 @@ out="$(routes apps/cloud/src/middleware.ts)"
 echo "$out" | jq -e '.routes == [] and (.skipped | index("middleware (redirects may differ)"))' >/dev/null \
   || fail "middleware should be noted (got $out)"
 
+# The public harness pages are captured by their real slugs, not skipped as needing an id.
+out="$(routes 'apps/cloud/src/app/(harness)/[harness]/harness.module.css')"
+[ "$(echo "$out" | jq -c .routes)" = '["/claude-code","/codex","/opencode"]' ] || fail "harness pages (got $out)"
+# A path like "lib/*.ts" inside a line comment must not hide the imports after it.
+node --input-type=module -e '
+  import { stripComments } from "./scripts/pr-screenshots.mjs";
+  const out = stripComments("// owns lib/memory/*.ts\nimport a from \"./a\";\n/** doc */\nimport b from \"./b\";\n");
+  if (!out.includes("./a") || !out.includes("./b")) { console.error(out); process.exit(1); }
+' || fail "comment stripping lost an import"
+
 # Report: only pages whose images differ are shown; the rest get one line each.
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -44,7 +54,7 @@ printf q > "$T/b/compare-desktop.jpg"; printf q > "$T/a/compare-desktop.jpg"
 printf n > "$T/a/new-desktop.jpg"
 echo '{"captured":[],"redirected":[],"missing":["/new"]}' > "$T/b/result.json"
 echo '{"captured":[],"redirected":[{"route":"/pulse","to":"/login"}],"failed":[{"route":"/proof","view":"desktop","error":"x"}]}' > "$T/a/result.json"
-echo '{"routes":["/","/compare","/pulse","/new","/proof"],"skipped":["share image"]}' > "$T/r.json"
+echo '{"routes":["/","/compare","/pulse","/new","/proof"],"skipped":["share image"],"added":["/new"]}' > "$T/r.json"
 md="$(node scripts/pr-screenshots.mjs report "$T/b" "$T/a" "$T/pub" https://example.test/p "$T/r.json")"
 echo "$md" | head -1 | grep -qx '<!-- pr-screenshots -->' || fail "comment must start with the marker"
 echo "$md" | grep -q '^### `/`$' || fail "changed page / should get a section"
@@ -55,6 +65,22 @@ echo "$md" | grep -q 'Check by hand: share image.' || fail "noted change should 
 echo "$md" | grep -A4 '^### `/new`$' | grep -q '| new page |' || fail "a page missing before is a new page"
 [ -f "$T/pub/after/home-desktop.jpg" ] && [ -f "$T/pub/before/home-phone.jpg" ] || fail "changed images not copied"
 [ ! -e "$T/pub/after/compare-desktop.jpg" ] || fail "unchanged images must not be published"
+# Pages added or removed by the PR: the side without the page redirects to /login, which is not "needs sign-in".
+# A page that newly redirects keeps its before image and says where it goes now.
+mkdir -p "$T/b2" "$T/a2"
+printf n > "$T/a2/fresh-desktop.jpg"; printf n > "$T/a2/fresh-phone.jpg"
+printf o > "$T/b2/old-desktop.jpg"; printf o > "$T/b2/old-phone.jpg"
+printf p > "$T/b2/locked-desktop.jpg"; printf p > "$T/b2/locked-phone.jpg"
+echo '{"redirected":[{"route":"/fresh","to":"/login"},{"route":"/moved","to":"/elsewhere"}]}' > "$T/b2/result.json"
+echo '{"redirected":[{"route":"/old","to":"/login"},{"route":"/locked","to":"/login"},{"route":"/moved","to":"/elsewhere"}]}' > "$T/a2/result.json"
+echo '{"routes":["/fresh","/old","/locked","/moved"],"skipped":[],"added":["/fresh"],"removed":["/old"]}' > "$T/r2.json"
+md="$(node scripts/pr-screenshots.mjs report "$T/b2" "$T/a2" "$T/pub2" https://example.test/p "$T/r2.json")"
+echo "$md" | grep -A4 '^### `/fresh`$' | grep -q '| new page |' || fail "added page should say new page (got $md)"
+echo "$md" | grep -A4 '^### `/old`$' | grep -q '| page removed |' || fail "removed page should say page removed"
+echo "$md" | grep -A4 '^### `/locked`$' | grep -q 'redirected to `/login`' || fail "newly redirecting page should say so"
+echo "$md" | grep -q 'Redirect elsewhere, not captured: `/moved` (to `/elsewhere`).' || fail "other redirects listed"
+! echo "$md" | grep -q 'Need sign-in' || fail "no page here needs sign-in (got $md)"
+
 # No routes: the comment says so, so an earlier comment on the PR doesn't go stale.
 echo '{"routes":[],"skipped":[]}' > "$T/r0.json"
 node scripts/pr-screenshots.mjs report "$T/none" "$T/none" "$T/pub0" https://example.test/p "$T/r0.json" \
