@@ -1,31 +1,21 @@
-import { readFile } from "node:fs/promises";
 import { ImageResponse } from "next/og";
 import { HEADLINE, OG_IMAGE } from "./_landing/content";
+import { OG, OG_SIZE, ogFonts } from "./_landing/og/og-theme";
 
 // Link-preview card for the landing (and every route without its own): 1200 x 630, paper ground, the wordmark, the
-// headline, and a small dark plate holding the prompt and the one line the agent answers with. Fonts are the landing's
-// three families vendored as files in _landing/og/ (OFL), read at render time, so nothing is fetched from a third party.
-// Satori renders flex layouts only and knows no CSS variables, so the paper, ink and accent values are repeated here.
+// headline, and a small dark plate holding the prompt and the one line the agent answers with. Fonts and the paper,
+// ink and accent values come from _landing/og/og-theme.ts (Satori knows no CSS variables).
 export const alt = OG_IMAGE.alt;
-export const size = { width: 1200, height: 630 };
+export const size = OG_SIZE;
 export const contentType = "image/png";
 
-const PAPER = "#eef0eb";
-const INK = "#121410";
-const ACCENT = "#2338c8";
+const PAPER = OG.paper;
+const INK = OG.ink;
+const ACCENT = OG.accent;
 const TERM = "#282a36";
 
-async function font(name: string) {
-  const url = new URL(`./_landing/og/${name}.woff`, import.meta.url);
-  return readFile(url);
-}
-
 export default async function Image() {
-  const [serif, sans, mono] = await Promise.all([
-    font("newsreader-500"),
-    font("hanken-grotesk-500"),
-    font("jetbrains-mono-500"),
-  ]);
+  const fonts = await ogFonts();
   return new ImageResponse(
     <div
       style={{
@@ -72,13 +62,6 @@ export default async function Image() {
         </div>
       </div>
     </div>,
-    {
-      ...size,
-      fonts: [
-        { name: "Newsreader", data: serif, weight: 500, style: "normal" },
-        { name: "Hanken", data: sans, weight: 500, style: "normal" },
-        { name: "Mono", data: mono, weight: 500, style: "normal" },
-      ],
-    },
+    { ...size, fonts },
   );
 }

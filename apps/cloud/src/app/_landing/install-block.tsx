@@ -1,11 +1,26 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { HERO, README_INSTALL_URL } from "./content";
 
 // The page's one copy button. Clipboard first, then a hidden textarea for non-secure contexts. The status line
-// is aria-live so the copy is announced.
-export function InstallBlock({ command }: { command: string }) {
+// is aria-live so the copy is announced. The defaults are the landing's install block; /types passes its own label,
+// note and announcements for the `membral profile` command.
+export function InstallBlock({
+  command,
+  id = "install",
+  label = "Install",
+  copyLabel = "Copy the install command",
+  copied = "Install command copied.",
+  note,
+}: {
+  command: string;
+  id?: string;
+  label?: string;
+  copyLabel?: string;
+  copied?: string;
+  note?: ReactNode;
+}) {
   const [state, setState] = useState<"idle" | "done" | "fail">("idle");
   const timer = useRef<number | undefined>(undefined);
 
@@ -40,10 +55,10 @@ export function InstallBlock({ command }: { command: string }) {
   };
 
   return (
-    <div className="setup" id="install">
+    <div className="setup" id={id}>
       <div className="head">
-        <span className="lbl">Install</span>
-        <button type="button" className="btn" data-state={state === "done" ? "done" : undefined} onClick={copy} aria-label="Copy the install command">
+        <span className="lbl">{label}</span>
+        <button type="button" className="btn" data-state={state === "done" ? "done" : undefined} onClick={copy} aria-label={copyLabel}>
           {state === "done" ? "Copied" : state === "fail" ? "Select and copy" : "Copy"}
         </button>
       </div>
@@ -52,10 +67,14 @@ export function InstallBlock({ command }: { command: string }) {
         <code>{command}</code>
       </pre>
       <p className="note">
-        {HERO.needs} <a href={README_INSTALL_URL}>{HERO.readLink}</a>
+        {note ?? (
+          <>
+            {HERO.needs} <a href={README_INSTALL_URL}>{HERO.readLink}</a>
+          </>
+        )}
       </p>
       <span className="sr" role="status" aria-live="polite">
-        {state === "done" ? "Install command copied." : state === "fail" ? "Copy failed. Select the command and copy it." : ""}
+        {state === "done" ? copied : state === "fail" ? "Copy failed. Select the command and copy it." : ""}
       </span>
     </div>
   );

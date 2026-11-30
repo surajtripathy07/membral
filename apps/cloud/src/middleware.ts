@@ -19,6 +19,8 @@ const publicPaths = ["/login", "/signup"];
 // /proof: the recorded runs the signed-out landing links to.
 // /compare, /claude-code, /opencode, /codex: the public pages the landing's footer links to.
 // /opengraph-image: link-preview crawlers fetch it with no session.
+// /types and /types/* (publicPrefixPaths): the AI type pages, their share images, and what `membral profile` links to.
+// /robots.txt, /sitemap.xml: crawlers read them with no session (app/robots.ts, app/sitemap.ts).
 const publicExactPaths = new Set([
   "/privacy",
   "/proof",
@@ -26,13 +28,16 @@ const publicExactPaths = new Set([
   "/claude-code",
   "/opencode",
   "/codex",
+  "/types",
   "/opengraph-image",
+  "/robots.txt",
+  "/sitemap.xml",
   "/terms",
   "/setup",
   "/auth/callback",
   "/membral-cli.tgz",
 ]);
-const publicPrefixPaths = ["/downloads/"];
+const publicPrefixPaths = ["/downloads/", "/types/"];
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });

@@ -1,0 +1,154 @@
+import { AI_AXES, AI_TYPE_CODES, AI_TYPES } from "@membral/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import TypePage, { generateMetadata, generateStaticParams } from "./[code]/page";
+import TypeImage, { generateStaticParams as imageParams } from "./[code]/opengraph-image";
+import {
+  FIND_TYPE,
+  lettersOf,
+  neighbours,
+  PROFILE_COMMAND,
+  TYPE_PAGE,
+  TYPES_PAGE,
+  typeDescription,
+  typeFromSlug,
+  typePath,
+  typeTitle,
+} from "./content";
+import TypesPage, { metadata as indexMetadata } from "./page";
+
+// next/font/local is a build-time transform; outside Next it is a plain function that returns class names.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "font-var", className: "font-class" }) }));
+
+const params = (code: string) => ({ params: Promise.resolve({ code }) });
+
+async function renderType(code: string): Promise<string> {
+  return renderToStaticMarkup(await TypePage(params(code)));
+}
+
+// Next's notFound() and redirect() throw an error whose digest names what happened.
+async function digestOf(code: string): Promise<string> {
+  try {
+    await TypePage(params(code));
+  } catch (e) {
+    return String((e as { digest?: string }).digest);
+  }
+  return "rendered";
+}
+
+describe("/types/[code] pages", () => {
+  it("prerenders all sixteen, at lowercase codes", () => {
+    const codes = generateStaticParams().map((p) => p.code);
+    expect(codes).toHaveLength(16);
+    expect(codes).toEqual(AI_TYPE_CODES.map((c) => c.toLowerCase()));
+    expect(imageParams()).toEqual(generateStaticParams());
+  });
+
+  for (const t of AI_TYPES) {
+    it(`${t.code} renders its name, copy and links`, async () => {
+      const html = await renderType(t.code.toLowerCase());
+      expect(html).toContain(`<h1 id="type-h1">${t.name}</h1>`);
+      expect(html).toContain(t.code);
+      for (const s of [...t.strengths, ...t.blindSpots]) expect(html).toContain(s.replaceAll("'", "&#x27;"));
+      for (const c of t.worksBestWith) expect(html).toContain(`href="${typePath(c)}"`);
+      const { prev, next } = neighbours(t.code);
+      expect(html).toContain(`href="${typePath(prev.code)}" rel="prev"`);
+      expect(html).toContain(`href="${typePath(next.code)}" rel="next"`);
+      expect(html).toContain('href="/types"');
+      for (const l of lettersOf(t.code)) {
+        expect(html).toContain(l.side.name);
+        expect(html).toContain(`href="${typePath(l.flip.code)}"`);
+      }
+      expect(html).toContain(PROFILE_COMMAND);
+      expect(html).toContain(FIND_TYPE.note);
+    });
+  }
+
+  it("a code that is not a type is a 404", async () => {
+    expect(await digestOf("abcd")).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(await digestOf("obd")).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect(await digestOf("OBDX")).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
+  });
+
+  it("an uppercase or mixed-case code redirects (308) to the lowercase URL", async () => {
+    for (const code of ["OBDS", "Htlr"]) {
+      const digest = await digestOf(code);
+      expect(digest).toContain(`;${typePath(code)};308;`);
+    }
+  });
+
+  it("metadata: title, description from the tagline, canonical, Open Graph and Twitter", async () => {
+    const t = AI_TYPES[0];
+    const m = await generateMetadata(params("obds"));
+    expect(m.title).toBe("OBDS · The Conductor · AI type | Membral");
+    expect(m.title).toBe(typeTitle(t));
+    expect(m.description).toBe(typeDescription(t));
+    expect(m.description).toContain(t.tagline);
+    expect(m.alternates?.canonical).toBe("/types/obds");
+    expect(m.openGraph).toMatchObject({ url: "/types/obds", title: m.title, siteName: "Membral" });
+    expect(m.twitter).toMatchObject({ card: "summary_large_image", title: m.title });
+    expect(await generateMetadata(params("zzzz"))).toEqual({});
+  });
+
+  it("each type's share image renders, and an unknown code's is a 404", async () => {
+    const ok = await TypeImage({ params: { code: "obds" } });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("image/png");
+    expect((await TypeImage({ params: { code: "nope" } })).status).toBe(404);
+  });
+});
+
+describe("/types index", () => {
+  it("renders the four axes, both sides of each, and links to all sixteen types", () => {
+    const html = renderToStaticMarkup(TypesPage());
+    expect(html).toContain(TYPES_PAGE.heading.replace("'", "&#x27;"));
+    for (const a of AI_AXES) {
+      expect(html).toContain(a.question);
+      expect(html).toContain(a.left.name);
+      expect(html).toContain(a.right.name);
+    }
+    for (const t of AI_TYPES) {
+      expect(html).toContain(`href="${typePath(t.code)}"`);
+      expect(html).toContain(t.name);
+    }
+    expect(html).toContain(PROFILE_COMMAND);
+  });
+
+  it("has a canonical URL and share metadata", () => {
+    expect(indexMetadata.alternates?.canonical).toBe("/types");
+    expect(indexMetadata.openGraph).toMatchObject({ url: "/types", siteName: "Membral" });
+    expect(indexMetadata.twitter).toMatchObject({ card: "summary_large_image" });
+  });
+});
+
+describe("/types helpers", () => {
+  it("typeFromSlug takes only the lowercase code", () => {
+    expect(typeFromSlug("htlr")?.name).toBe("The Explorer");
+    expect(typeFromSlug("HTLR")).toBeUndefined();
+    expect(typeFromSlug("nope")).toBeUndefined();
+  });
+
+  it("lettersOf spells each code out, with the type one letter away", () => {
+    for (const t of AI_TYPES) {
+      const letters = lettersOf(t.code);
+      expect(letters.map((l) => l.side.letter).join("")).toBe(t.code);
+      letters.forEach((l, i) => {
+        const diff = [...t.code].filter((c, j) => c !== l.flip.code[j]);
+        expect(diff).toHaveLength(1);
+        expect(l.flip.code[i]).toBe(l.other.letter);
+      });
+    }
+  });
+
+  it("neighbours wrap round the ends", () => {
+    expect(neighbours("OBDS").prev.code).toBe("HTLR");
+    expect(neighbours("HTLR").next.code).toBe("OBDS");
+  });
+
+  it("visible copy has no em dash or exclamation mark, and the page copy no banned terms", () => {
+    const page = JSON.stringify({ TYPES_PAGE, TYPE_PAGE, FIND_TYPE });
+    expect(page).not.toMatch(/[—!]/);
+    expect(page).not.toMatch(/seamless|unlock|supercharge|ai-powered|blazing/i);
+    expect(JSON.stringify({ AI_AXES, AI_TYPES })).not.toMatch(/[—!]/);
+  });
+});
