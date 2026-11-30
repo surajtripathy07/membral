@@ -20,6 +20,6 @@
     "@types/chrome": "^0.1.39",
     "typescript": "^6.0.2",
     "vite": "^8.0.3",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   }
 }
