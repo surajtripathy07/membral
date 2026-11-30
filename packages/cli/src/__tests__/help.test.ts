@@ -310,7 +310,7 @@ describe("TOP_LEVEL_HELP copy rules", () => {
     }
   });
 
-  it("PUBLIC_COMMANDS is exactly the 12 public names (2026-09-12 refocus goal W4/D5 — 'help' is now one of them; 'use' added for profiles; 'local' — W7; 'up', 'down', 'logs' — embedded-store server)", () => {
+  it("PUBLIC_COMMANDS is exactly the 13 public names (2026-09-12 refocus goal W4/D5 — 'help' is now one of them; 'use' added for profiles; 'local' — W7; 'up', 'down', 'logs' — embedded-store server; 'profile' — the AI profile page)", () => {
     expect(new Set(PUBLIC_COMMANDS)).toEqual(
       new Set([
         "setup",
@@ -324,6 +324,7 @@ describe("TOP_LEVEL_HELP copy rules", () => {
         "up",
         "down",
         "logs",
+        "profile",
         "help",
       ]),
     );
@@ -373,7 +374,7 @@ describe("command registry — the only non-vacuous way to assert 'hidden but st
     // P4, memory-on-prod-new-user goal; 'use' + 'sweep' added for profiles;
     // 'mcp-headers' added — W9, Codex http_headers_helper; 'local' added — W7;
     // 'prompt-hook' added — prompt-time recall; 'dogfood' — recall-precision W3b).
-    expect(names).toHaveLength(22); // + up/down/logs (embedded-store server)
+    expect(names).toHaveLength(23); // + up/down/logs (embedded-store server), + profile (AI profile page)
     expect(new Set(names).size).toBe(names.length); // no duplicate registry entries
   });
 

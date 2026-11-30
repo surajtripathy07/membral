@@ -1,0 +1,252 @@
+// `membral profile` — builds a public "AI profile" page from this machine's
+// coding-agent logs: no account, no login, no setup, no network. Writes a
+// self-contained index.html and a versioned profile.json (counts, shares and
+// the AI type only) to ~/.membral/profile, or --out.
+//
+// The import chain stays local on purpose: args, help, the profile reader
+// (fs + the session parsers) and the page renderer. Nothing here reads
+// credentials or builds an API client; a test walks the graph to keep it so.
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  buildProfileDocument,
+  computeProfileStats,
+  getAiType,
+  MIN_TOP_LEVEL_SESSIONS,
+  type ProfileDocument,
+  type SessionSummary,
+} from "@membral/core";
+import { type Flags, parseFlags, stringFlag } from "../args.js";
+import { HELP } from "../help.js";
+import { renderProfilePage } from "../profile-page.js";
+import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
+import type { Command } from "./types.js";
+
+/** By default the last week is left out, so a public page can't show where someone is today. */
+export const RECENT_DAYS_LEFT_OUT = 7;
+const DAY_MS = 86_400_000;
+const MAX_NAME_CHARS = 60;
+const HANDLE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,38}$/;
+
+export const defaultProfileDir = (): string => join(homedir(), ".membral", "profile");
+
+export interface ProfileDeps {
+  now?: () => Date;
+  read?: (opts: ReadSummariesOptions) => Promise<ReadSummariesResult>;
+  open?: (path: string) => void;
+  log?: (line: string) => void;
+  error?: (line: string) => void;
+  /** Where --json writes; stdout by default. */
+  print?: (text: string) => void;
+}
+
+export interface ProfileOptions {
+  out: string;
+  name?: string;
+  handle?: string;
+  timeZone: string;
+  days?: number;
+  includeRecent: boolean;
+  open: boolean;
+  json: boolean;
+  /** Hidden, for tests and fixtures: read Claude Code logs from here (and skip opencode unless --opencode-root). */
+  root?: string;
+  opencodeRoot?: string;
+}
+
+export function systemTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Parses and checks the flags; returns an error line instead of options when one is wrong. */
+export function parseProfileOptions(flags: Flags): ProfileOptions | { error: string } {
+  const name = stringFlag(flags, "name")?.trim();
+  if (name !== undefined && (name.length === 0 || name.length > MAX_NAME_CHARS)) {
+    return { error: `--name must be 1 to ${MAX_NAME_CHARS} characters` };
+  }
+  const handle = stringFlag(flags, "handle")?.replace(/^@/, "");
+  if (handle !== undefined && !HANDLE.test(handle)) {
+    return { error: "--handle may use letters, digits, _ . and - (up to 39 characters)" };
+  }
+  const timeZone = stringFlag(flags, "tz") ?? systemTimeZone();
+  if (!isTimeZone(timeZone)) return { error: `--tz "${timeZone}" is not an IANA time zone (e.g. Europe/Berlin)` };
+  const daysFlag = stringFlag(flags, "days");
+  const days = daysFlag === undefined ? undefined : Number(daysFlag);
+  if (days !== undefined && (!Number.isInteger(days) || days < 1)) {
+    return { error: "--days must be a whole number of days, 1 or more" };
+  }
+  for (const key of ["out", "name", "handle", "tz", "days", "root", "opencode-root"]) {
+    if (flags[key] === true) return { error: `--${key} needs a value` };
+  }
+  return {
+    out: resolve(stringFlag(flags, "out") ?? defaultProfileDir()),
+    name,
+    handle,
+    timeZone,
+    days,
+    includeRecent: flags["include-recent"] === true,
+    open: flags.open === true,
+    json: flags.json === true,
+    root: stringFlag(flags, "root"),
+    opencodeRoot: stringFlag(flags, "opencode-root"),
+  };
+}
+
+export interface WindowedSessions {
+  sessions: SessionSummary[];
+  topLevel: number;
+  /** Days at the end left out (0 when the recent week is in). */
+  recentDaysLeftOut: number;
+  /** True when leaving the last week out left too few sessions, so it was put back. */
+  recentFallback: boolean;
+}
+
+/** Keeps top-level sessions inside the window, and the sub-agents of the ones kept. */
+function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, toMs: number | undefined) {
+  const kept = new Set<string>();
+  for (const s of all) {
+    if (s.isSubAgent) continue;
+    const at = Date.parse(s.startedAt);
+    if (Number.isNaN(at) || (fromMs !== undefined && at < fromMs) || (toMs !== undefined && at >= toMs)) continue;
+    kept.add(s.id);
+  }
+  const sessions = all.filter((s) =>
+    s.isSubAgent ? s.parentId !== undefined && kept.has(s.parentId) : kept.has(s.id),
+  );
+  return { sessions, topLevel: kept.size };
+}
+
+/** Applies --days and the recent-week rule. */
+export function windowSessions(
+  all: readonly SessionSummary[],
+  opts: { nowMs: number; days?: number; includeRecent: boolean },
+): WindowedSessions {
+  const fromMs = opts.days === undefined ? undefined : opts.nowMs - opts.days * DAY_MS;
+  if (!opts.includeRecent) {
+    const older = keepWindow(all, fromMs, opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS);
+    if (older.topLevel >= MIN_TOP_LEVEL_SESSIONS) {
+      return { ...older, recentDaysLeftOut: RECENT_DAYS_LEFT_OUT, recentFallback: false };
+    }
+  }
+  const every = keepWindow(all, fromMs, undefined);
+  return { ...every, recentDaysLeftOut: 0, recentFallback: !opts.includeRecent };
+}
+
+function todayIn(timeZone: string, now: Date): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** Opens a file in the default browser, detached; best-effort. */
+export function openInBrowser(path: string): void {
+  const [cmd, args] =
+    process.platform === "darwin"
+      ? ["open", [path]]
+      : process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", path]]
+        : ["xdg-open", [path]];
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // no browser opener on this machine — the printed path is enough
+  }
+}
+
+/** The 3-4 friendly lines printed after the page is written. */
+export function summaryLines(doc: ProfileDocument, htmlPath: string, w: WindowedSessions): string[] {
+  const lines: string[] = [];
+  const c = doc.classification;
+  const type = c.status === "classified" ? getAiType(c.code) : undefined;
+  if (c.status === "classified" && type) {
+    lines.push(`You're ${type.code} · ${type.name}: ${type.headline}`);
+  } else if (c.status === "not-enough-data") {
+    lines.push(
+      `Not enough sessions yet for an AI type (${c.topLevelSessions} of ${c.needed}); the page shows your counts so far.`,
+    );
+  }
+  if (w.recentFallback) {
+    lines.push(
+      `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`,
+    );
+  }
+  lines.push(`Your page: ${htmlPath} (with profile.json next to it)`);
+  lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
+  lines.push("Nothing left this machine: counts only, read from your local agent logs.");
+  return lines;
+}
+
+export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promise<number> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const error = deps.error ?? ((l: string) => console.error(l));
+  const parsed = parseProfileOptions(parseFlags(rest));
+  if ("error" in parsed) {
+    error(parsed.error);
+    return 1;
+  }
+  const opts = parsed;
+  const now = (deps.now ?? (() => new Date()))();
+  const read = deps.read ?? readSessionSummaries;
+  const result = await read({
+    claudeRoot: opts.root,
+    // A test --root never falls through to this machine's real opencode store.
+    opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
+    warn: (m) => error(`  ! ${m}`),
+  });
+  const windowed = windowSessions(result.sessions, {
+    nowMs: now.getTime(),
+    days: opts.days,
+    includeRecent: opts.includeRecent,
+  });
+  if (windowed.topLevel === 0) {
+    error(
+      opts.days === undefined
+        ? "No Claude Code or opencode sessions found on this machine yet, so there is nothing to show."
+        : `No Claude Code or opencode sessions in the last ${opts.days} days, so there is nothing to show.`,
+    );
+    return 1;
+  }
+
+  const stats = computeProfileStats(windowed.sessions, opts.timeZone);
+  const doc = buildProfileDocument(stats, {
+    generatedOn: todayIn(opts.timeZone, now),
+    displayName: opts.name,
+    handle: opts.handle,
+    days: opts.days,
+    recentDaysLeftOut: windowed.recentDaysLeftOut,
+  });
+  const json = `${JSON.stringify(doc, null, 2)}\n`;
+  const htmlPath = join(opts.out, "index.html");
+  mkdirSync(opts.out, { recursive: true });
+  writeFileSync(htmlPath, renderProfilePage(doc));
+  writeFileSync(join(opts.out, "profile.json"), json);
+
+  if (opts.json) {
+    (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
+  } else {
+    for (const line of summaryLines(doc, htmlPath, windowed)) log(line);
+  }
+  if (opts.open) (deps.open ?? openInBrowser)(htmlPath);
+  return 0;
+}
+
+export const profileCommand: Command = {
+  name: "profile",
+  async run(rest) {
+    const code = await runProfile(rest);
+    if (code !== 0) process.exitCode = code;
+  },
+  help: HELP.profile,
+};

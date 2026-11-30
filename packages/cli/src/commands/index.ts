@@ -15,6 +15,7 @@ import { logoutCommand } from "./logout.js";
 import { mcpCommand } from "./mcp.js";
 import { mcpHeadersCommand } from "./mcp-headers.js";
 import { preambleCommand } from "./preamble.js";
+import { profileCommand } from "./profile.js";
 import { promptHookCommand } from "./prompt-hook.js";
 import { sessionEndHookCommand } from "./session-end-hook.js";
 import { sessionsCommand } from "./sessions.js";
@@ -48,6 +49,7 @@ export const COMMANDS: readonly Command[] = [
   mcpCommand,
   installSessionHookCommand,
   dogfoodCommand,
+  profileCommand,
   helpCommand,
 ];
 

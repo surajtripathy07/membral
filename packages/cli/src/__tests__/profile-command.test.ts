@@ -1,0 +1,315 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { SessionSummary } from "@membral/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseFlags } from "../args.js";
+import {
+  parseProfileOptions,
+  RECENT_DAYS_LEFT_OUT,
+  runProfile,
+  summaryLines,
+  windowSessions,
+} from "../commands/profile.js";
+import { FIXTURE_SECRETS, writeDailySessions } from "./fixtures/profile-logs.js";
+
+const NOW = new Date("2026-11-30T12:00:00Z");
+const DAY = 86_400_000;
+
+function summary(daysAgo: number, overrides: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    id: `s-${daysAgo}-${Math.random()}`,
+    source: "claude-code",
+    startedAt: new Date(NOW.getTime() - daysAgo * DAY).toISOString(),
+    modelTier: "opus",
+    isSubAgent: false,
+    userPrompts: 3,
+    assistantTurns: 9,
+    toolCalls: 4,
+    extensions: { rb: 2 },
+    tokens: { input: 10, output: 10, cacheRead: 70, cacheCreation: 10 },
+    subAgentCount: 0,
+    ...overrides,
+  };
+}
+
+describe("parseProfileOptions", () => {
+  const parse = (argv: string[]) => parseProfileOptions(parseFlags(argv));
+
+  it("defaults to ~/.membral/profile, the system zone, all history and the recent week left out", () => {
+    const opts = parse([]);
+    if ("error" in opts) throw new Error(opts.error);
+    expect(opts.out).toMatch(/\.membral[/\\]profile$/);
+    expect(opts.timeZone).toBeTruthy();
+    expect(opts.days).toBeUndefined();
+    expect(opts.includeRecent).toBe(false);
+    expect(opts.json || opts.open).toBe(false);
+    expect(opts.name).toBeUndefined();
+    expect(opts.handle).toBeUndefined();
+  });
+
+  it("reads every flag", () => {
+    const opts = parse([
+      "--out",
+      "/tmp/x",
+      "--name",
+      "Ada Example",
+      "--handle",
+      "@ada.example",
+      "--tz",
+      "Asia/Kolkata",
+      "--days",
+      "90",
+      "--include-recent",
+      "--open",
+      "--json",
+    ]);
+    expect(opts).toMatchObject({
+      out: resolve("/tmp/x"),
+      name: "Ada Example",
+      handle: "ada.example",
+      timeZone: "Asia/Kolkata",
+      days: 90,
+      includeRecent: true,
+      open: true,
+      json: true,
+    });
+  });
+
+  it.each([
+    [["--tz", "Mars/Base"], /not an IANA time zone/],
+    [["--days", "0"], /whole number/],
+    [["--days", "2.5"], /whole number/],
+    [["--handle", "no spaces please"], /--handle/],
+    [["--handle", "<script>"], /--handle/],
+    [["--name", "x".repeat(61)], /--name/],
+    [["--out"], /--out needs a value/],
+  ])("rejects %j", (argv, message) => {
+    const opts = parse(argv as string[]);
+    expect("error" in opts && opts.error).toMatch(message as RegExp);
+  });
+});
+
+describe("windowSessions", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => summary(10 + i));
+
+  it("leaves out the last 7 days when enough older sessions remain, and their sub-agents with them", () => {
+    const recent = summary(2, { id: "recent", subAgentCount: 1 });
+    const kid = summary(2, { id: "kid", isSubAgent: true, parentId: "recent" });
+    const w = windowSessions([...ten, recent, kid], { nowMs: NOW.getTime(), includeRecent: false });
+    expect(w.topLevel).toBe(10);
+    expect(w.sessions.map((s) => s.id)).not.toContain("recent");
+    expect(w.sessions.map((s) => s.id)).not.toContain("kid");
+    expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
+    expect(w.recentFallback).toBe(false);
+  });
+
+  it("puts the recent week back when leaving it out would leave fewer than 10 sessions", () => {
+    const w = windowSessions([...ten.slice(0, 9), summary(1)], { nowMs: NOW.getTime(), includeRecent: false });
+    expect(w.topLevel).toBe(10);
+    expect(w.recentDaysLeftOut).toBe(0);
+    expect(w.recentFallback).toBe(true);
+  });
+
+  it("--include-recent keeps everything without calling it a fallback; --days trims the start", () => {
+    const all = [...ten, summary(1), summary(400)];
+    const w = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: true });
+    expect(w.topLevel).toBe(12);
+    expect(w.recentFallback).toBe(false);
+    const recentYear = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: true, days: 365 });
+    expect(recentYear.topLevel).toBe(11);
+  });
+
+  it("drops sessions with an unreadable start time", () => {
+    const w = windowSessions([summary(20, { startedAt: "nope" })], { nowMs: NOW.getTime(), includeRecent: true });
+    expect(w.topLevel).toBe(0);
+  });
+});
+
+describe("runProfile", () => {
+  let root: string;
+  let out: string;
+  let logs: string[];
+  let errors: string[];
+  const fetchSpy = vi.fn(async () => {
+    throw new Error("network is not allowed in membral profile");
+  });
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "membral-profile-logs-"));
+    out = mkdtempSync(join(tmpdir(), "membral-profile-out-"));
+    logs = [];
+    errors = [];
+    fetchSpy.mockClear();
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+  });
+
+  const run = (argv: string[], deps: Parameters<typeof runProfile>[1] = {}) =>
+    runProfile(["--root", root, "--out", out, "--tz", "UTC", ...argv], {
+      now: () => NOW,
+      log: (l) => logs.push(l),
+      error: (l) => errors.push(l),
+      ...deps,
+    });
+
+  it("writes index.html and a versioned profile.json from fixture logs, with no network", async () => {
+    writeDailySessions(root, NOW, 14, 10, { subAgents: 1 });
+    const code = await run(["--name", "Ada Example", "--handle", "ada"]);
+    expect(code).toBe(0);
+    const html = readFileSync(join(out, "index.html"), "utf8");
+    const doc = JSON.parse(readFileSync(join(out, "profile.json"), "utf8"));
+    expect(doc.version).toBe(1);
+    expect(doc.displayName).toBe("Ada Example");
+    expect(doc.handle).toBe("ada");
+    expect(doc.stats.totals.topLevelSessions).toBe(14);
+    expect(doc.stats.totals.subAgents).toBe(14);
+    expect(doc.classification.status).toBe("classified");
+    expect(doc.window).toEqual({ recentDaysLeftOut: 7 });
+    expect(html).toContain("Ada Example&#39;s AI profile");
+    expect(html).toContain("membral.me/@ada");
+    expect(logs[0]).toMatch(/^You're [OH][BT][DL][SR] · The /);
+    expect(logs.some((l) => l.includes(join(out, "index.html")))).toBe(true);
+    expect(logs.at(-1)).toBe("Nothing left this machine: counts only, read from your local agent logs.");
+    expect(logs.length).toBeLessThanOrEqual(4);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    for (const secret of FIXTURE_SECRETS) {
+      expect(html).not.toContain(secret);
+      expect(JSON.stringify(doc)).not.toContain(secret);
+    }
+  });
+
+  it("leaves the last 7 days out by default and keeps them with --include-recent", async () => {
+    writeDailySessions(root, NOW, 12, 8); // 8..19 days ago
+    writeDailySessions(root, NOW, 3, 1); // 1..3 days ago
+    await run(["--json"], { print: () => {} });
+    expect(JSON.parse(readFileSync(join(out, "profile.json"), "utf8")).stats.totals.topLevelSessions).toBe(12);
+    await run(["--json", "--include-recent"], { print: () => {} });
+    const doc = JSON.parse(readFileSync(join(out, "profile.json"), "utf8"));
+    expect(doc.stats.totals.topLevelSessions).toBe(15);
+    expect(doc.window.recentDaysLeftOut).toBe(0);
+  });
+
+  it("includes the recent week and says so when too few older sessions remain", async () => {
+    writeDailySessions(root, NOW, 5, 10);
+    writeDailySessions(root, NOW, 6, 1);
+    expect(await run([])).toBe(0);
+    expect(logs.some((l) => l.startsWith("Fewer than 10 sessions before the last 7 days"))).toBe(true);
+    expect(logs[0]).toMatch(/^You're /);
+  });
+
+  it("writes a page that says there is not enough data yet under ten sessions", async () => {
+    writeDailySessions(root, NOW, 4, 10);
+    expect(await run([])).toBe(0);
+    expect(logs[0]).toBe("Not enough sessions yet for an AI type (4 of 10); the page shows your counts so far.");
+    const html = readFileSync(join(out, "index.html"), "utf8");
+    expect(html).toContain("My AI type: not enough sessions yet");
+    expect(html).toContain("My AI profile");
+  });
+
+  it("--json prints profile.json to stdout instead of the friendly lines", async () => {
+    writeDailySessions(root, NOW, 11, 10);
+    const printed: string[] = [];
+    expect(await run(["--json"], { print: (t) => printed.push(t) })).toBe(0);
+    expect(JSON.parse(printed.join("")).version).toBe(1);
+    expect(logs).toEqual([]);
+  });
+
+  it("--open opens the written page; --days trims history", async () => {
+    writeDailySessions(root, NOW, 11, 10);
+    writeDailySessions(root, NOW, 3, 200);
+    const opened: string[] = [];
+    expect(await run(["--open", "--days", "60"], { open: (p) => opened.push(p) })).toBe(0);
+    expect(opened).toEqual([join(out, "index.html")]);
+    const doc = JSON.parse(readFileSync(join(out, "profile.json"), "utf8"));
+    expect(doc.stats.totals.topLevelSessions).toBe(11);
+    expect(doc.window.days).toBe(60);
+  });
+
+  it("writes nothing and exits 1 when there are no sessions", async () => {
+    rmSync(out, { recursive: true, force: true });
+    expect(await run([])).toBe(1);
+    expect(errors.join("\n")).toContain("No Claude Code or opencode sessions found");
+    expect(existsSync(join(out, "index.html"))).toBe(false);
+    expect(await run(["--days", "5"])).toBe(1);
+    expect(errors.at(-1)).toContain("in the last 5 days");
+  });
+
+  it("exits 1 on a bad flag before reading anything", async () => {
+    const read = vi.fn();
+    expect(await run(["--tz", "Nowhere/Land"], { read })).toBe(1);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("never reads this machine's opencode store when a test --root is given", async () => {
+    const read = vi.fn(async () => ({ sessions: [], skipped: 0, sources: [] }));
+    await run([], { read });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ claudeRoot: root, opencodeRoot: null }));
+  });
+});
+
+describe("summaryLines", () => {
+  it("names the type, the page, hosting and that nothing left the machine", () => {
+    const doc = {
+      classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
+    } as unknown as Parameters<typeof summaryLines>[0];
+    const lines = summaryLines(doc, "/p/index.html", {
+      sessions: [],
+      topLevel: 20,
+      recentDaysLeftOut: 7,
+      recentFallback: false,
+    });
+    expect(lines).toEqual([
+      "You're HTLR · The Explorer: I explore with AI every day, one question at a time.",
+      "Your page: /p/index.html (with profile.json next to it)",
+      "Host it anywhere: it is one file with no scripts and no outside requests.",
+      "Nothing left this machine: counts only, read from your local agent logs.",
+    ]);
+  });
+});
+
+// The command must work with no account and no network: nothing it imports
+// may read credentials, build an API client or open a socket.
+describe("profile import chain", () => {
+  const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const FORBIDDEN_MODULES = [
+    "credentials",
+    "code-session-upload",
+    "lib/api-client",
+    "device-auth",
+    "login-command",
+    "cli-config",
+    "questionnaire",
+    "known-sessions",
+  ];
+  const FORBIDDEN_BUILTINS = ["node:http", "node:https", "node:net", "node:tls", "node:dgram"];
+
+  function walk(file: string, seen: Set<string>): void {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = readFileSync(file, "utf8");
+    for (const m of text.matchAll(/(?:from|import\()\s*["']([^"']+)["']/g)) {
+      const spec = m[1];
+      if (spec.startsWith(".")) walk(resolve(dirname(file), spec.replace(/\.js$/, ".ts")), seen);
+      else seen.add(spec);
+    }
+  }
+
+  it("reaches no auth, upload or network module", () => {
+    const seen = new Set<string>();
+    walk(join(SRC, "commands", "profile.ts"), seen);
+    const local = [...seen].filter((s) => s.startsWith(SRC)).map((s) => s.slice(SRC.length + 1).replace(/\.ts$/, ""));
+    expect(local).toEqual(
+      expect.arrayContaining(["commands/profile", "profile-reader", "profile-page", "args", "help"]),
+    );
+    for (const name of FORBIDDEN_MODULES) expect(local).not.toContain(name);
+    for (const builtin of FORBIDDEN_BUILTINS) expect(seen.has(builtin)).toBe(false);
+    expect(seen.has("fetch")).toBe(false);
+  });
+});

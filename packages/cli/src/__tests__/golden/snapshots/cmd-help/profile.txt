@@ -1,0 +1,34 @@
+EXIT: 0
+--- STDOUT ---
+Usage
+  membral profile [--out <dir>] [--name <display name>] [--handle <handle>]
+                  [--tz <zone>] [--days <n>] [--include-recent] [--open] [--json]
+
+Build your public AI profile page from this machine's coding-agent logs
+(Claude Code and opencode): your AI type, when you work, how much you
+delegate, your models, languages and token tier. No account, no sign-in,
+no setup, and nothing leaves the machine.
+
+Writes two files to ~/.membral/profile (or --out): index.html, one
+self-contained page with no scripts and no outside requests that you can
+host anywhere, and profile.json, the same counts as data. Only counts and
+shares are read and written: never prompts, code, file paths, project or
+branch names.
+
+The last 7 days are left out so the page can't show where you are today;
+if that leaves fewer than 10 sessions, they are included and the command
+says so.
+
+Flags
+  --out <dir>        Where to write index.html and profile.json
+                     (default ~/.membral/profile)
+  --name <name>      Display name on the page (default: "My AI profile")
+  --handle <handle>  Show membral.me/@<handle> on the page
+  --tz <zone>        IANA time zone for days and hours (default: this
+                     machine's, e.g. Europe/Berlin)
+  --days <n>         Only the last <n> days (default: all history)
+  --include-recent   Include the last 7 days too
+  --open             Open the page in your browser
+  --json             Also print profile.json to stdout
+
+--- STDERR ---

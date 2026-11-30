@@ -38,6 +38,50 @@ export {
 } from "./importers/index.js";
 export { MCP_SERVER_INFO, MCP_TOOL_MANIFEST, MCP_TOOL_MANIFEST_INSTRUCTIONS } from "./mcp-tool-manifest.js";
 export { normalizeConversation, toISO } from "./normalizer.js";
+export type { Badge } from "./profile/badges.js";
+export { earnedBadges } from "./profile/badges.js";
+export type { BigThree, BigThreeSign } from "./profile/big-three.js";
+export { readBigThree } from "./profile/big-three.js";
+export type { AxisReading, AxisThresholds, Classification } from "./profile/classify.js";
+export {
+  axisLine,
+  classifyProfile,
+  DEFAULT_AXIS_THRESHOLDS,
+  DELEGATION_THRESHOLD,
+  MIN_TOP_LEVEL_SESSIONS,
+  MODEL_THRESHOLD,
+  PROMPTING_THRESHOLD,
+  RHYTHM_THRESHOLD,
+} from "./profile/classify.js";
+export type { BuildProfileOptions, ProfileDocument } from "./profile/document.js";
+export { buildProfileDocument, PROFILE_DOCUMENT_VERSION } from "./profile/document.js";
+export {
+  agentName,
+  compactNumber,
+  groupDigits,
+  hourLabel,
+  monthName,
+  percent,
+  shortDate,
+  tierName,
+  weekdayName,
+  wordNumber,
+} from "./profile/format.js";
+export type {
+  AxisInputs,
+  DayCount,
+  ModelTier,
+  MonthPoint,
+  ProfileRecords,
+  ProfileStats,
+  ProfileTotals,
+  SessionSummary,
+  Share,
+  TokenCounts,
+} from "./profile/stats.js";
+export { computeProfileStats, languageOf, MODEL_TIERS, sessionTokens } from "./profile/stats.js";
+export type { Tokenmaxxing, TokenTier, TokenTierId } from "./profile/tokenmaxxing.js";
+export { readTokenmaxxing, TOKEN_TIERS, tokenScalePosition, tokenTier } from "./profile/tokenmaxxing.js";
 export type { AiAxis, AiType, AiTypeCode, AxisId, AxisSide } from "./profile/types-catalog.js";
 export { AI_AXES, AI_TYPE_CODES, AI_TYPES, getAiType } from "./profile/types-catalog.js";
 export { claudeCodeParser, SessionRootUnreadableError, subAgentSessionId } from "./sessions/claude-code.js";

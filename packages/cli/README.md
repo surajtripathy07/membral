@@ -19,6 +19,8 @@ Put one extraction model choice in `~/.membral/local/.env` before `up`; see the 
 - `npx membral local up` starts the local stack and prints a sign-in URL, password and API key (treat as secret).
 - `npx membral local status` checks it.
 - `npx membral mcp` runs the MCP server over stdio for clients that need it.
+- `npx membral profile` builds your AI profile page (`~/.membral/profile/index.html`) from your local
+  Claude Code and opencode logs. It needs no account or setup, and nothing leaves the machine.
 
 Run `npx membral --help` for the rest.
 
