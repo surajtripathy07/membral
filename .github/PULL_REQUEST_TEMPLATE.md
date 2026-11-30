@@ -22,6 +22,19 @@
 - [ ] `@membral/cloud` (includes `/api/mcp`)
 - [ ] Docs / repo tooling
 
+## Visible surfaces
+
+<!-- Does this change what Membral does, its defaults, its commands or its MCP tools? Then the copy that tells
+people about it changes in this PR too. Tick each surface you updated, or give the reason no change is needed
+(a CI check reads this section). `.claude/skills/usage-review` checks the copy against real usage. -->
+
+- [ ] README.md
+- [ ] membral.me (`apps/cloud/src/app/_landing/content.ts`, `page.tsx`)
+- [ ] Glama and MCP clients (`server.json`, `packages/core/src/mcp-tool-manifest.ts` tool descriptions)
+- [ ] CLI help (`packages/cli/src/help.ts`)
+
+No change needed because:
+
 ## Screenshots
 
 <!-- Required for any UI change. Drag-and-drop images here. -->

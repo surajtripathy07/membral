@@ -67,6 +67,7 @@ SCAFFOLDING-DESIGN.md
 
 # Internal working files (planning, agent scaffolding)
 .claude/*
+!.claude/skills/
 .opencode/
 .omo/
 PRD.md
