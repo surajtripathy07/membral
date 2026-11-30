@@ -79,7 +79,7 @@ new turns to an extraction model and stores the decisions, learnings and outcome
 model turns text into vectors so search can compare meaning.
 
 **Back to your agent.** At session start the CLI adds a short preamble: what was done on this branch and in this
-repo in the last 7 days, fresh blockers and the repo's newest gotchas, each with the session to open. Agents also
+repo in the last 7 days, fresh blockers and the repo's newest gotchas; recent work names the session to open. Agents also
 search over MCP. In Claude Code, matching records at each prompt are available but off by default
 (`membral setup --prompt-recall`). The dashboard shows everything stored.
 
@@ -109,9 +109,12 @@ npx membral up
 
 You need Node 22.5 or newer on macOS or Linux (arm64 or x64). The first run downloads the prebuilt server for your
 machine (70 to 90 MB) from this repository's GitHub release, checks it against the release's `SHA256SUMS`, and runs
-it as one process with an embedded Postgres. It prints the URL and an API key and connects the agents it finds.
-`npx membral down` stops it; the data stays in `~/.membral/local/pgdata`. Extraction uses `claude` when it is on your
-PATH; otherwise put a key in `~/.membral/local/.env` as in step 1 below. `--no-download` turns the download off.
+it as one process with an embedded Postgres. It prints the URL and a sign-in password (shown once; treat the output as
+a secret), saves an API key to the `local` profile in `~/.membral/credentials.json`, and connects the agents it finds.
+`npx membral down` stops it; the data stays in `~/.membral/local/pgdata`. Pick an extraction model first by putting one
+choice in `~/.membral/local/.env`, as in step 1 below: the server reads that file only when it starts, so after a
+change run `npx membral down` and `npx membral up` again. The Claude subscription choice also needs `claude` on your
+PATH. `--no-download` turns the download off.
 
 ### With Docker
 
@@ -123,18 +126,19 @@ optional.
 
 1. Pick an extraction model by putting one choice in `~/.membral/local/.env` (`mkdir -p ~/.membral/local` first):
    - Claude subscription: `CLAUDE_CODE_OAUTH_TOKEN=<from claude setup-token>`. When `claude` is on your PATH and
-     no other choice is set, `up` selects the `claude-code` provider for you.
+     no other choice is set, `up` selects the `claude-code` provider; the token is required either way.
    - API key: `OPENAI_API_KEY=...` (or `OPENROUTER_API_KEY`)
    - Ollama: a 7B+ model such as `qwen2.5:7b`, run with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`
-2. Install and start it in one command: `npx membral local up`. It starts the stack, prints the URL and an API key,
-   and connects the agents it finds. Add `--embeddings ollama` to use Ollama's
+2. Install and start it in one command: `npx membral local up`. It starts the stack, prints the URL and a sign-in
+   password, saves an API key to the `local` profile, and connects the agents it finds. Add `--embeddings ollama` to use Ollama's
    `nomic-embed-text` instead of the bundled model.
 3. Check it: `npx membral local status` (it prints an `Embeddings: ...` line).
 
 From a clone (contributors): `git clone https://github.com/surajtripathy07/membral && cd membral && npm ci && npm run cli:install`
 builds the CLI and installs it globally, so `membral` replaces `npx membral` in the commands here.
 
-`up` prints a sign-in URL and password and an API key; treat that output as a secret. The app is at
+`up` prints a sign-in URL and password; treat that output as a secret. When `claude` is not on your PATH it also
+prints a `claude mcp add-json` line that holds the API key. The app is at
 `http://localhost:3000`. The image is multi-arch (amd64 and arm64); if a pull fails, build it locally and pass `--image`. Image source builds, extraction setup, disk, logs, Linux notes and what works without an
 extraction model are in [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
@@ -164,7 +168,7 @@ It syncs ChatGPT and Claude.ai chats to your local stack.
 1. `npm run build --workspace=@membral/extension` (targets `http://localhost:3000`; for another port build with
    `VITE_CLOUD_URL=http://localhost:<port>`, or save a Server URL in the options page, where Chrome asks permission).
 2. In `chrome://extensions`, turn on Developer mode, choose Load unpacked, pick `packages/extension/dist`.
-3. In the options page, paste the API key `npx membral local up` printed (it starts `lls_`) and Save. The popup shows
+3. In the options page, paste an API key (it starts `lls_`; make one in the app's Settings) and Save. The popup shows
    the server and "Connected with an API key".
 
 ## Supported agents

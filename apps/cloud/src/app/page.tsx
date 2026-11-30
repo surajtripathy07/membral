@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { localInstallCommand } from "@/lib/install-command";
+import { quickStartCommand } from "@/lib/install-command";
 import { createClient } from "@/lib/supabase/server";
 import { HEADLINE, NAV } from "./_landing/content";
 import { landingFontClass } from "./_landing/fonts";
@@ -22,8 +22,9 @@ import { Replay } from "./_landing/replay";
 import { ScrollFx } from "./_landing/scroll-fx";
 
 // Signed-out landing, "the logbook that outlives the tool": a field-manual page of numbered figures.
-// Fig. 1 replays a recorded Claude Code session (replay.tsx), Fig. 2 is the hand-recounted outage result, Fig. 3
-// the one-store schematic with its measured row, Fig. 4 one real record, Fig. 5 the handoff note, Fig. 6 chats. Then the
+// Fig. 1 replays a recorded Claude Code session (replay.tsx), Fig. 2 is the session-start note (what agents use most),
+// Fig. 3 the hand-recounted outage result, Fig. 4 the one-store schematic with its measured row, Fig. 5 one real record,
+// Fig. 6 chats. Then the
 // start steps (mirroring README "Run it locally"), questions, teams, and the closing tagline.
 // No money, speed-up or percentage figures in the copy. Every string lives in _landing/content.ts (a draft
 // awaiting the owner's approval); the markup is in _landing/landing-parts.tsx. The landing is light-only and
@@ -47,7 +48,7 @@ export default async function Home() {
     redirect("/pulse");
   }
 
-  const install = localInstallCommand();
+  const install = quickStartCommand();
 
   return (
     <div className={`landing ${landingFontClass}`}>
@@ -67,10 +68,10 @@ export default async function Home() {
             <Replay />
           </div>
         </div>
+        <Handoff />
         <OutageFig />
         <StoreFig />
         <RecordFig />
-        <Handoff />
         <Chats />
         <Start />
         <Faq />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { installCommand, localInstallCommand, START_COMMAND } from "../install-command";
+import { installCommand, localInstallCommand, quickStartCommand, START_COMMAND } from "../install-command";
 
 const LOCAL_COMMAND = "npx membral local up";
 
@@ -30,6 +30,10 @@ describe("installCommand", () => {
 
   it("localInstallCommand is the npx start in every mode", () => {
     expect(localInstallCommand()).toBe(LOCAL_COMMAND);
+  });
+
+  it("quickStartCommand is the no-Docker start the landing shows", () => {
+    expect(quickStartCommand()).toBe("npx membral up");
   });
 
   it("starts the local stack with Ollama embeddings", () => {
