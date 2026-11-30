@@ -16,7 +16,7 @@
     "lint": "biome check ./src"
   },
   "devDependencies": {
-    "@crxjs/vite-plugin": "^2.0.0-beta.33",
+    "@crxjs/vite-plugin": "^2.7.1",
     "@types/chrome": "^0.1.39",
     "typescript": "^6.0.2",
     "vite": "^8.0.3",
