@@ -87,7 +87,12 @@
 //   hooks, an opencode plugin, Copilot CLI hooks, Codex CLI config); packages/cli/src/setup.ts summary lines.
 // - Setup brings in the last 30 days: README.md "Install".
 // - Decisions, findings, outcomes, each with the quote and a link to the session: README.md "What it does".
-// - The lookup that arrives with a request is Claude Code only: packages/cli/src/setup.ts:90 and :504 (the
+// - Session-start note (STORE_FIG, HANDOFF, FAQ "Will my agent actually use it?"): apps/cloud/src/lib/memory/preamble.ts
+//   (recent work on the branch and in the repo, last 7 days; fresh blockers; gotchas) and the previous session's
+//   handoff note (preamble.ts:303-304, session-handoff-serve.ts loadPreviousSessionHandoff); README.md "Supported
+//   agents" (preamble: yes for every agent).
+// - The lookup that arrives with a request is Claude Code only and off by default since 0.3.2 (CHANGELOG.md 0.3.2:
+//   "Turn it on with membral setup --prompt-recall"): packages/cli/src/setup.ts:90 and :504 (the
 //   UserPromptSubmit recall hook is installed for Claude Code only); every connected agent gets MCP search
 //   (setup.ts:678, :692; Codex :625; Copilot :572) and a session-start note (Claude Code :504, Copilot :558,
 //   Codex :625, opencode :447). Every eval ran in Claude Code only (2026-10-09-power-value.md limits).
@@ -108,7 +113,10 @@
 //   lib/llm/config.ts:68-115; claude-code-provider.ts:47-48 refuses on Vercel.
 // - Delete = the whole account, from Settings; one session cannot be deleted yet:
 //   apps/cloud/src/app/api/account/delete/route.ts:1-16; privacy/page.tsx "Not available yet".
-// - Local: Docker; nothing leaves the machine except model calls; Docker Compose 2.23+ and Node 22.5+;
+// - Local: one process with `npx membral up` (README.md "Quick start, no Docker": Node 22.5+, macOS or Linux, prebuilt
+//   server 70 to 90 MB from the GitHub release checked against SHA256SUMS, `npx membral down`, data in
+//   ~/.membral/local/pgdata, extraction uses `claude` when it is on PATH), or Docker; nothing leaves the machine
+//   except model calls; Docker Compose 2.23+ and Node 22.5+;
 //   `npx membral local up`; claude-code provider needs `claude setup-token`; with no model, import, session pages,
 //   search and MCP still work but nothing is extracted: README.md "Run it locally"; docs/SELF-HOSTING.md:3-4.
 //   The image does not include Claude Code; the first start downloads the pinned version from npm into a volume
@@ -126,7 +134,10 @@
 //   with their own account: README.md "Install in detail".
 // - Open source, MIT: LICENSE.
 // Start
-// - The command is `npx membral local up` (apps/cloud/src/lib/install-command.ts): it starts the stack, prints the URL and an API key, and runs setup: setup steps (sign in, scan agents,
+// - The command is `npx membral up` (quickStartCommand in apps/cloud/src/lib/install-command.ts): it starts the server, prints the URL and a
+//   sign-in password once, saves the API key to the "local" profile without printing it (local-command.ts provisionAndSetup;
+//   local-command.test.ts "password once, key never"), and runs setup; without `claude` on PATH, setup prints the
+//   `claude mcp add-json` line with the key in it (configure.ts, "not found on PATH"). Setup steps (sign in, scan agents,
 //   choose projects, first import, MCP): packages/cli/src/help.ts "membral setup".
 // - Node 22.5 or newer: packages/cli/package.json "engines". Built from packages/cli: apps/cloud/package.json
 //   "prebuild" (packages/cli/scripts/pack.mjs --out public/membral-cli.tgz). MIT: LICENSE.
@@ -151,11 +162,16 @@ export const PROOF_LABEL = "README, Proof";
 // The h1. The 2026-11-06 redesign copy below (everything after the PAIR/RULE blocks) is a DRAFT awaiting the
 // owner's approval; each string is one line to edit. Sources for the new strings:
 // - Fig. 1 caption and leader: the recorded import-504-retry run (see "The pair" above); 2026-10-08.
-// - Fig. 2: the hand recount, results/2026-10-10-hand-recount.md (5 runs x 2 arms; 5/5 vs 0/5).
-// - Fig. 3 measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
+// - Fig. 2 (session-start note): see "Session-start note" above.
+// - Fig. 3: the hand recount, results/2026-10-10-hand-recount.md (5 runs x 2 arms; 5/5 vs 0/5).
+// - Fig. 4 measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
 //   main sessions and 302,385 excerpts), recorded in the build brief; full method belongs on /proof.
-// - Fig. 4 record: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
-// - Start steps: README.md "Run it locally", steps 1 to 4.
+// - Fig. 5 record: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
+// - Start steps: README.md "Run it locally". The model comes first because the server reads .env only when it starts
+//   (up-command.ts spawns it with that env; a second `up` only prints status). claude-code needs both `claude` on PATH
+//   and CLAUDE_CODE_OAUTH_TOKEN (server-launch.ts buildServerEnv; claude-code-provider.ts fails closed without it).
+// - Session-start note: only recent-work lines carry a session id; blocker and gotcha lines do not (current-work.ts).
+//   The note is built per request and not stored, so only its source records are searchable (preamble.ts, preamble route).
 export const HEADLINE = "Your coding agent can answer from what your past sessions found.";
 
 // The full proof: a question only past sessions could answer, as a text receipt (shown on /proof).
@@ -312,7 +328,7 @@ export const NAV = {
 export const HERO = {
   kicker: "a recorded Claude Code session",
   sub: "Membral keeps your Claude Code, Codex, opencode and Copilot sessions on your machine. Your agent looks them up, including what nobody wrote down.",
-  needs: "Needs Node 22.5 or newer and Docker.",
+  needs: "Needs Node 22.5 or newer on macOS or Linux. Docker is optional.",
   readLink: "Read what it runs",
   caption:
     "Asked to add a retry for a 504, the agent finds that earlier sessions decided against one and keeps that decision. It improves the error message and its test instead. Recorded 2026-10-08 in Claude Code; condensed and replayed here in about 9\u00a0s. ",
@@ -332,14 +348,14 @@ export const OUTAGE_FIG = {
 
 export const STORE_FIG = {
   heading: "Every harness writes to one store, starting with what is already on your disk.",
-  body: "Claude Code, Codex, opencode and Copilot sessions land in one Postgres store on your machine. On day one it imports the last 30 days of sessions you already have. Your agent searches it over MCP, and in Claude Code each prompt gets a lookup before the agent answers.",
+  body: "Claude Code, Codex, opencode and Copilot sessions land in one Postgres store on your machine. On day one it imports the last 30 days of sessions you already have. Every session starts with a short note of recent work and decisions, and your agent searches the rest over MCP.",
   harnesses: ["Claude Code", "Codex", "opencode", "Copilot"],
   store: "one store",
   storeSub: "Postgres, on your machine",
   agent: "your agent",
-  agentSub: "MCP search, per-prompt lookup",
+  agentSub: "session-start note, MCP search",
   measured:
-    "Per-prompt lookup on a store of 2,536 sessions and 302,385 excerpts: 88 ms median, 192 ms p95 over 30 calls. Measured 2026-11-06 on one laptop.",
+    "Per-prompt lookup (Claude Code, opt-in) on a store of 2,536 sessions and 302,385 excerpts: 88 ms median, 192 ms p95 over 30 calls. Measured 2026-11-06 on one laptop.",
 };
 
 // A harness name in the store figure links to its page when it has one (the slugs of /claude-code, /opencode, /codex).
@@ -350,14 +366,14 @@ export const HARNESS_LINKS: Record<string, string> = {
 };
 
 export const HANDOFF = {
-  kicker: "the handoff note",
-  heading: "Pick up where the last session stopped, without writing a handoff.",
-  body: "Every session leaves a handoff note, written by Membral from what the session did. The next session gets it on resume, and any later session can find it by search. No file to write, nothing to remember.",
+  kicker: "the session-start note",
+  heading: "Every session starts where the last one stopped.",
+  body: "When a session starts, Membral gives the agent a short note: the last session's handoff, what was done on this branch and in this repo in the last 7 days, fresh blockers and the repo's newest gotchas. Each piece of recent work names the session to open. No file to write, nothing to remember.",
   rows: [
-    { k: "Written by", v: "Membral, from the session's own records" },
-    { k: "When", v: "after the session is processed" },
-    { k: "Served", v: "when Claude Code resumes or compacts" },
-    { k: "Found", v: "by search from any later session" },
+    { k: "Written by", v: "Membral, from the sessions' own records" },
+    { k: "Holds", v: "the last handoff, recent work, blockers, gotchas" },
+    { k: "Served", v: "at the start of every session, in every connected agent" },
+    { k: "Built", v: "fresh each time, from records any later session can search" },
     { k: "Your part", v: "nothing" },
   ],
 };
@@ -401,16 +417,16 @@ export const CHATS = {
 export const START = {
   heading: "Run it locally.",
   prereq:
-    "Node 22.5 or newer, Docker. Extraction runs on your own Claude Code login, or on any OpenAI-compatible endpoint you set, including a local one.",
+    "Node 22.5 or newer on macOS or Linux. Docker is optional. Extraction runs on your own Claude Code login, or on any OpenAI-compatible endpoint you set, including a local one.",
   steps: [
     {
       title: "Pick an extraction model.",
-      body: "Put one choice in ~/.membral/local/.env (run mkdir -p ~/.membral/local first):",
+      body: "Put one choice in ~/.membral/local/.env before the first start (run mkdir -p ~/.membral/local first). To change it later, run npx membral down, then npx membral up again.",
       options: [
         {
           label: "Claude subscription",
           code: "CLAUDE_CODE_OAUTH_TOKEN=<from claude setup-token>",
-          note: "When claude is on your PATH and no other choice is set, up selects the claude-code provider for you.",
+          note: "Needs claude on your PATH too. With no other choice set, up then selects the claude-code provider.",
         },
         { label: "API key", code: "OPENAI_API_KEY=...", note: "Or OPENROUTER_API_KEY." },
         {
@@ -422,22 +438,23 @@ export const START = {
     },
     {
       title: "Start it.",
+      code: "npx membral up",
+      body: "It runs the whole server as one process with an embedded Postgres. The first run downloads the prebuilt server for your machine (70 to 90 MB) from the GitHub release and checks it against the release's SHA256SUMS. It prints the URL and a sign-in password, saves an API key to your local profile, and connects the agents it finds.",
+    },
+    {
+      title: "Or run it in Docker, for large stores.",
       code: "npx membral local up",
-      body: "It starts three containers: Postgres with pgvector, PostgREST, and the Membral app, at http://localhost:3000. Then it connects the agents it finds. Add --embeddings ollama to use Ollama's nomic-embed-text instead of the bundled model.",
+      body: "It needs Docker with Compose 2.23+ and starts three containers: Postgres with pgvector, PostgREST, and the Membral app, at http://localhost:3000. Then it connects the agents it finds. Add --embeddings ollama to use Ollama's nomic-embed-text instead of the bundled model.",
       link: {
         text: "Contributors build from a clone",
         href: `${REPO_URL}/blob/main/docs/SELF-HOSTING.md#1-prerequisites`,
       },
     },
-    {
-      title: "Check it.",
-      code: "npx membral local status",
-      body: "It prints an Embeddings line.",
-    },
   ],
-  noteCommand: "npx membral local up",
-  note: " prints a sign-in URL, a password and an API key. Treat that output as a secret.",
-  remove: "npx membral local down --wipe deletes the store.",
+  noteCommand: "npx membral up",
+  note: " prints the URL and a sign-in password, shown once. When claude is not on your PATH, it also prints a claude mcp add-json line that holds your API key. Treat that output as a secret.",
+  remove:
+    "npx membral down stops it; the data stays in ~/.membral/local/pgdata. In Docker, npx membral local down --wipe deletes the store.",
   signup: { text: "Or create an account first", href: "/signup" },
 };
 
@@ -456,7 +473,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Will my agent actually use it?",
-    a: "In Claude Code, each prompt gets a lookup before the agent answers, so relevant records arrive without a tool call. That is how the run in Fig. 1 worked. Other harnesses search over MCP, with a short instruction file telling the agent when to.",
+    a: "Every connected agent gets the session-start note, so recent work and decisions arrive without a tool call, and can search the rest over MCP. In Claude Code you can also add a lookup on every prompt with membral setup --prompt-recall; it is off by default, and the run in Fig. 1 used it.",
   },
   {
     q: "What leaves my machine?",
@@ -464,7 +481,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "How much setup is it?",
-    a: "Node 22.5 or newer, Docker, and one command: npx membral local up. npx membral local down --wipe removes everything it stored.",
+    a: "Node 22.5 or newer and one command: npx membral up. Docker is optional, for large stores: npx membral local up, and npx membral local down --wipe removes everything it stored.",
   },
 ];
 
