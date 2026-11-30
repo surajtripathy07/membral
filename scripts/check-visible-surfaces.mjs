@@ -10,8 +10,20 @@
 const HEADING = /^##\s+Visible surfaces\s*$/im;
 const REASON = /^\s*No change needed because:[ \t]*(.*)$/im;
 
+// Drop HTML comments the way GitHub hides them: repeat until none is left (removing one can join the pieces of
+// another), then drop everything after a "<!--" that never closes.
+export function stripComments(body) {
+  let text = body ?? "";
+  for (let prev = null; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, "");
+  }
+  const open = text.indexOf("<!--");
+  return open === -1 ? text : text.slice(0, open);
+}
+
 export function checkVisibleSurfaces(body) {
-  const text = (body ?? "").replace(/<!--[\s\S]*?-->/g, "");
+  const text = stripComments(body);
   const start = text.search(HEADING);
   if (start === -1) return { ok: false, why: 'the PR body has no "## Visible surfaces" section' };
   const rest = text.slice(start).split("\n").slice(1).join("\n");
