@@ -380,6 +380,7 @@ export function Footer() {
         <a href={REPO_URL}>GitHub</a>
         <a href="/proof">Proof</a>
         <a href="/compare">Compare</a>
+        <a href="/types">AI types</a>
         <a href="/claude-code">Claude Code</a>
         <a href="/opencode">opencode</a>
         <a href="/codex">Codex</a>

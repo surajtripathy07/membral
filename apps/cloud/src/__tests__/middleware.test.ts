@@ -71,13 +71,31 @@ describe("middleware", () => {
   });
 
   describe("public marketing pages", () => {
-    for (const path of ["/compare", "/claude-code", "/opencode", "/codex"]) {
+    for (const path of [
+      "/compare",
+      "/claude-code",
+      "/opencode",
+      "/codex",
+      "/types",
+      "/types/obds",
+      "/types/OBDS",
+      "/types/obds/opengraph-image",
+      "/types/opengraph-image",
+      "/robots.txt",
+      "/sitemap.xml",
+    ]) {
       it(`${path} never redirects an unauthenticated visitor to /login`, async () => {
         mockUser = null;
         const res = await middleware(makeRequest(path));
         expect(locationOf(res)).toBeNull();
       });
     }
+
+    it("the /types prefix covers its own pages only, not a path that merely starts with it", async () => {
+      mockUser = null;
+      const res = await middleware(makeRequest("/typesetting"));
+      expect(locationOf(res)).toBe("http://localhost:3000/login?next=%2Ftypesetting");
+    });
 
     it("an unlisted path still redirects an unauthenticated visitor", async () => {
       mockUser = null;
