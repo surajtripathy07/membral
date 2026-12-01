@@ -101,7 +101,7 @@ describe("/types/[code] pages", () => {
 describe("/types index", () => {
   it("renders the four axes, both sides of each, and links to all sixteen types", () => {
     const html = renderToStaticMarkup(TypesPage());
-    expect(html).toContain(TYPES_PAGE.heading.replace("'", "&#x27;"));
+    expect(html).toContain(TYPES_PAGE.heading.replaceAll("'", "&#x27;"));
     for (const a of AI_AXES) {
       expect(html).toContain(a.question);
       expect(html).toContain(a.left.name);
