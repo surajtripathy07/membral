@@ -23,7 +23,11 @@ It reads this machine's Claude Code and opencode logs, counts only, and writes y
 [16](https://membral.me/types)), token tier, badges and busiest hours, as one HTML page plus `card.png` and `story.png`
 to post. It needs no account and nothing leaves your machine. Add `--year 2026` for your 2026 with AI agents.
 
-![A sample share card from fictional sessions: OTDR, The Director](docs/images/profile-card.png)
+![A sample share card with made-up numbers: OTDR, The Director](docs/images/profile-card.png)
+
+Each type has its own colour and emblem, one tile per letter:
+
+![All sixteen AI types as share cards, with made-up numbers](docs/images/ai-types.png)
 
 ## How it fits together
 

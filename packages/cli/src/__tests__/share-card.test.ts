@@ -1,9 +1,9 @@
 import { inflateSync } from "node:zlib";
-import { buildProfileDocument, computeProfileStats, type SessionSummary } from "@membral/core";
+import { AI_TYPE_CODES, buildProfileDocument, computeProfileStats, type SessionSummary } from "@membral/core";
 import { describe, expect, it } from "vitest";
 import { crc32, encodePng } from "../card/png.js";
 import { Canvas, fitSize, hex, measure, wrap } from "../card/raster.js";
-import { cardFacts, renderShareCards, renderStoryCard, renderWideCard } from "../share-card.js";
+import { cardFacts, renderShareCards, renderStoryCard, renderWideCard, TYPE_COLORS } from "../share-card.js";
 
 let n = 0;
 function s(startedAt: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -145,14 +145,42 @@ describe("share cards", () => {
     expect(renderShareCards(doc(4))).toBeUndefined();
   });
 
-  it("render as 1200 x 630 and 1080 x 1920 PNGs on the membral.me paper", () => {
-    const cards = renderShareCards(doc())!;
+  it("render as 1200 x 630 and 1080 x 1920 PNGs in the type's colour, with the command on paper", () => {
+    const d = doc();
+    const cards = renderShareCards(d)!;
     const wide = decode(cards.card);
     const story = decode(cards.story);
     expect([wide.width, wide.height]).toEqual([1200, 630]);
     expect([story.width, story.height]).toEqual([1080, 1920]);
-    // Top-left under the ink band is plain paper.
-    expect([...wide.rgb.subarray((20 * 1200 + 20) * 3, (20 * 1200 + 20) * 3 + 3)]).toEqual([0xee, 0xf0, 0xeb]);
+    const px = (img: { width: number; rgb: Uint8Array }, x: number, y: number) => [
+      ...img.rgb.subarray((y * img.width + x) * 3, (y * img.width + x) * 3 + 3),
+    ];
+    const typeColor = hex(TYPE_COLORS[cardFacts(d)!.code][0]);
+    expect(px(wide, 20, 20)).toEqual([...typeColor]);
+    expect(px(story, 20, 20)).toEqual([...typeColor]);
+    expect(px(wide, 20, 620)).toEqual([0xee, 0xf0, 0xeb]);
+    expect(px(story, 20, 1900)).toEqual([0xee, 0xf0, 0xeb]);
+  });
+
+  it("give every one of the sixteen types its own colour", () => {
+    expect(Object.keys(TYPE_COLORS).sort()).toEqual([...AI_TYPE_CODES].sort());
+    expect(new Set(Object.values(TYPE_COLORS).map(([bg]) => bg)).size).toBe(16);
+  });
+
+  it("chart the sessions by hour and mark the peak", () => {
+    const facts = cardFacts(doc())!;
+    expect(facts.hours).toHaveLength(24);
+    expect(facts.hours[23]).toBe(12);
+    expect(facts.peakHour).toBe(23);
+  });
+
+  it("draw every type, including one with no peak hour", () => {
+    const base = cardFacts(doc())!;
+    for (const code of AI_TYPE_CODES) {
+      const facts = { ...base, code, hours: Array(24).fill(0), peakHour: undefined };
+      expect(renderWideCard(facts).width).toBe(1200);
+      expect(renderStoryCard(facts).height).toBe(1920);
+    }
   });
 
   it("keep a long name and headline on the card", () => {
