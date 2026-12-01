@@ -1,5 +1,6 @@
 // `membral status` (deliverable 6) — read-only summary of everything setup
-// wires up: credentials, device identity, sync.json, and the last sweep.
+// wires up: credentials, device identity, sync.json, the background first
+// import, and the last sweep.
 // Never writes anything.
 import { dirname } from "node:path";
 import { DEFAULT_API_URL } from "./code-session-upload.js";
@@ -14,6 +15,7 @@ import {
 } from "./credentials.js";
 import { defaultDeviceIdentityPath, loadOrCreateDeviceIdentity } from "./device.js";
 import { fetchDogfoodStatusLine } from "./dogfood.js";
+import { defaultFirstImportProgressPath, firstImportStatusLine, readFirstImportProgress } from "./first-import.js";
 import { readEnvKeyMarker } from "./lib/api-client.js";
 import { fetchServedUsedLine } from "./served-used-line.js";
 import { defaultSweepStatePath, readSweepState } from "./sweep.js";
@@ -40,6 +42,8 @@ export interface StatusOptions {
   fetchImpl?: typeof fetch;
   /** Where env-key-rejected markers live (default: beside credentials.json). Tests. */
   markerDir?: string;
+  /** ~/.membral/first-import.json override. Tests. */
+  firstImportPath?: string;
 }
 
 /** "12 min ago" / "3 h ago" for the env-key marker line. */
@@ -120,6 +124,15 @@ export async function statusCommand(_deps: Record<string, never> = {}, opts: Sta
   console.log("Sync:");
   console.log(`  ${summarizeSync(loadSyncAllowlist())}`);
   console.log("");
+
+  // Issue #94: setup's background first import (first-import.ts); no file, no line.
+  const firstImport = firstImportStatusLine(
+    readFirstImportProgress(opts.firstImportPath ?? defaultFirstImportProgressPath()),
+  );
+  if (firstImport) {
+    console.log(firstImport);
+    console.log("");
+  }
 
   console.log("Last sweep:");
   const sweepState = await readSweepState(defaultSweepStatePath());

@@ -8,8 +8,9 @@
 // coding harnesses -> (4) choose what to sync (-> ~/.membral/sync.json) ->
 // (5) install the Claude Code SessionEnd + SessionStart hooks and the
 // opencode capture plugin, the backstop sweep scheduler (--no-sweep skips
-// it), and MCP for detected AI tools (opencode included) -> (6) run the
-// first import now -> a summary -> a final nudge toward chat import / the
+// it), and MCP for detected AI tools (opencode included) -> (6) start the
+// first import in the background (first-import.ts; --wait runs it here, in
+// the foreground) -> a summary -> a final nudge toward chat import / the
 // extension. Capture (hooks/plugin/sweep/MCP) is installed and live BEFORE
 // the (often long-running, paced against the server's rate limit) first
 // import runs, so a new user is capturing new sessions within seconds
@@ -26,7 +27,13 @@ import { findMembralPlugin } from "./claude-plugin.js";
 import { defaultCliConfigPath, promptRecallEnabled, setPromptRecall } from "./cli-config.js";
 import { DEFAULT_API_URL } from "./code-session-upload.js";
 import { CODEX_APPROVE_HOOK_ACTION, detectCodex, setupCodex } from "./codex-setup.js";
-import { configureAgyHooks, configureMCPServer, configureUserPromptSubmitHook, type McpClientId } from "./configure.js";
+import {
+  configureAgyHooks,
+  configureMCPServer,
+  configureUserPromptSubmitHook,
+  type McpClientId,
+  resolveCliInvocation,
+} from "./configure.js";
 import { installCopilotCliHooks } from "./copilot-cli-hooks.js";
 import { installCopilotCliMcp } from "./copilot-cli-mcp.js";
 import { userInstructionsPath, writeUserInstructions } from "./copilot-user-instructions.js";
@@ -46,6 +53,7 @@ import {
 } from "./credentials.js";
 import { agyHooksConfigPath, agyMcpConfigPath, detectTools } from "./detect.js";
 import { defaultDeviceIdentityPath, loadOrCreateDeviceIdentity, peekDeviceName } from "./device.js";
+import { oneShotInvocation, orderSourcesByRecency, spawnFirstImport } from "./first-import.js";
 import { renderFirstRunReport } from "./first-run-report.js";
 import {
   type CopilotPresence,
@@ -101,6 +109,8 @@ export interface SetupOptions {
   copilotCli?: boolean;
   /** Use exactly this saved profile (e.g. `membral local up` passes "local") instead of deriving one from --api-url. */
   profile?: string;
+  /** --wait — run the first import in the foreground instead of in the background (CI, tests). */
+  wait?: boolean;
 }
 
 const HARNESS_LABELS: Record<HarnessId, string> = {
@@ -738,23 +748,47 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
       console.log("");
     }
 
-    // --- 6. Run the first import now ------------------------------------------
+    // --- 6. Run the first import --------------------------------------------
     // Last on purpose: hooks/plugin/sweep/MCP above are already live, so this
     // (often long, rate-limit-paced — see import-progress.ts) backfill no
-    // longer delays capture.
+    // longer delays capture. Issue #94: it runs in the background by default
+    // (first-import.ts) so setup returns in seconds; --wait keeps it here.
     console.log("Step 6/6 — Importing sessions");
+    // 2026-09-12 review, finding 11: this used to call importSessions()
+    // with no --source (defaults to claude-code alone), while step 3 now
+    // lists opencode projects as importable too — so a machine with both
+    // harnesses had this step silently skip every opencode session. Loop
+    // over the SAME source list `membral sessions` (index.ts) uses, most
+    // recently active harness first so the newest sessions land first.
+    // Only the last DEFAULT_IMPORT_WINDOW_DAYS days: older sessions yield no
+    // memories and cost storage. `membral sessions --all` imports the rest.
+    const sources = orderSourcesByRecency(DEFAULT_IMPORT_SOURCES, scanned);
     if (opts.dryRun) {
-      console.log("  [dry-run] would run sessions now.");
+      console.log(
+        opts.wait
+          ? "  [dry-run] would run sessions now."
+          : "  [dry-run] would start the first import in the background.",
+      );
     } else if (!apiKey) {
       console.log("  Skipped — no API key available.");
+    } else if (!opts.wait) {
+      const started = spawnFirstImport({
+        apiUrl,
+        apiKey,
+        sources,
+        invocation: oneShotInvocation(resolveCliInvocation()),
+      });
+      if (started.ok) {
+        console.log(
+          `  Bringing in your last ${DEFAULT_IMPORT_WINDOW_DAYS} days of sessions in the background. Run \`membral status\` to see progress.`,
+        );
+        summary.push(`First import: running in the background (log: ${started.logPath})`);
+      } else {
+        console.log(`  Could not start the background import (${started.error}).`);
+        console.log(`  Run \`membral sessions\` to bring in your last ${DEFAULT_IMPORT_WINDOW_DAYS} days of sessions.`);
+        summary.push("First import: not started — run `membral sessions`");
+      }
     } else {
-      // 2026-09-12 review, finding 11: this used to call importSessions()
-      // with no --source (defaults to claude-code alone), while step 3 now
-      // lists opencode projects as importable too — so a machine with both
-      // harnesses had this step silently skip every opencode session. Loop
-      // over the SAME source list `membral sessions` (index.ts) uses.
-      // Only the last DEFAULT_IMPORT_WINDOW_DAYS days: older sessions yield no
-      // memories and cost storage. `membral sessions --all` imports the rest.
       const since = defaultImportSince();
       console.log(
         `  Importing sessions from the last ${DEFAULT_IMPORT_WINDOW_DAYS} days (use \`membral sessions --all\` for older history).`,
@@ -763,7 +797,7 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
       let totalErrored = 0;
       const facts: SessionFact[] = [];
       let authRejected = false;
-      for (const source of DEFAULT_IMPORT_SOURCES) {
+      for (const source of sources) {
         const result = await importSessions({ apiUrl, apiKey, source, since });
         totalImported += result.totalImported;
         totalErrored += result.totalErrored;

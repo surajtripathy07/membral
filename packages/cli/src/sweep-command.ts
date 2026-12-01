@@ -152,8 +152,10 @@ export async function sweepCommand(opts: SweepCommandOptions = {}): Promise<bool
   async function runSweep(): Promise<boolean> {
     const state = await readSweepState(statePath);
     const startedAt = now();
-    // No previous sweep: `membral setup` already ran a full import, so a first
-    // sweep only needs the last day, not another full walk.
+    // No previous sweep: `membral setup` started the full first import
+    // (first-import.ts), which waits for this sweep's lock if the sweep got
+    // there first (RunAtLoad), so a first sweep only needs the last day, not
+    // another full walk.
     const fullWalk = Boolean(state.last_success_at) && state.runs_since_full_walk + 1 >= SWEEP_FULL_WALK_EVERY;
     let since: string | undefined;
     if (fullWalk) {

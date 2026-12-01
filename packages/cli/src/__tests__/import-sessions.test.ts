@@ -477,6 +477,31 @@ describe("importSessions", () => {
     expect(batchOrder).toEqual(["other-project-session", "recent-session", "old-session"]);
   });
 
+  // Issue #94: setup's background first import reports these counts to ~/.membral/first-import.json.
+  it("reports onProgress once the upload total is known, then after every batch", async () => {
+    const fetchMock = serverWith(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as { sessions: unknown[] };
+      const n = body.sessions.length;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ imported: n, skipped: 0, total: n, errors: [] }),
+        text: async () => JSON.stringify({ imported: n, skipped: 0, total: n, errors: [] }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onProgress = vi.fn();
+
+    await importSessions({ root, apiKey: "lls_test_key", apiUrl: "https://cloud.example.com", onProgress });
+
+    // Two projects -> two batches.
+    expect(onProgress.mock.calls.map((c) => c[0])).toEqual([
+      { total: 3, done: 0, failed: 0 },
+      { total: 3, done: 1, failed: 0 },
+      { total: 3, done: 3, failed: 0 },
+    ]);
+  });
+
   it("uploads each sub-agent transcript as its own child session, following the parent's --since decision", async () => {
     // Sub-agent sidecars for the recent acme-webapp session; the child's own
     // timestamp is older than --since, but it follows its (recent) parent.
