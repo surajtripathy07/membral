@@ -6,7 +6,7 @@
 // Every CLI request to the Membral API goes through `call`; its fetch is the
 // only one in the CLI (the `local` command's health checks run inside Docker).
 
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -342,14 +342,19 @@ const CONNECT_PHASE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "
 
 const trimUrl = (u: string): string => u.replace(/\/+$/, "");
 
-/** `env-key-rejected-<sha256(envKey + "\n" + url)[0..12]>.json` — a new key hashes to a new name. */
+/**
+ * `env-key-rejected-<12 hex>.json` — a new key gets a new name. The name comes from scrypt, a slow key-derivation
+ * function, rather than a plain sha256, so a marker file left on disk is no shortcut to guessing the key behind it.
+ */
 export function envKeyMarkerPath(markerDir: string, envKey: string, url: string): string {
-  const hash = createHash("sha256")
-    .update(`${envKey}\n${trimUrl(url)}`)
-    .digest("hex")
-    .slice(0, 12);
-  return join(markerDir, `env-key-rejected-${hash}.json`);
+  const salt = `membral-env-key-marker\n${trimUrl(url)}`;
+  // scrypt takes tens of ms and an API client asks twice, so the last answer is kept for this process.
+  if (lastMarkerHash?.envKey !== envKey || lastMarkerHash.salt !== salt) {
+    lastMarkerHash = { envKey, salt, hash: scryptSync(envKey, salt, 6).toString("hex") };
+  }
+  return join(markerDir, `env-key-rejected-${lastMarkerHash.hash}.json`);
 }
+let lastMarkerHash: { envKey: string; salt: string; hash: string } | undefined;
 
 /** The marker's write time if it is readable, for this URL, and fresh; otherwise undefined (unreadable = absent). */
 export function readEnvKeyMarker(

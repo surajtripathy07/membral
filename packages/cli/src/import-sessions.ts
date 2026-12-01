@@ -155,6 +155,12 @@ export interface ImportSessionsOptions extends UploadFlags {
    * interactive `membral sessions` keeps failing loudly.
    */
   missingHarnessOk?: boolean;
+  /**
+   * Called with this harness's upload counts (sub-agents included) once the
+   * sessions to upload are known, then after every batch. Setup's background
+   * first import writes them to ~/.membral/first-import.json (first-import.ts).
+   */
+  onProgress?: (progress: { total: number; done: number; failed: number }) => void;
 }
 
 /**
@@ -705,6 +711,8 @@ export async function importSessions(opts: ImportSessionsOptions, client?: ApiCl
     }
   }
 
+  opts.onProgress?.({ total: totalToUpload, done: 0, failed: 0 });
+
   const upload = (batch: RawCodeSession[], batchLogFn: (msg: string) => void, force?: boolean) =>
     uploadBatch(config, batch, createRateLimitState(), batchLogFn, force, api);
 
@@ -827,6 +835,7 @@ export async function importSessions(opts: ImportSessionsOptions, client?: ApiCl
       }
     } finally {
       uploadedSoFar += batch.length;
+      opts.onProgress?.({ total: totalToUpload, done: uploadedSoFar, failed: uploadErrorsSoFar });
       const nowMs = Date.now();
       progress?.update(
         formatUploadLine({

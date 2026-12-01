@@ -11,12 +11,12 @@ export default defineConfig({
     globals: true,
     include: ["src/**/__db__/*.db.test.ts"],
     pool: "forks",
-    poolOptions: { forks: { singleFork: true } },
+    maxWorkers: 1, // one fork for every file (vitest 4 replaced poolOptions.forks.singleFork with this)
     isolate: false,
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 300_000,
   },
-  resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
-  esbuild: { jsx: "automatic" },
+  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  oxc: { jsx: { runtime: "automatic" } }, // see vitest.config.ts
 });

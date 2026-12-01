@@ -3,7 +3,7 @@
 ## Quick start
 
 ```bash
-gh repo fork surajtripathy07/membral --clone && cd membral    # forks, then clones your fork; needs Node 22.5 or newer
+gh repo fork surajtripathy07/membral --clone && cd membral    # forks, then clones your fork; needs Node 22.12 or newer
 npx -y npm@11.19.0 ci                                          # the npm version package.json pins
 npm run hooks:install                                          # runs the gate before every push
 npm run ci:local                                               # the gate; prints RESULT PASS when green
@@ -30,7 +30,7 @@ Be kind. Critique code, not people. Assume good faith. If someone's behavior doe
 
 ## Prerequisites
 
-- **Node 22.5 or newer** (CI runs 22).
+- **Node 22.12 or newer** (CI runs 22). The test tools need 22.12; the published CLI itself runs on 22.5.
 - **npm 11.19.0**, pinned by `packageManager` in `package.json`. The quick start installs it through `npx`.
 - Docker and the [Supabase CLI](https://supabase.com/docs/guides/cli) only for cloud app work and `--smoke`.
 
