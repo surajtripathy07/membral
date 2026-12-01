@@ -8,7 +8,7 @@
 // (fs + the session parsers) and the page renderer. Nothing here reads
 // credentials or builds an API client; a test walks the graph to keep it so.
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -313,10 +313,17 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   writeFileSync(htmlPath, renderProfilePage(doc));
   writeFileSync(join(opts.out, "profile.json"), json);
   const cards = renderShareCards(doc);
-  const images = cards ? { card: join(opts.out, "card.png"), story: join(opts.out, "story.png") } : undefined;
-  if (cards && images) {
-    writeFileSync(images.card, cards.card);
-    writeFileSync(images.story, cards.story);
+  const cardPath = join(opts.out, "card.png");
+  const storyPath = join(opts.out, "story.png");
+  const images = cards ? { card: cardPath, story: storyPath } : undefined;
+  if (cards) {
+    writeFileSync(cardPath, cards.card);
+    writeFileSync(storyPath, cards.story);
+  } else {
+    // No AI type this time: drop the images an earlier run left here, so the folder never pairs this page with
+    // cards from another window that could be posted by mistake.
+    rmSync(cardPath, { force: true });
+    rmSync(storyPath, { force: true });
   }
 
   // On stderr, so it reaches the person with --json too and stdout stays pure JSON.

@@ -293,7 +293,10 @@ export function renderWideCard(f: CardFacts): Canvas {
   return c;
 }
 
-/** 1080 x 1920, for stories. The command sits on a paper band that ends clear of the bottom a story app covers. */
+/** Story apps cover about the bottom 250 px of a 1080 x 1920 story with their own buttons; nothing to read goes there. */
+export const STORY_COVERED_FROM = 1670;
+
+/** 1080 x 1920, for stories. The command sits on a paper band whose text ends above the part a story app covers. */
 export function renderStoryCard(f: CardFacts): Canvas {
   const W = 1080;
   const H = 1920;
@@ -301,32 +304,32 @@ export function renderStoryCard(f: CardFacts): Canvas {
   const inner = W - 2 * PAD;
   const t = theme(f.code);
   const c = new Canvas(W, H, t.bg);
-  wordmark(c, PAD, 104, 56, t);
-  c.text(`[ ${f.label} ]`, PAD, 300, { font: "mono", size: 30 }, t.soft);
-  emblem(c, f.code, W - PAD - 380, 96, 380, t);
+  wordmark(c, PAD, 88, 56, t);
+  c.text(`[ ${f.label} ]`, PAD, 280, { font: "mono", size: 30 }, t.soft);
+  emblem(c, f.code, W - PAD - 340, 80, 340, t);
 
-  c.text(f.code, PAD, 640, { font: "mono", size: 116, tracking: 16 }, t.pop);
-  const titleStyle: TextStyle = { font: "serif", size: fitSize(f.name, { font: "serif", size: 124 }, inner, 2, 76) };
+  c.text(f.code, PAD, 560, { font: "mono", size: 104, tracking: 14 }, t.pop);
+  const titleStyle: TextStyle = { font: "serif", size: fitSize(f.name, { font: "serif", size: 116 }, inner, 2, 72) };
   const titleLines = wrap(f.name, titleStyle, inner);
-  titleLines.forEach((line, i) => c.text(line, PAD, 784 + i * titleStyle.size * 1.04, titleStyle, t.text));
-  let y = 784 + (titleLines.length - 1) * titleStyle.size * 1.04;
-  const headStyle: TextStyle = { font: "sans", size: fitSize(f.headline, { font: "sans", size: 46 }, inner, 2, 30) };
+  titleLines.forEach((line, i) => c.text(line, PAD, 690 + i * titleStyle.size * 1.04, titleStyle, t.text));
+  let y = 690 + (titleLines.length - 1) * titleStyle.size * 1.04;
+  const headStyle: TextStyle = { font: "sans", size: fitSize(f.headline, { font: "sans", size: 44 }, inner, 2, 30) };
   const headLines = wrap(f.headline, headStyle, inner);
-  headLines.forEach((line, i) => c.text(line, PAD, y + 84 + i * headStyle.size * 1.3, headStyle, t.pop));
-  y += 84 + (headLines.length - 1) * headStyle.size * 1.3;
-  pills(c, chips(f), PAD, y + 46, 26, t);
+  headLines.forEach((line, i) => c.text(line, PAD, y + 80 + i * headStyle.size * 1.3, headStyle, t.pop));
+  y += 80 + (headLines.length - 1) * headStyle.size * 1.3;
+  pills(c, chips(f), PAD, y + 40, 26, t);
 
-  const chartTop = Math.max(1150, y + 190);
+  const chartTop = Math.max(1060, y + 170);
   const caption = f.peakHour !== undefined ? `my day · busiest at ${hourLabel(f.peakHour)}` : "my day";
   c.text(caption, PAD, chartTop - 22, { font: "mono", size: 26 }, t.soft);
-  hourChart(c, f, PAD, chartTop, inner, 120, 22, t);
-  stats(c, f, PAD, chartTop + 270, 300, 76, t);
+  hourChart(c, f, PAD, chartTop, inner, 110, 22, t);
+  stats(c, f, PAD, chartTop + 235, 300, 72, t);
 
-  const band = 1560;
+  const band = 1450;
   c.fillRect(0, band, W, H - band, PAPER);
-  c.text("Find yours", PAD, band + 86, { font: "sans", size: 40 }, INK);
-  c.text(PROFILE_COMMAND, PAD, band + 156, { font: "mono", size: 56 }, t.bg);
-  c.text(REPO_LABEL, PAD, band + 214, { font: "mono", size: 28 }, INK2);
+  c.text("Find yours", PAD, band + 76, { font: "sans", size: 40 }, INK);
+  c.text(PROFILE_COMMAND, PAD, band + 146, { font: "mono", size: 56 }, t.bg);
+  c.text(REPO_LABEL, PAD, band + 200, { font: "mono", size: 28 }, INK2);
   return c;
 }
 

@@ -348,6 +348,18 @@ describe("runProfile", () => {
     expect(logs.some((l) => l.startsWith("Images to post"))).toBe(false);
   });
 
+  it("removes the images an earlier run left when this run has no AI type", async () => {
+    writeDailySessions(root, NOW, 12, 400); // 2025
+    writeDailySessions(root, NOW, 3, 10); // November 2026
+    expect(await run([])).toBe(0);
+    expect(existsSync(join(out, "card.png"))).toBe(true);
+    expect(existsSync(join(out, "story.png"))).toBe(true);
+    expect(await run(["--year", "2026"])).toBe(0);
+    expect(JSON.parse(readFileSync(join(out, "profile.json"), "utf8")).classification.status).toBe("not-enough-data");
+    expect(existsSync(join(out, "card.png"))).toBe(false);
+    expect(existsSync(join(out, "story.png"))).toBe(false);
+  });
+
   it("--year makes the page about that year and leaves the rest of history out", async () => {
     writeDailySessions(root, NOW, 12, 10); // November 2026
     writeDailySessions(root, NOW, 3, 400); // 2025

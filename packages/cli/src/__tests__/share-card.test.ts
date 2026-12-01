@@ -3,7 +3,14 @@ import { AI_TYPE_CODES, buildProfileDocument, computeProfileStats, type SessionS
 import { describe, expect, it } from "vitest";
 import { crc32, encodePng } from "../card/png.js";
 import { Canvas, fitSize, hex, measure, wrap } from "../card/raster.js";
-import { cardFacts, renderShareCards, renderStoryCard, renderWideCard, TYPE_COLORS } from "../share-card.js";
+import {
+  cardFacts,
+  renderShareCards,
+  renderStoryCard,
+  renderWideCard,
+  STORY_COVERED_FROM,
+  TYPE_COLORS,
+} from "../share-card.js";
 
 let n = 0;
 function s(startedAt: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -172,6 +179,17 @@ describe("share cards", () => {
     expect(facts.hours).toHaveLength(24);
     expect(facts.hours[23]).toBe(12);
     expect(facts.peakHour).toBe(23);
+  });
+
+  it("keep everything on a story above the part a story app covers", () => {
+    // The layout is the same for every type; a two-line name and headline push it furthest down.
+    const long = { ...cardFacts(doc())!, name: "The Pair Programmer", headline: "x ".repeat(80), tier: "Tokenmaxxer" };
+    const c = renderStoryCard(long);
+    let inked = 0;
+    for (let i = STORY_COVERED_FROM * c.width * 3; i < c.rgb.length; i += 3) {
+      if (c.rgb[i] !== 0xee || c.rgb[i + 1] !== 0xf0 || c.rgb[i + 2] !== 0xeb) inked++;
+    }
+    expect(inked).toBe(0);
   });
 
   it("draw every type, including one with no peak hour", () => {
