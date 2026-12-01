@@ -24,7 +24,7 @@ export interface ProfileDocument {
   displayName?: string;
   handle?: string;
   /** The window the counts cover. */
-  window: { days?: number; recentDaysLeftOut: number };
+  window: { days?: number; year?: number; recentDaysLeftOut: number };
   thresholds: AxisThresholds;
   classification:
     | { status: "classified"; code: string; name: string; axes: AxisReading[] }
@@ -40,6 +40,8 @@ export interface BuildProfileOptions {
   displayName?: string;
   handle?: string;
   days?: number;
+  /** The calendar year the counts cover, for a "my 2026 with AI agents" page. */
+  year?: number;
   recentDaysLeftOut: number;
   thresholds?: AxisThresholds;
 }
@@ -77,6 +79,7 @@ export function buildProfileDocument(stats: ProfileStats, opts: BuildProfileOpti
     stats,
   };
   if (opts.days !== undefined) doc.window.days = opts.days;
+  if (opts.year !== undefined) doc.window.year = opts.year;
   if (opts.displayName) doc.displayName = opts.displayName;
   if (opts.handle) doc.handle = opts.handle;
   return doc;

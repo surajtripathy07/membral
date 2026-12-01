@@ -77,7 +77,11 @@ describe("renderProfilePage", () => {
     expect(html).toContain("prefers-color-scheme:dark");
     // Self-contained: no scripts, no stylesheets or fonts from elsewhere, no images.
     expect(html).not.toMatch(/<script|<link|@import|<img|url\(/i);
-    for (const url of html.match(/https?:\/\/[^\s"'<)]+/g) ?? []) expect(url).toMatch(/^https:\/\/membral\.me(\/|$)/);
+    // Links go to membral.me, and one to the open-source repo with the star ask.
+    for (const url of html.match(/https?:\/\/[^\s"'<)]+/g) ?? []) {
+      expect(url).toMatch(/^https:\/\/(membral\.me(\/|$)|github\.com\/surajtripathy07\/membral$)/);
+    }
+    expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">star it on GitHub</a>');
   });
 
   it("says My AI profile and shows no handle when none is given", () => {

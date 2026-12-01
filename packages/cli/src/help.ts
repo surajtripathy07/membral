@@ -482,18 +482,20 @@ following it until Ctrl-C. For the Docker stack use \`membral local logs\`.`,
 
   profile: `Usage
   membral profile [--out <dir>] [--name <display name>] [--handle <handle>]
-                  [--tz <zone>] [--days <n>] [--include-recent] [--open] [--json]
+                  [--tz <zone>] [--days <n> | --year <yyyy>] [--include-recent]
+                  [--open] [--json]
 
 Build your public AI profile page from this machine's coding-agent logs
 (Claude Code and opencode): your AI type, when you work, how much you
 delegate, your models, languages and token tier. No account, no sign-in,
 no setup, and nothing leaves the machine.
 
-Writes two files to ~/.membral/profile (or --out): index.html, one
-self-contained page with no scripts and no outside requests that you can
-host anywhere, and profile.json, the same counts as data. Only counts and
-shares are read and written: never prompts, code, file paths, project or
-branch names.
+Writes to ~/.membral/profile (or --out): index.html, one self-contained
+page with no scripts and no outside requests that you can host anywhere;
+profile.json, the same counts as data; and, once you have an AI type, two
+images to post: card.png (1200x630) and story.png (1080x1920). Only counts
+and shares are read and written: never prompts, code, file paths, project
+or branch names.
 
 By default the last 7 days are left out so the page can't show where you
 are today. If that leaves fewer than 10 sessions, they are included and a
@@ -507,6 +509,7 @@ Flags
   --tz <zone>        IANA time zone for days and hours (default: this
                      machine's, e.g. Europe/Berlin)
   --days <n>         Only the last <n> days (default: all history)
+  --year <yyyy>      Only one calendar year, as "My <yyyy> with AI agents"
   --include-recent   Always include the last 7 days
   --open             Open the page in your browser
   --json             Also print profile.json to stdout`,

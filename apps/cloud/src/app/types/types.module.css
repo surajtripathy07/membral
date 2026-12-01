@@ -143,6 +143,12 @@
   max-width: 40em;
 }
 
+/* Padding, not margin: the landing scope resets paragraph margins. */
+.star {
+  padding-top: 16px;
+  color: var(--l-ink2);
+}
+
 /* ---- a type page: hero tiles ---- */
 
 .headline {

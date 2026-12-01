@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `membral profile` also writes two images to post next to the page: `card.png` (1200 by 630, for X, LinkedIn and link previews) and `story.png` (1080 by 1920, for stories). They show your AI type, token tier, top badge and the command that makes one. They are drawn in the CLI itself, so the package still has no runtime dependencies and nothing is sent anywhere.
+- `membral profile --year 2026` keeps one calendar year, in your time zone, and titles the page "My 2026 with AI agents".
+- The profile page, the command's output and the membral.me type pages link to the GitHub repo.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

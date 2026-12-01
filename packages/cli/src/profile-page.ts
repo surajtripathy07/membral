@@ -28,6 +28,8 @@ import {
   wordNumber,
 } from "@membral/core";
 
+import { REPO_URL } from "./share-card.js";
+
 const SITE = "https://membral.me";
 
 /** HTML-escapes text and attribute values. */
@@ -150,6 +152,9 @@ function plural(n: number, word: string): string {
 }
 
 function title(doc: ProfileDocument): string {
+  const year = doc.window.year;
+  if (year !== undefined)
+    return doc.displayName ? `${doc.displayName}'s ${year} with AI agents` : `My ${year} with AI agents`;
   return doc.displayName ? `${doc.displayName}'s AI profile` : "My AI profile";
 }
 
@@ -526,7 +531,7 @@ ${renderHead(doc)}
 ${renderBadges(doc.badges)}
 
 <footer class="band"><div class="wrap cta">
-  <span>Counts only, never what I wrote. Made with <a href="${SITE}">Membral</a>, where you can find your own AI type. <a href="${SITE}/types">membral.me/types</a></span>
+  <span>Counts only, never what I wrote. Made with <a href="${SITE}">Membral</a>, where you can find your own AI type. <a href="${SITE}/types">membral.me/types</a><br>Membral is open source: <a href="${REPO_URL}">star it on GitHub</a> to help more people find it.</span>
   <span class="note">${esc(range)}</span>
 </div></footer>
 </body>

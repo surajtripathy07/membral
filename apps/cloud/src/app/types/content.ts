@@ -32,6 +32,9 @@ export const FIND_TYPE = {
   copyLabel: "Copy the profile command",
   note: "It runs on your machine and needs no account. Nothing leaves your computer.",
   copied: "Profile command copied.",
+  starLead: "Membral is open source.",
+  starLink: "Star it on GitHub",
+  starAfter: "to help more people find it.",
 };
 
 export const TYPE_PAGE = {
