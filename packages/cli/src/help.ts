@@ -104,6 +104,7 @@ export const HELP: Record<PublicCommand | HiddenCommand, string> = {
   setup: `Usage
   membral setup [--api-url <url>] [--api-key <key>] [--yes] [--exclude 1,3]
                 [--device-name <name>] [--dry-run] [--copilot] [--copilot-cli] [--agy]
+                [--wait]
 
 Set up this machine — sign in, choose what syncs, run the first import.
 
@@ -120,8 +121,10 @@ Set up this machine — sign in, choose what syncs, run the first import.
      exclude" line instead. Skipped with --yes (sync everything) or
      --exclude (comma-separated numbers from the printed table).
      Written to ~/.membral/sync.json.
-  5. Run the first import.
-  6. Configure MCP for any detected AI tools.
+  5. Install the session hooks, the backstop sweep and MCP for any
+     detected AI tools.
+  6. Start the first import (the last 30 days) in the background;
+     \`membral status\` shows its progress. --wait runs it in the foreground.
 
 Flags
   --api-url <url>       Server URL (default http://localhost:3000)
@@ -138,6 +141,7 @@ Flags
                         (.vscode/mcp.json, .github/copilot-instructions.md)
   --copilot-cli         Install the Copilot CLI hooks + MCP even if Copilot is not detected
   --agy                 Install the Antigravity hooks + MCP even if Antigravity is not detected
+  --wait                Run the first import in the foreground and wait for it
 
 Also installs the Claude Code hooks, the opencode capture plugin
 (~/.config/opencode/plugin/membral.js) and MCP for Claude Code/opencode. When the

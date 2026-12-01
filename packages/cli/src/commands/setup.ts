@@ -20,6 +20,7 @@ export const setupCommand: Command = {
       copilot: boolFlag(flags, "copilot"),
       copilotCli: boolFlag(flags, "copilot-cli"),
       agy: boolFlag(flags, "agy"),
+      wait: boolFlag(flags, "wait"),
     });
   },
   help: HELP.setup,

@@ -1,6 +1,15 @@
 // ~/.membral/import.lock — every test uses a temp path, never the real ~/.membral.
 import { execFile as execFileCb } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +49,28 @@ describe("acquireImportLock", () => {
     const old = new Date(Date.now() - IMPORT_LOCK_STALE_MS - 1000).toISOString();
     writeFileSync(path, JSON.stringify({ pid: process.pid, started_at: old }));
     expect(acquireImportLock({ path })).not.toBeNull();
+  });
+
+  it("refresh re-stamps started_at so a long run is not taken over as stale", () => {
+    let t = Date.parse("2026-11-30T10:00:00.000Z");
+    const lock = acquireImportLock({ path, now: () => t });
+    t += IMPORT_LOCK_STALE_MS + 60_000;
+    lock?.refresh?.();
+    expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(new Date(t).toISOString());
+    expect(acquireImportLock({ path, now: () => t })).toBeNull();
+    lock?.release();
+  });
+
+  it("refresh replaces the lock atomically (temp file + rename, never an in-place truncate)", () => {
+    const lock = acquireImportLock({ path });
+    const before = statSync(path).ino;
+    lock?.refresh?.();
+    // A rename swaps in a new file; an in-place write would keep the inode and
+    // leave a moment where a concurrent reader sees an empty lock.
+    expect(statSync(path).ino).not.toBe(before);
+    expect(JSON.parse(readFileSync(path, "utf8")).pid).toBe(process.pid);
+    expect(readdirSync(dir)).toEqual(["import.lock"]);
+    lock?.release();
   });
 
   it("takes over a corrupt lock file", () => {

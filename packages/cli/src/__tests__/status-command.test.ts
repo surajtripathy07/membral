@@ -348,3 +348,93 @@ describe("statusCommand membral-on-membral line", () => {
     expect(logSpy.mock.calls.map((c) => String(c[0])).some((l) => l.startsWith("membral on membral"))).toBe(false);
   });
 });
+
+// Issue #94: one line for setup's background first import, read from ~/.membral/first-import.json.
+describe("statusCommand — first import line", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "membral-status-first-import-"));
+    path = join(dir, "first-import.json");
+    loadSyncAllowlistMock.mockReturnValue(null);
+    readSweepStateMock.mockResolvedValue({ last_success_at: "", run_count: 0, runs_since_full_walk: 0 });
+    resolveCredentialsMock.mockReturnValue({
+      apiKey: "",
+      apiKeySource: "none",
+      apiUrl: "https://membral.me",
+      apiUrlSource: "none",
+    });
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  async function firstImportLines(body?: object): Promise<string[]> {
+    if (body) writeFileSync(path, JSON.stringify(body));
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    await statusCommand({}, { firstImportPath: path });
+    return logSpy.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("First import:"));
+  }
+  const progress = { total: 480, done: 120, failed: 0, startedAt: "2026-11-30T10:00:00.000Z" };
+
+  it("says still running while its pid is alive and the file is fresh", async () => {
+    expect(await firstImportLines({ ...progress, updatedAt: new Date().toISOString(), pid: process.pid })).toEqual([
+      "First import: 120 of 480 sessions, still running",
+    ]);
+  });
+
+  it("says stopped when the file is stale, even though its pid is alive (reused after a reboot)", async () => {
+    const stale = new Date(Date.now() - 16 * 60_000).toISOString();
+    expect(await firstImportLines({ ...progress, updatedAt: stale, pid: process.pid })).toEqual([
+      "First import: stopped at 120 of 480; run `membral sessions` to finish",
+    ]);
+  });
+
+  it("says waiting while it waits for another import's lock", async () => {
+    const now = new Date().toISOString();
+    expect(
+      await firstImportLines({
+        total: 0,
+        done: 0,
+        failed: 0,
+        startedAt: now,
+        updatedAt: now,
+        waiting: true,
+        pid: process.pid,
+      }),
+    ).toEqual(["First import: waiting for another import to finish"]);
+  });
+
+  it("points at `membral login` when the key was rejected, never at done", async () => {
+    expect(
+      await firstImportLines({
+        total: 0,
+        done: 0,
+        failed: 0,
+        startedAt: progress.startedAt,
+        finishedAt: "2026-11-30T10:00:05.000Z",
+        error: "auth",
+        pid: process.pid,
+      }),
+    ).toEqual([
+      "First import: couldn't sign in (the API key was rejected); run `membral login`, then `membral sessions`",
+    ]);
+  });
+
+  it("says done once it finished", async () => {
+    expect(
+      await firstImportLines({ ...progress, done: 480, pid: process.pid, finishedAt: "2026-11-30T14:00:00.000Z" }),
+    ).toEqual(["First import: done, 480 sessions"]);
+  });
+
+  it("says stopped when its pid is gone without finishing", async () => {
+    expect(await firstImportLines({ ...progress, pid: 2 ** 22 + 12345 })).toEqual([
+      "First import: stopped at 120 of 480; run `membral sessions` to finish",
+    ]);
+  });
+
+  it("prints nothing without a progress file", async () => {
+    expect(await firstImportLines()).toEqual([]);
+  });
+});
