@@ -347,9 +347,14 @@ const trimUrl = (u: string): string => u.replace(/\/+$/, "");
  * function, rather than a plain sha256, so a marker file left on disk is no shortcut to guessing the key behind it.
  */
 export function envKeyMarkerPath(markerDir: string, envKey: string, url: string): string {
-  const hash = scryptSync(envKey, `membral-env-key-marker\n${trimUrl(url)}`, 6).toString("hex");
-  return join(markerDir, `env-key-rejected-${hash}.json`);
+  const salt = `membral-env-key-marker\n${trimUrl(url)}`;
+  // scrypt takes tens of ms and an API client asks twice, so the last answer is kept for this process.
+  if (lastMarkerHash?.envKey !== envKey || lastMarkerHash.salt !== salt) {
+    lastMarkerHash = { envKey, salt, hash: scryptSync(envKey, salt, 6).toString("hex") };
+  }
+  return join(markerDir, `env-key-rejected-${lastMarkerHash.hash}.json`);
 }
+let lastMarkerHash: { envKey: string; salt: string; hash: string } | undefined;
 
 /** The marker's write time if it is readable, for this URL, and fresh; otherwise undefined (unreadable = absent). */
 export function readEnvKeyMarker(

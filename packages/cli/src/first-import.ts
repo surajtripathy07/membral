@@ -280,6 +280,20 @@ export interface SpawnFirstImportOptions {
   spawn?: typeof nodeSpawn;
 }
 
+/**
+ * The command to start the one-off background import with. The hooks' invocation falls back to a bare `membral`
+ * when it cannot point at a lasting file (on Windows, or under npx with no stable copy), and `spawn` without a shell
+ * cannot run `membral.cmd` on Windows, so the import would never start. This child runs once, now, while the file
+ * that is running is still there, so it can use this node and this entry file directly.
+ */
+export function oneShotInvocation(
+  hooks: CliInvocation,
+  running: { execPath: string; entryPath?: string } = { execPath: process.execPath, entryPath: process.argv[1] },
+): CliInvocation {
+  if (hooks.argv.length > 1 || !running.entryPath) return hooks;
+  return { argv: [running.execPath, running.entryPath] };
+}
+
 export type SpawnFirstImportResult = { ok: true; pid: number; logPath: string } | { ok: false; error: string };
 
 /**

@@ -109,6 +109,7 @@ const spawnFirstImportMock = vi.fn((..._a: unknown[]) => ({
 }));
 vi.mock("../first-import.js", () => ({
   orderSourcesByRecency: (sources: readonly string[]) => [...sources],
+  oneShotInvocation: (inv: unknown) => inv,
   spawnFirstImport: (...a: unknown[]) => spawnFirstImportMock(...a),
 }));
 

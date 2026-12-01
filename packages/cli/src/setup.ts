@@ -53,7 +53,7 @@ import {
 } from "./credentials.js";
 import { agyHooksConfigPath, agyMcpConfigPath, detectTools } from "./detect.js";
 import { defaultDeviceIdentityPath, loadOrCreateDeviceIdentity, peekDeviceName } from "./device.js";
-import { orderSourcesByRecency, spawnFirstImport } from "./first-import.js";
+import { oneShotInvocation, orderSourcesByRecency, spawnFirstImport } from "./first-import.js";
 import { renderFirstRunReport } from "./first-run-report.js";
 import {
   type CopilotPresence,
@@ -772,7 +772,12 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
     } else if (!apiKey) {
       console.log("  Skipped — no API key available.");
     } else if (!opts.wait) {
-      const started = spawnFirstImport({ apiUrl, apiKey, sources, invocation: resolveCliInvocation() });
+      const started = spawnFirstImport({
+        apiUrl,
+        apiKey,
+        sources,
+        invocation: oneShotInvocation(resolveCliInvocation()),
+      });
       if (started.ok) {
         console.log(
           `  Bringing in your last ${DEFAULT_IMPORT_WINDOW_DAYS} days of sessions in the background. Run \`membral status\` to see progress.`,

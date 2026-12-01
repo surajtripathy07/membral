@@ -12,6 +12,7 @@ import {
   type FirstImportProgress,
   firstImportRunning,
   firstImportStatusLine,
+  oneShotInvocation,
   orderSourcesByRecency,
   readFirstImportProgress,
   spawnFirstImport,
@@ -297,5 +298,29 @@ describe("spawnFirstImport", () => {
     });
     expect(r).toEqual({ ok: false, error: "could not start membral" });
     expect(() => child.emit("error", new Error("spawn membral ENOENT"))).not.toThrow();
+  });
+});
+
+describe("oneShotInvocation", () => {
+  it("keeps an absolute node + entry invocation as it is", () => {
+    const hooks = { argv: ["/usr/bin/node", "/home/u/.membral/cli/index.js"] };
+    expect(oneShotInvocation(hooks, { execPath: "/usr/bin/node", entryPath: "/tmp/_npx/x/index.js" })).toBe(hooks);
+  });
+
+  it("replaces the bare `membral` fallback with this node and this entry file (Windows, npx)", () => {
+    const hooks = { argv: ["membral"], fallbackWarning: "w", stableInstallError: "e" };
+    expect(
+      oneShotInvocation(hooks, {
+        execPath: "C:\\Program Files\\nodejs\\node.exe",
+        entryPath: "C:\\npm\\_npx\\1\\index.js",
+      }),
+    ).toEqual({
+      argv: ["C:\\Program Files\\nodejs\\node.exe", "C:\\npm\\_npx\\1\\index.js"],
+    });
+  });
+
+  it("keeps the fallback when it cannot tell which file is running", () => {
+    const hooks = { argv: ["membral"] };
+    expect(oneShotInvocation(hooks, { execPath: "/usr/bin/node" })).toBe(hooks);
   });
 });
