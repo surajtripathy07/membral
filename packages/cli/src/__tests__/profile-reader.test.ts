@@ -1,0 +1,139 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { RawCodeSession } from "@membral/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { extensionOf, modelTierOf, readSessionSummaries, summarizeSession } from "../profile-reader.js";
+import { FIXTURE_SECRETS, fakeSession, writeFakeSession } from "./fixtures/profile-logs.js";
+
+describe("modelTierOf / extensionOf", () => {
+  it("maps model ids to tiers by family name", () => {
+    expect(modelTierOf("claude-fable-5")).toBe("fable");
+    expect(modelTierOf("anthropic/Claude-Fable-5-20261101")).toBe("fable");
+    expect(modelTierOf("claude-opus-4-5")).toBe("opus");
+    expect(modelTierOf("anthropic/claude-sonnet-4")).toBe("sonnet");
+    expect(modelTierOf("claude-3-5-HAIKU")).toBe("haiku");
+    expect(modelTierOf("gpt-5")).toBe("other");
+    expect(modelTierOf(undefined)).toBe("other");
+  });
+
+  it("keeps only a short lower-case extension", () => {
+    expect(extensionOf("/a/b/Widget.RB")).toBe("rb");
+    expect(extensionOf("Makefile")).toBeUndefined();
+    expect(extensionOf("/a/b/c.some-very-long-thing")).toBeUndefined();
+  });
+});
+
+describe("summarizeSession", () => {
+  it("counts the owner's prompts, assistant turns, tools, extensions and tokens", () => {
+    const session: RawCodeSession = {
+      source: "claude-code",
+      sourceSessionId: "s1",
+      contentHash: "h",
+      repo: { path: "/work/demo" },
+      startedAt: "2026-01-01T10:00:00Z",
+      endedAt: "",
+      model: "claude-sonnet-4",
+      turns: [
+        { idx: 0, role: "user", kind: "prose", text: "do it", ts: "" },
+        { idx: 1, role: "user", kind: "prose", text: "summary", ts: "", nonOwner: "compact_summary" },
+        { idx: 2, role: "assistant", kind: "prose", ts: "" },
+        { idx: 3, role: "assistant", kind: "tool_use", ts: "" },
+        { idx: 4, role: "user", kind: "tool_result", ts: "" },
+      ],
+      filesTouched: ["/work/demo/a.rb", "/work/demo/b.rb", "/work/demo/README"],
+      toolCounts: { Edit: 2, Bash: 1 },
+      usage: { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4 },
+    };
+    const s = summarizeSession(session, { isSubAgent: false, subAgentCount: 2 });
+    expect(s).toEqual({
+      id: "s1",
+      source: "claude-code",
+      startedAt: "2026-01-01T10:00:00Z",
+      endedAt: undefined,
+      modelTier: "sonnet",
+      isSubAgent: false,
+      parentId: undefined,
+      userPrompts: 1,
+      assistantTurns: 2,
+      toolCalls: 3,
+      extensions: { rb: 2 },
+      tokens: { input: 1, output: 2, cacheRead: 3, cacheCreation: 4 },
+      subAgentCount: 2,
+    });
+    expect(JSON.stringify(s)).not.toContain("/work/demo");
+  });
+
+  it("treats missing usage as zero tokens", () => {
+    const s = summarizeSession(
+      {
+        source: "opencode",
+        sourceSessionId: "x",
+        contentHash: "",
+        repo: {},
+        startedAt: "2026-01-01T00:00:00Z",
+        endedAt: "2026-01-01T00:10:00Z",
+        turns: [],
+        filesTouched: [],
+        toolCounts: {},
+      },
+      { isSubAgent: true, parentId: "p", subAgentCount: 0 },
+    );
+    expect(s.tokens).toEqual({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0 });
+    expect(s.parentId).toBe("p");
+    expect(s.endedAt).toBe("2026-01-01T00:10:00Z");
+  });
+});
+
+describe("readSessionSummaries", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "membral-profile-reader-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("reads a fictional Claude Code session and its sub-agents as counters only", async () => {
+    const s = fakeSession({
+      start: new Date("2026-03-02T09:00:00Z"),
+      prompts: 3,
+      subAgents: 2,
+      tokensPerMessage: 1000,
+    });
+    writeFakeSession(root, s);
+    const result = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null });
+    expect(result.skipped).toBe(0);
+    expect(result.sources).toEqual(["claude-code"]);
+    const [parent, ...kids] = result.sessions;
+    expect(parent.isSubAgent).toBe(false);
+    expect(parent.userPrompts).toBe(3);
+    expect(parent.subAgentCount).toBe(2);
+    expect(parent.modelTier).toBe("opus");
+    expect(parent.toolCalls).toBe(3);
+    expect(parent.extensions).toEqual({ rb: 2, tsx: 1 });
+    // Four assistant messages (three turns plus the closing one), 1000 tokens each.
+    expect(parent.tokens.input + parent.tokens.output + parent.tokens.cacheRead + parent.tokens.cacheCreation).toBe(
+      4000,
+    );
+    expect(kids).toHaveLength(2);
+    for (const kid of kids) {
+      expect(kid.isSubAgent).toBe(true);
+      expect(kid.parentId).toBe(parent.id);
+      expect(kid.modelTier).toBe("haiku");
+    }
+    const json = JSON.stringify(result.sessions.map(({ id: _id, parentId: _p, ...rest }) => rest));
+    for (const secret of FIXTURE_SECRETS) expect(json).not.toContain(secret);
+  });
+
+  it("returns nothing, without throwing, for a missing root", async () => {
+    const result = await readSessionSummaries({ claudeRoot: join(root, "nope"), opencodeRoot: join(root, "none") });
+    expect(result).toEqual({ sessions: [], skipped: 0, sources: [] });
+  });
+
+  it("skips Membral's own headless runs", async () => {
+    // A session whose cwd is a Membral headless run dir is never the person's.
+    writeFakeSession(root, fakeSession({ start: new Date("2026-03-02T09:00:00Z") }));
+    writeFakeSession(root, fakeSession({ start: new Date("2026-03-03T09:00:00Z"), cwd: "/tmp/membral-claude-abc123" }));
+    const result = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null });
+    expect(result.sessions).toHaveLength(1);
+  });
+});

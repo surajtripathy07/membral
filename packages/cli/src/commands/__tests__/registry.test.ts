@@ -91,6 +91,7 @@ const EXPECTED_ORDER = [
   "mcp",
   "install-session-hook",
   "dogfood",
+  "profile",
   "help",
 ];
 

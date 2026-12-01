@@ -23,6 +23,7 @@ export const PUBLIC_COMMANDS = [
   "up",
   "down",
   "logs",
+  "profile",
   "help",
 ] as const;
 
@@ -65,6 +66,7 @@ Commands
   sessions   Upload this machine's coding-session transcripts
   local      Run the whole server on this machine with Docker
   up         Run the whole server on this machine, no Docker (down, logs)
+  profile    Build your public AI profile page from local logs (no account)
   help       Print this help, a command's help, or --all for hook internals
 
 Flags
@@ -477,6 +479,37 @@ Flags
 
 Prints the last 50 lines of ~/.membral/local/logs/server.log. -f keeps
 following it until Ctrl-C. For the Docker stack use \`membral local logs\`.`,
+
+  profile: `Usage
+  membral profile [--out <dir>] [--name <display name>] [--handle <handle>]
+                  [--tz <zone>] [--days <n>] [--include-recent] [--open] [--json]
+
+Build your public AI profile page from this machine's coding-agent logs
+(Claude Code and opencode): your AI type, when you work, how much you
+delegate, your models, languages and token tier. No account, no sign-in,
+no setup, and nothing leaves the machine.
+
+Writes two files to ~/.membral/profile (or --out): index.html, one
+self-contained page with no scripts and no outside requests that you can
+host anywhere, and profile.json, the same counts as data. Only counts and
+shares are read and written: never prompts, code, file paths, project or
+branch names.
+
+By default the last 7 days are left out so the page can't show where you
+are today. If that leaves fewer than 10 sessions, they are included and a
+notice says so on stderr (with --json too, so stdout stays pure JSON).
+
+Flags
+  --out <dir>        Where to write index.html and profile.json
+                     (default ~/.membral/profile)
+  --name <name>      Display name on the page (default: "My AI profile")
+  --handle <handle>  Show @<handle> on the page, as plain text
+  --tz <zone>        IANA time zone for days and hours (default: this
+                     machine's, e.g. Europe/Berlin)
+  --days <n>         Only the last <n> days (default: all history)
+  --include-recent   Always include the last 7 days
+  --open             Open the page in your browser
+  --json             Also print profile.json to stdout`,
 
   help: `Usage
   membral help [<command>] [--all]
