@@ -40,7 +40,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.4.11",
     "@playwright/test": "1.63.0",
-    "@vitest/coverage-v8": "^3.2.4",
+    "@vitest/coverage-v8": "^5.1.2",
     "turbo": "^2.5.0"
   },
   "optionalDependencies": {
