@@ -97,6 +97,20 @@ const configureUserPromptSubmitHookMock = vi.fn(async (..._a: unknown[]) => ({ s
 vi.mock("../configure.js", () => ({
   configureMCPServer: (...a: unknown[]) => configureMCPServerMock(...a),
   configureUserPromptSubmitHook: (...a: unknown[]) => configureUserPromptSubmitHookMock(...a),
+  resolveCliInvocation: () => ({ argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] }),
+}));
+
+// Issue #94: step 6 starts the first import in the background by default —
+// never a real child process here. --wait runs importSessions in-process.
+const spawnFirstImportMock = vi.fn((..._a: unknown[]) => ({
+  ok: true,
+  pid: 4242,
+  logPath: "/home/test/.membral/logs/first-import.log",
+}));
+vi.mock("../first-import.js", () => ({
+  orderSourcesByRecency: (sources: readonly string[]) => [...sources],
+  oneShotInvocation: (inv: unknown) => inv,
+  spawnFirstImport: (...a: unknown[]) => spawnFirstImportMock(...a),
 }));
 
 // Prompt recall's stored choice (~/.membral/config.json), in memory.
