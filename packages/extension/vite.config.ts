@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
   // The packaging script's isolated envDir (see below) must also isolate the manifest's view of
   // VITE_* values, so both read through loadEnv with the same directory.
   const envDirOverride = process.env.MEMBRAL_PACKAGE_ENV_DIR ? resolve(process.env.MEMBRAL_PACKAGE_ENV_DIR) : undefined;
-  const fileEnv = loadEnv(mode, envDirOverride ?? __dirname, "VITE_");
+  const fileEnv = loadEnv(mode, envDirOverride ?? import.meta.dirname, "VITE_");
   const buildEnv = {
     VITE_MEMBRAL_PROD: process.env.VITE_MEMBRAL_PROD ?? fileEnv.VITE_MEMBRAL_PROD,
     VITE_CLOUD_URL: process.env.VITE_CLOUD_URL ?? fileEnv.VITE_CLOUD_URL,
@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => {
     plugins: [crx({ manifest })],
     resolve: {
       alias: {
-        "@membral/core": resolve(__dirname, "../core/src/index.ts"),
+        "@membral/core": resolve(import.meta.dirname, "../core/src/index.ts"),
       },
     },
     build: {

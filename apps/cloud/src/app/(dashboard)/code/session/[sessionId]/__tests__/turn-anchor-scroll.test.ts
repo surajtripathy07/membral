@@ -1,5 +1,5 @@
 // Deep links to `#turn-N` must open the enclosing <details>, scroll, and flash.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 import {
   ANCHOR_MS,
   anchorFor,
@@ -17,7 +17,7 @@ interface FakeEl {
   open: boolean;
   classes: Set<string>;
   classList: { add(...c: string[]): void; remove(...c: string[]): void };
-  scrollIntoView: ReturnType<typeof vi.fn>;
+  scrollIntoView: Mock<(opts?: ScrollIntoViewOptions) => void>;
   descendants: FakeEl[];
   querySelectorAll: (selector: string) => FakeEl[];
 }
@@ -34,7 +34,7 @@ function el(tagName: string, parentElement: FakeEl | null = null): FakeEl {
       add: (...c: string[]) => c.forEach((x) => classes.add(x)),
       remove: (...c: string[]) => c.forEach((x) => classes.delete(x)),
     },
-    scrollIntoView: vi.fn(),
+    scrollIntoView: vi.fn<(opts?: ScrollIntoViewOptions) => void>(),
     descendants,
     querySelectorAll: (selector: string) =>
       descendants.filter((d) => d.tagName.toLowerCase() === selector.toLowerCase()),
@@ -258,7 +258,7 @@ describe("preHydrationRevealScript", () => {
       parentElement: hiddenBuf as unknown,
       isConnected: true,
       hasAttribute: () => false,
-      scrollIntoView: vi.fn(),
+      scrollIntoView: vi.fn<(opts?: ScrollIntoViewOptions) => void>(),
       querySelectorAll: (selector: string) => (selector === "details" ? [innerToolCall] : []),
     };
     const timers: Array<() => void> = [];
@@ -301,7 +301,7 @@ describe("preHydrationRevealScript (review r2 S4)", () => {
       parentElement: null as unknown,
       isConnected: true,
       hasAttribute: () => false,
-      scrollIntoView: vi.fn(),
+      scrollIntoView: vi.fn<(opts?: ScrollIntoViewOptions) => void>(),
     };
     const timers: Array<() => void> = [];
     const userListeners: Array<() => void> = [];

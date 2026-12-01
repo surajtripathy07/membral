@@ -1611,7 +1611,9 @@ describe("issue #339: failed-window diagnostics (no behaviour change)", () => {
   }
 
   function failingLlm(create: ReturnType<typeof vi.fn>) {
-    const client: OpenAILike = { chat: { completions: { create } }, embeddings: { create: vi.fn() } };
+    // A bare vi.fn() is typed as any procedure or class since vitest 4, so say which one it stands in for.
+    const typed = create as OpenAILike["chat"]["completions"]["create"];
+    const client: OpenAILike = { chat: { completions: { create: typed } }, embeddings: { create: vi.fn() } };
     mockCreateCostGuardedLlm.mockResolvedValue({
       ok: true,
       llm: new LlmClient(CONFIG, { client }),
