@@ -7,10 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- `membral profile` builds your AI profile page from this machine's Claude Code and opencode logs, counts only: your AI type (one of 16, four letters from four axes), your token tier, badges, your busiest hours and the models you lean on. It writes one self-contained HTML file plus `profile.json`, needs no account and sends nothing anywhere. The last 7 days are left out unless `--include-recent` is passed or too few sessions remain.
+- membral.me/types explains the four axes and has a page for each of the 16 AI types, with its persona, strengths, blind spots and a tip.
+
 ### Changed
 
+- `membral setup` returns in seconds: the first import of your recent sessions now runs in the background, and `membral status` shows its progress. `--wait` keeps the old behaviour of importing before setup finishes. On Windows the background import now starts too.
 - Hosted memory extraction keeps most of each user's monthly budget for their own sessions: sub-agent sessions are read only while the month's memory spend is under a quarter of it (`MEMBRAL_MEMORY_SUBAGENT_BUDGET_SHARE`, default 0.25), and a skipped sub-agent session no longer stops the run before the top-level sessions behind it. Before, sub-agent transcripts took most extraction runs and the budget could run out before the month did.
 - A top-level session skipped because the month's budget ran out is queued again by the daily reconcile once the next month starts, if it is still within the backfill max age. Before, it was never read.
+
+### Security
+
+- cross-spawn moves to 7.1.2 for a critical command-injection advisory on Windows, and the test tooling moves to vitest 5, which clears the vitest, @vitest/mocker and tinypool advisories.
+- The marker file kept when an environment API key is rejected is now named with scrypt rather than sha256 of the key.
 
 ## [0.3.2] - 2026-11-29
 

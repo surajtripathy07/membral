@@ -99,7 +99,7 @@ export function createCloudMcpServer(
   const server = new McpServer(
     {
       name: "membral-cloud",
-      version: "0.3.2",
+      version: "0.4.0",
     },
     { instructions: serverInstructions(codeScopeId === null, codeScopeId !== null || tokenScopeId === null) },
   );
