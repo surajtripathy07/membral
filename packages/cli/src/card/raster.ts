@@ -12,7 +12,7 @@ import { FONTS, type GlyphFont } from "./glyphs.js";
 export type FontName = keyof typeof FONTS;
 export type Rgb = readonly [number, number, number];
 type Point = [number, number];
-type Contour = Point[];
+export type Contour = Point[];
 
 /** "#1c1a17" → [28, 26, 23]. */
 export function hex(color: string): Rgb {
@@ -57,7 +57,6 @@ export class Canvas {
     if (x1 <= x0 || y1 <= y0) return;
     const w = x1 - x0;
     const h = y1 - y0;
-    // Two spare columns per row: an edge on the right border writes one past it.
     const stride = w + 2;
     const acc = new Float32Array(stride * h);
     for (const c of contours) {
@@ -130,8 +129,7 @@ function addLine(
     const hi = Math.max(x, xNext);
     const loFloor = Math.floor(lo);
     const loI = Math.min(w, loFloor);
-    const hiCeil = Math.ceil(hi);
-    const hiI = hiCeil;
+    const hiI = Math.ceil(hi);
     if (hiI <= loI + 1) {
       const mid = 0.5 * (x + xNext) - loFloor;
       acc[line + loI] += d - d * mid;
@@ -140,7 +138,7 @@ function addLine(
       const s = 1 / (hi - lo);
       const loF = lo - loFloor;
       const a0 = 0.5 * s * (1 - loF) * (1 - loF);
-      const hiF = hi - hiCeil + 1;
+      const hiF = hi - hiI + 1;
       const am = 0.5 * s * hiF * hiF;
       acc[line + loI] += d * a0;
       if (hiI === loI + 2) {
@@ -158,7 +156,7 @@ function addLine(
   }
 }
 
-export function rectContour(x: number, y: number, w: number, h: number): Contour {
+function rectContour(x: number, y: number, w: number, h: number): Contour {
   return [
     [x, y],
     [x + w, y],

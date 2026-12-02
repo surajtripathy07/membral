@@ -21,9 +21,9 @@ import {
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
 import { HELP } from "../help.js";
-import { renderProfilePage } from "../profile-page.js";
+import { REPO_URL, renderProfilePage } from "../profile-page.js";
 import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
-import { REPO_URL, renderShareCards } from "../share-card.js";
+import { renderShareCards } from "../share-card.js";
 import type { Command } from "./types.js";
 
 /** By default the last week is left out, so a public page can't show where someone is today. */
@@ -176,7 +176,6 @@ function zoneOffsetMs(ms: number, timeZone: string): number {
 export function startOfYearMs(year: number, timeZone: string): number {
   const wall = Date.UTC(year, 0, 1);
   let at = wall - zoneOffsetMs(wall, timeZone);
-  // A second pass settles zones whose offset at the first guess differs from the offset at midnight.
   at = wall - zoneOffsetMs(at, timeZone);
   return at;
 }
@@ -189,14 +188,17 @@ export function windowSessions(
   const fromMs = opts.year?.fromMs ?? (opts.days === undefined ? undefined : opts.nowMs - opts.days * DAY_MS);
   const endMs = opts.year?.toMs;
   const cutMs = opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
-  // A year that ended more than a week ago has no recent days to leave out.
   if (endMs !== undefined && endMs <= cutMs) {
     return { ...keepWindow(all, fromMs, endMs), recentDaysLeftOut: 0, recentFallback: false };
   }
   if (!opts.includeRecent) {
     const older = keepWindow(all, fromMs, cutMs);
     if (older.topLevel >= MIN_TOP_LEVEL_SESSIONS) {
-      return { ...older, recentDaysLeftOut: RECENT_DAYS_LEFT_OUT, recentFallback: false };
+      const left =
+        endMs === undefined
+          ? RECENT_DAYS_LEFT_OUT
+          : Math.min(RECENT_DAYS_LEFT_OUT, Math.ceil((endMs - cutMs) / DAY_MS));
+      return { ...older, recentDaysLeftOut: left, recentFallback: false };
     }
   }
   const every = keepWindow(all, fromMs, endMs);
@@ -320,8 +322,6 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     writeFileSync(cardPath, cards.card);
     writeFileSync(storyPath, cards.story);
   } else {
-    // No AI type this time: drop the images an earlier run left here, so the folder never pairs this page with
-    // cards from another window that could be posted by mistake.
     rmSync(cardPath, { force: true });
     rmSync(storyPath, { force: true });
   }

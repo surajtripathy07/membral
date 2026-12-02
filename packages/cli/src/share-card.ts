@@ -4,13 +4,12 @@
 // page: no name, no handle, nothing the person wrote.
 import { compactNumber, getAiType, groupDigits, hourLabel, type ProfileDocument, TOKEN_TIERS } from "@membral/core";
 import { encodePng } from "./card/png.js";
-import { Canvas, fitSize, hex, measure, type Rgb, type TextStyle, wrap } from "./card/raster.js";
+import { Canvas, type Contour, fitSize, hex, measure, type Rgb, type TextStyle, wrap } from "./card/raster.js";
+import { REPO_URL } from "./profile-page.js";
 
-export const REPO_URL = "https://github.com/surajtripathy07/membral";
-export const PROFILE_COMMAND = "npx membral profile";
+const PROFILE_COMMAND = "npx membral profile";
 const REPO_LABEL = REPO_URL.replace(/^https:\/\//, "");
 
-// The membral.me palette, as in apps/cloud/src/app/_landing/og/og-theme.ts, for the footer band.
 const PAPER = hex("#eef0eb");
 const INK = hex("#121410");
 const INK2 = hex("#454940");
@@ -75,7 +74,8 @@ export function cardFacts(doc: ProfileDocument): CardFacts | undefined {
 
 /** a moved `t` of the way towards b. */
 function mix(a: Rgb, b: Rgb, t: number): Rgb {
-  return [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * t)) as unknown as Rgb;
+  const at = (k: 0 | 1 | 2) => Math.round(a[k] + (b[k] - a[k]) * t);
+  return [at(0), at(1), at(2)];
 }
 
 interface Theme {
@@ -94,8 +94,6 @@ function theme(code: string): Theme {
   const bg = hex(background);
   return { bg, shade: mix(bg, INK, 0.3), soft: mix(bg, PAPER, 0.55), pop: hex(highlight), text: PAPER };
 }
-
-type Contour = [number, number][];
 
 function circle(cx: number, cy: number, r: number, reverse = false): Contour {
   const n = Math.max(24, Math.ceil(r * 1.5));
@@ -137,28 +135,22 @@ function letterMark(letter: string, x: number, y: number, s: number): Contour[] 
   const bar = (bx: number, by: number, w: number, h: number) => roundRect(bx, by, w, h, h / 2);
   switch (letter) {
     case "O": {
-      // A crew: nine agents.
       const out: Contour[] = [];
       for (let i = -1; i <= 1; i++)
         for (let j = -1; j <= 1; j++) out.push(circle(cx + i * s * 0.22, cy + j * s * 0.22, s * 0.075));
       return out;
     }
     case "H":
-      // One conversation, held close.
       return [circle(cx, cy, s * 0.27)];
     case "B":
-      // One packed brief.
       return [roundRect(cx - s * 0.3, cy - s * 0.14, s * 0.6, s * 0.28, s * 0.06)];
     case "T": {
-      // Many short turns.
       const widths = [0.6, 0.42, 0.54, 0.32];
       return widths.map((w, i) => bar(x + s * 0.2, cy - s * 0.27 + i * s * 0.16, s * w, s * 0.075));
     }
     case "D":
-      // Depth: the model thinks.
       return [...ring(cx, cy, s * 0.31, s * 0.06), ...ring(cx, cy, s * 0.19, s * 0.06), circle(cx, cy, s * 0.07)];
     case "L": {
-      // Fast forward.
       const h = s * 0.25;
       const tri = (tx: number): Contour => [
         [tx, cy - h],
@@ -168,12 +160,10 @@ function letterMark(letter: string, x: number, y: number, s: number): Contour[] 
       return [tri(cx - h * 1.1), tri(cx + h * 0.02)];
     }
     case "S": {
-      // Bursts, then quiet.
       const heights = [0.58, 0.14, 0.1, 0.46, 0.12];
       return heights.map((h, i) => roundRect(x + s * (0.19 + i * 0.13), y + s * (0.78 - h), s * 0.08, s * h, s * 0.03));
     }
     default: {
-      // R: steady, most days.
       return [0, 1, 2, 3, 4].map((i) =>
         roundRect(x + s * (0.19 + i * 0.13), y + s * 0.5, s * 0.08, s * 0.28, s * 0.03),
       );
@@ -194,7 +184,7 @@ function emblem(c: Canvas, code: string, x: number, y: number, size: number, t: 
   });
 }
 
-/** Sessions by hour of the day, the peak hour in the pop colour, with 12 AM / 6 AM / 12 PM / 6 PM under it. */
+/** Sessions by hour of the day, the peak hour in the pop colour, with 12a / 6a / 12p / 6p under it. */
 function hourChart(c: Canvas, f: CardFacts, x: number, y: number, w: number, h: number, labelSize: number, t: Theme) {
   const max = Math.max(1, ...f.hours);
   const step = w / 24;

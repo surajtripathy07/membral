@@ -208,6 +208,15 @@ describe("windowSessions", () => {
     expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
   });
 
+  it("--year reports only the days of the year that were cut, when the year ended inside the last week", () => {
+    const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
+    const w = windowSessions(
+      Array.from({ length: 10 }, (_, i) => summary(10 + i)),
+      { nowMs: Date.UTC(2027, 0, 3), year, includeRecent: false },
+    );
+    expect(w.recentDaysLeftOut).toBe(5);
+  });
+
   it("--year for a year that is over keeps all of it, with no recent days left out", () => {
     const year = { fromMs: Date.UTC(2025, 0, 1), toMs: Date.UTC(2026, 0, 1) };
     const nye = summary(0, { startedAt: "2025-12-31T23:30:00Z" });
@@ -343,14 +352,13 @@ describe("runProfile", () => {
     const html = readFileSync(join(out, "index.html"), "utf8");
     expect(html).toContain("My AI type: not enough sessions yet");
     expect(html).toContain("My AI profile");
-    // No type, no share images: they would have nothing to show.
     expect(existsSync(join(out, "card.png"))).toBe(false);
     expect(logs.some((l) => l.startsWith("Images to post"))).toBe(false);
   });
 
   it("removes the images an earlier run left when this run has no AI type", async () => {
-    writeDailySessions(root, NOW, 12, 400); // 2025
-    writeDailySessions(root, NOW, 3, 10); // November 2026
+    writeDailySessions(root, NOW, 12, 400);
+    writeDailySessions(root, NOW, 3, 10);
     expect(await run([])).toBe(0);
     expect(existsSync(join(out, "card.png"))).toBe(true);
     expect(existsSync(join(out, "story.png"))).toBe(true);
@@ -361,8 +369,8 @@ describe("runProfile", () => {
   });
 
   it("--year makes the page about that year and leaves the rest of history out", async () => {
-    writeDailySessions(root, NOW, 12, 10); // November 2026
-    writeDailySessions(root, NOW, 3, 400); // 2025
+    writeDailySessions(root, NOW, 12, 10);
+    writeDailySessions(root, NOW, 3, 400);
     expect(await run(["--year", "2026"])).toBe(0);
     const doc = JSON.parse(readFileSync(join(out, "profile.json"), "utf8"));
     expect(doc.window).toEqual({ year: 2026, recentDaysLeftOut: 7 });

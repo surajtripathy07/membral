@@ -28,9 +28,8 @@ import {
   wordNumber,
 } from "@membral/core";
 
-import { REPO_URL } from "./share-card.js";
-
 const SITE = "https://membral.me";
+export const REPO_URL = "https://github.com/surajtripathy07/membral";
 
 /** HTML-escapes text and attribute values. */
 export function esc(value: string | number): string {
@@ -146,16 +145,18 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 
 // ---- small pieces -----------------------------------------------------------
 
+function soFar(doc: ProfileDocument): string {
+  return doc.window.year === undefined ? "so far" : `in ${doc.window.year}`;
+}
+
 /** 1 → "1 session", 1200 → "1,200 sessions". */
 function plural(n: number, word: string): string {
   return `${groupDigits(n)} ${word}${n === 1 ? "" : "s"}`;
 }
 
 function title(doc: ProfileDocument): string {
-  const year = doc.window.year;
-  if (year !== undefined)
-    return doc.displayName ? `${doc.displayName}'s ${year} with AI agents` : `My ${year} with AI agents`;
-  return doc.displayName ? `${doc.displayName}'s AI profile` : "My AI profile";
+  const what = doc.window.year === undefined ? "AI profile" : `${doc.window.year} with AI agents`;
+  return doc.displayName ? `${doc.displayName}'s ${what}` : `My ${what}`;
 }
 
 function typeOf(doc: ProfileDocument) {
@@ -276,7 +277,10 @@ function renderFigures(stats: ProfileStats): string {
 
 function renderTop(doc: ProfileDocument): string {
   const type = typeOf(doc);
-  const since = doc.stats.firstDay ? `using AI agents since ${monthName(doc.stats.firstDay.slice(0, 7))}` : "";
+  const since =
+    doc.stats.firstDay && doc.window.year === undefined
+      ? `using AI agents since ${monthName(doc.stats.firstDay.slice(0, 7))}`
+      : "";
   // The handle as the person typed it, in plain text: nothing is hosted under it.
   const handle = doc.handle ? `@${doc.handle}` : "";
   const meta = [handle, since].filter(Boolean).join(" · ");
@@ -334,7 +338,7 @@ function renderType(doc: ProfileDocument): string {
     const have = c.status === "not-enough-data" ? c.topLevelSessions : 0;
     const need = c.status === "not-enough-data" ? c.needed : 10;
     return `<h2>My AI type: not enough sessions yet</h2>
-  <p class="lede">${esc(`An AI type is read from at least ${need} sessions I started; so far there ${have === 1 ? "is 1" : `are ${have}`}. One of these sixteen, soon.`)}</p>
+  <p class="lede">${esc(`An AI type is read from at least ${need} sessions I started; ${soFar(doc)} there ${have === 1 ? "is 1" : `are ${have}`}. One of these sixteen, soon.`)}</p>
   ${renderTypeGrid(undefined)}
   ${bigThree}`;
   }
@@ -480,7 +484,7 @@ function renderHead(doc: ProfileDocument): string {
   const t = doc.stats.totals;
   const description = type
     ? `${headline(doc)}. ${type.tagline}`
-    : `${headline(doc)}: ${groupDigits(t.topLevelSessions)} sessions and ${compactNumber(t.tokens)} tokens so far.`;
+    : `${headline(doc)}: ${groupDigits(t.topLevelSessions)} sessions and ${compactNumber(t.tokens)} tokens ${soFar(doc)}.`;
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(pageTitle)}</title>

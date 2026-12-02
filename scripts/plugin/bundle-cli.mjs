@@ -108,12 +108,13 @@ async function main() {
     target: "node20",
     outfile: OUT,
     sourcemap: false,
-    // Whitespace-only minify drops every comment (internal file paths,
-    // decision and goal refs) while keeping identifiers readable.
+    // Whitespace-only minify drops ordinary comments (internal file paths,
+    // decision and goal refs) while keeping identifiers readable; license
+    // comments are kept.
     minifyWhitespace: true,
     minifyIdentifiers: false,
     minifySyntax: false,
-    legalComments: "none",
+    legalComments: "eof",
     // No env value is ever inlined: only this one literal is defined.
     define: { __MEMBRAL_CLI_VERSION__: JSON.stringify(version) },
     logLevel: "warning",

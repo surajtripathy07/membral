@@ -30,7 +30,6 @@ let chars = "";
 for (let c = 32; c <= 126; c++) chars += String.fromCharCode(c);
 chars += "·’‘“”×–é";
 
-// Every font is rescaled to 1000 units per em, which keeps the numbers short.
 const EM = 1000;
 
 function pathOf(glyph, k) {
@@ -65,7 +64,6 @@ for (const [key, file, licenseFile] of FONTS) {
   );
 }
 
-// The license text without its copyright line, which the notices above already give.
 const licenseText = licenses[0].replace(/^Copyright[^\n]*\n+/, "");
 if (licenseText.includes("*/")) throw new Error("license text would end the legal comment early");
 const legal = [

@@ -182,7 +182,6 @@ describe("share cards", () => {
   });
 
   it("keep everything on a story above the part a story app covers", () => {
-    // The layout is the same for every type; a two-line name and headline push it furthest down.
     const long = { ...cardFacts(doc())!, name: "The Pair Programmer", headline: "x ".repeat(80), tier: "Tokenmaxxer" };
     const c = renderStoryCard(long);
     let inked = 0;
@@ -193,7 +192,6 @@ describe("share cards", () => {
   });
 
   it("draw every letter's tile, with no peak hour too", () => {
-    // OBDS and HTLR between them use all eight letters; drawing all sixteen is too slow for CI's test timeout.
     const base = cardFacts(doc())!;
     for (const code of ["OBDS", "HTLR"]) {
       const facts = { ...base, code, hours: Array(24).fill(0), peakHour: undefined };

@@ -33,9 +33,8 @@ export function encodePng(width: number, height: number, rgb: Uint8Array): Buffe
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // colour type: RGB
-  // Each row starts with filter byte 1 (Sub): the cards are mostly flat colour, so differences compress well.
+  ihdr[8] = 8;
+  ihdr[9] = 2;
   const rowLen = width * 3;
   const raw = Buffer.alloc((rowLen + 1) * height);
   for (let y = 0; y < height; y++) {
@@ -49,7 +48,7 @@ export function encodePng(width: number, height: number, rgb: Uint8Array): Buffe
   return Buffer.concat([
     SIGNATURE,
     chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
+    chunk("IDAT", deflateSync(raw)),
     chunk("IEND", new Uint8Array(0)),
   ]);
 }
