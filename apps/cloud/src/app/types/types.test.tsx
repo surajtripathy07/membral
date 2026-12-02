@@ -60,7 +60,7 @@ describe("/types/[code] pages", () => {
       const invite = html.indexOf(`<strong>${TYPE_PAGE.inviteLead.replaceAll("'", "&#x27;")}</strong>`);
       expect(invite).toBeGreaterThan(-1);
       expect(invite).toBeLessThan(html.indexOf('id="letters-h"'));
-      expect(html.slice(invite)).toMatch(/<code>npx membral profile<\/code> <a href="#find-h">/);
+      expect(html.slice(invite)).toMatch(/<code>npx membral@latest profile<\/code> <a href="#find-h">/);
       expect(html).toContain('id="find-h"');
       for (const l of lettersOf(t.code)) {
         expect(html).toContain(l.side.name);

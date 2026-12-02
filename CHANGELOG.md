@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Five AI types have new names, so each of the sixteen reads as its own character: OBLS is the Quarterback (was the Ringleader), OTLS the Host (was the Ringmaster), OTLR the Dispatcher (was the Producer), OTDR the Editor (was the Director) and HTDS the Scholar (was the Debater). Their codes, and so their membral.me links, stay the same.
 - Each AI type page on membral.me looks like the share card: the type on its own colour with its emblem, its four letters, and the command on a paper band. The page's link preview is that card too.
+- Each AI type now says only what its four counts show. The copy no longer claims daily use, shipping, quality or cost, calls models below Fable and Opus "faster" rather than light or cheap, and describes the crew letter as sessions that send out sub-agents. Each type is balanced by two others, its opposite on all four letters and its opposite on sub-agents and model, and every pairing now goes both ways. The /types page no longer says the split points will move to real usage, since nothing is collected.
+- The type pages give the command as `npx membral@latest profile`.
 
 ## [0.4.3] - 2026-12-02
 

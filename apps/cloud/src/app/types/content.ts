@@ -7,7 +7,7 @@
 
 import { AI_AXES, AI_TYPES, type AiAxis, type AiType, type AxisSide, getAiType } from "@membral/core";
 
-export const PROFILE_COMMAND = "npx membral profile";
+export const PROFILE_COMMAND = "npx membral@latest profile";
 
 export const TYPES_PAGE = {
   kicker: "AI types",
@@ -15,9 +15,9 @@ export const TYPES_PAGE = {
   lede: "Sixteen ways people work with coding agents, read from four habits in your own sessions.",
   title: "What's your AI type? The 16 AI types | Membral",
   description:
-    "Sixteen AI types from four habits: a crew or one chat, a brief or a conversation, the deepest model or the quickest, bursts or every day. Find yours with one command that runs on your machine.",
+    "Sixteen AI types from four habits: sub-agents or none, a few prompts or many, the top model tier or a faster one, bursts or an even pace. Find yours with one command that runs on your machine.",
   howHeading: "How it works",
-  how: "Your type is four letters, one from each axis below. For now each axis splits at a fixed point set by hand; once enough people have made a profile, it will move to the middle of real usage. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
+  how: "Your type is four letters, one from each axis below. Each axis splits at a fixed point set by hand, so treat your type as a mirror of your habits, not a grade. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
   axesHeading: "The four axes",
   axesFig: "four axes, two sides each",
   measureLabel: "Measure",
@@ -47,7 +47,8 @@ export const TYPE_PAGE = {
   strengthsHeading: "Strengths",
   blindSpotsHeading: "Blind spots",
   tipHeading: "One tip",
-  pairsHeading: "Works best with",
+  pairsHeading: "Balanced by",
+  pairsNote: "The type opposite you on all four letters, and the one opposite you on sub-agents and model.",
   pagerLabel: "More AI types",
   prev: "Previous",
   next: "Next",

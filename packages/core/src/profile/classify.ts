@@ -131,7 +131,7 @@ export function axisLine(reading: AxisReading): string {
     case "prompting": {
       const n = Math.round(reading.value * 10) / 10;
       const prompts = `${n} prompt${n === 1 ? "" : "s"} in a typical session`;
-      return reading.side === "left" ? `${prompts}, then the agents run.` : `${prompts}; I talk the work through.`;
+      return reading.side === "left" ? `${prompts}, then the agent runs.` : `${prompts}; I talk the work through.`;
     }
     case "model":
       return `${percent(reading.value)} of the sessions I start run on a top-tier model (Fable or Opus).`;

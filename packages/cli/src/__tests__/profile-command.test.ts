@@ -684,7 +684,7 @@ describe("summaryLines", () => {
     } as unknown as Parameters<typeof summaryLines>[0];
     const lines = summaryLines(doc, "/p/index.html", { card: "/p/card.png", story: "/p/story.png" });
     expect(lines).toEqual([
-      "You're HTLR · The Explorer: I explore with AI every day, one question at a time.",
+      "You're HTLR · The Explorer: I explore with AI, one question at a time.",
       "Your page: /p/index.html (with profile.json next to it)",
       "Images to post: /p/card.png (1200x630) and /p/story.png (1080x1920, for stories)",
       "Host it anywhere: it is one file with no scripts and no outside requests.",

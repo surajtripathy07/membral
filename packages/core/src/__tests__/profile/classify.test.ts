@@ -123,11 +123,11 @@ describe("axisLine", () => {
   it("writes one first-person line per axis", () => {
     const a = axes({ delegationShare: 0.62, medianPrompts: 4, topTierShare: 0.64, burstShare: 0.5 });
     expect(axisLine(readAxis("delegation", a))).toBe("62% of my sessions send out sub-agents.");
-    expect(axisLine(readAxis("prompting", a))).toBe("4 prompts in a typical session, then the agents run.");
+    expect(axisLine(readAxis("prompting", a))).toBe("4 prompts in a typical session, then the agent runs.");
     expect(axisLine(readAxis("model", a))).toBe("64% of the sessions I start run on a top-tier model (Fable or Opus).");
     expect(axisLine(readAxis("rhythm", a))).toBe("50% of my sessions fall on my busiest fifth of days.");
     expect(axisLine(readAxis("prompting", axes({ medianPrompts: 1 })))).toBe(
-      "1 prompt in a typical session, then the agents run.",
+      "1 prompt in a typical session, then the agent runs.",
     );
     expect(axisLine(readAxis("prompting", axes({ medianPrompts: 12.5 })))).toBe(
       "12.5 prompts in a typical session; I talk the work through.",

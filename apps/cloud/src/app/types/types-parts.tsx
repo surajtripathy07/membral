@@ -245,6 +245,7 @@ export function TypePairs({ t }: { t: AiType }) {
     <section className="sec" aria-labelledby="pairs-h">
       <div className="wrap">
         <h2 id="pairs-h">{TYPE_PAGE.pairsHeading}</h2>
+        <p>{TYPE_PAGE.pairsNote}</p>
         <ul className={s.pairs}>
           {pairs.map((p) => (
             <li key={p.code}>
