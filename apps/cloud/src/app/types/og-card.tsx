@@ -9,7 +9,7 @@ import { TypeEmblem } from "./type-art";
 // a serif title and one line under it (./opengraph-image.tsx). Each type's card is the one `membral profile` draws
 // (packages/cli/src/share-card.ts), without the person's numbers: the type on its colour, its emblem, its four
 // letters, and the command on a paper band (./[code]/opengraph-image.tsx).
-export async function typeCard({ label, code, title, line }: { label: string; code?: string; title: string; line: string }) {
+export async function typeCard({ label, title, line }: { label: string; title: string; line: string }) {
   return new ImageResponse(
     <div
       style={{
@@ -33,9 +33,6 @@ export async function typeCard({ label, code, title, line }: { label: string; co
         <div style={{ display: "flex", fontFamily: "Mono", fontSize: 24, color: OG.ink2 }}>{`[ ${label} ]`}</div>
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {code ? (
-          <div style={{ display: "flex", fontFamily: "Mono", fontSize: 64, letterSpacing: 8, color: OG.accent }}>{code}</div>
-        ) : null}
         <div style={{ display: "flex", fontFamily: "Newsreader", fontSize: 96, lineHeight: 1.04, letterSpacing: -2 }}>
           {title}
         </div>

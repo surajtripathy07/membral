@@ -171,9 +171,8 @@ export function TypeLetters({ t }: { t: AiType }) {
           <ol className={s.letters}>
             {lettersOf(t.code).map((l) => (
               <li key={l.axis.id} className={s.letterRow}>
-                <span className={s.letterTile} aria-hidden="true">
+                <span className={s.letterTile}>
                   <LetterTile letter={l.side.letter} palette={palette} size={56} />
-                  <span className={s.letterTileCode}>{l.side.letter}</span>
                 </span>
                 <div>
                   <h3 className={s.letterName}>

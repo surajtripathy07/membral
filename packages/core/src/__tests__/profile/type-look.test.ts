@@ -50,8 +50,23 @@ describe("type look", () => {
     }
   });
 
-  it("draws something for every letter, and a fallback for others", () => {
-    for (const letter of "OHBTDLSR") expect(letterMark(letter).length).toBeGreaterThan(0);
+  it("draws something for every letter, inside its tile, and a fallback for others", () => {
+    for (const letter of "OHBTDLSR") {
+      const shapes = letterMark(letter);
+      expect(shapes.length).toBeGreaterThan(0);
+      for (const m of shapes) {
+        const box =
+          m.kind === "polygon"
+            ? m.points.flat()
+            : m.kind === "rect"
+              ? [m.x, m.y, m.x + m.w, m.y + m.h]
+              : [m.cx - m.r, m.cy - m.r, m.cx + m.r, m.cy + m.r];
+        for (const v of box) {
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(1);
+        }
+      }
+    }
     expect(letterMark("?").length).toBe(5);
   });
 });

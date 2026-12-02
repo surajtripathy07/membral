@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
+import { LOOK_INK, LOOK_INK2, LOOK_PAPER } from "@membral/core";
 
 // Shared by the link-preview images (app/opengraph-image.tsx and the /types cards). Satori renders flex layouts only
 // and knows no CSS variables, so the `.landing` paper, ink, rule and accent values from globals.css are repeated here,
 // once, for every share image. Keep them in step with the `--l-*` tokens. The fonts are the landing's three families
 // vendored beside this file (OFL), read at render time, so nothing is fetched from a third party.
 export const OG = {
-  paper: "#eef0eb",
-  ink: "#121410",
-  ink2: "#454940",
+  paper: LOOK_PAPER,
+  ink: LOOK_INK,
+  ink2: LOOK_INK2,
   rule: "#c9ccc4",
   accent: "#2338c8",
 } as const;
