@@ -198,7 +198,7 @@ describe("renderProfilePage", () => {
     expect(renderProfilePage(doc())).not.toContain('<p class="figcost">');
     const some = sessions().map((x, i) => ({ ...x, apiCost: { usd: 1_000, unpricedTokens: i === 0 ? 50e6 : 0 } }));
     expect(renderProfilePage(doc({}, some))).toContain(
-      '<p class="figcost">The tokens on models with an Anthropic list price would cost',
+      "at API list prices, as an estimate, not counting models with no list price.</p>",
     );
     const half = sessions().map((x, i) => ({ ...x, apiCost: { usd: 10, unpricedTokens: i % 2 ? 203e6 : 0 } }));
     expect(renderProfilePage(doc({}, half))).toContain(

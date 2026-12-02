@@ -321,7 +321,7 @@ function renderFigures(doc: ProfileDocument): string {
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
   const strip = cost
-    ? `<p class="figcost">${mostlyPriced(stats) ? "Those tokens" : "The tokens on models with an Anthropic list price"} would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
+    ? `<p class="figcost">Those tokens would cost about <b>${esc(cost)}</b> at API list prices, as an estimate${mostlyPriced(stats) ? "" : ", not counting models with no list price"}.</p>`
     : "";
   const left = recentLeftOut(doc);
   return `<div class="figs">${figs
