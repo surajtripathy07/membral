@@ -268,7 +268,8 @@ function todayIn(timeZone: string, now: Date): string {
 
 /**
  * Said on stderr when the page counts fewer sessions than were read, so the two numbers on screen agree: the
- * recent week left out (and how to put it back), and sessions outside --days or --year.
+ * recent week left out (and how to put it back), sessions outside --days or --year, and sessions with no
+ * readable start time.
  */
 export function windowNotice(
   all: readonly SessionSummary[],
@@ -293,7 +294,7 @@ export function windowNotice(
   }
   if (outside > 0) {
     const window = opts.year !== undefined ? `${opts.year}` : opts.days !== undefined ? `--days ${opts.days}` : "";
-    parts.push(window ? `${n(outside)} outside ${window}` : `${n(outside)} more`);
+    parts.push(window ? `${n(outside)} outside ${window}` : `${n(outside)} others`);
   }
   if (undated > 0) parts.push(`${n(undated)} with no readable start time`);
   return `The page counts ${n(windowed.topLevel)} of the ${n(top.length)} sessions read. It leaves out ${parts.join(", and ")}.`;

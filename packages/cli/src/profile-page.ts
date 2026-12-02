@@ -321,7 +321,7 @@ function renderFigures(doc: ProfileDocument): string {
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
   const strip = cost
-    ? `<p class="figcost">${mostlyPriced(stats) ? "Those tokens" : "The tokens on Anthropic models"} would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
+    ? `<p class="figcost">${mostlyPriced(stats) ? "Those tokens" : "The tokens on models with an Anthropic list price"} would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
     : "";
   const left = recentLeftOut(doc);
   return `<div class="figs">${figs
@@ -330,31 +330,32 @@ function renderFigures(doc: ProfileDocument): string {
 }
 
 /**
- * "leave out the last 7 days, so the page doesn't show what I'm doing this week", or undefined when nothing recent
- * was left out. Says why `membral profile` counted more sessions than the page shows.
+ * "leave out the last 7 days, so the page doesn't show my most recent week" ("the last 3 days of 2026" on a --year
+ * page whose year ended inside that week), or undefined when nothing recent was left out. Says why
+ * `membral profile` counted more sessions than the page shows.
  */
 function recentLeftOut(doc: ProfileDocument): string | undefined {
   const days = lastDaysLeftOut(doc);
-  return days && `leave out ${days}, so the page doesn't show my most recent week`;
+  return days && `leave out the ${days}, so the page doesn't show my most recent week`;
 }
 
 /** Days `membral profile` leaves out by default; fewer only when a --year page's year ended inside them. */
 const RECENT_WEEK = 7;
 
 /**
- * "the last 7 days", or "the last 3 days of 2026" when a --year page's year ended inside the left-out week, since
- * those are not the last days before today. Undefined when nothing recent was left out.
+ * "last 7 days", or "last 3 days of 2026" when a --year page's year ended inside the left-out week, since those
+ * are not the last days before today. Undefined when nothing recent was left out.
  */
 function lastDaysLeftOut(doc: ProfileDocument): string | undefined {
   const n = doc.window.recentDaysLeftOut;
   if (n <= 0) return undefined;
   const ofYear = doc.window.year !== undefined && n < RECENT_WEEK ? ` of ${doc.window.year}` : "";
-  return `the last ${n === 1 ? "day" : `${n} days`}${ofYear}`;
+  return `last ${n === 1 ? "day" : `${n} days`}${ofYear}`;
 }
 
-/** True when at most 0.5% of the tokens ran on models with no Anthropic list price. */
+/** True when under 0.5% of the tokens ran on models with no Anthropic list price, as the token section's note says. */
 function mostlyPriced(stats: ProfileStats): boolean {
-  return stats.totals.unpricedTokens * 200 <= stats.totals.tokens;
+  return stats.totals.unpricedTokens * 200 < stats.totals.tokens;
 }
 
 /** The handle shows as plain text, never a link: nothing is hosted under it. */
@@ -670,7 +671,7 @@ export function renderProfilePage(doc: ProfileDocument, images?: PageImages): st
   const range =
     s.firstDay && s.lastDay
       ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.${
-          leftOut ? ` T${leftOut.slice(1)} ${doc.window.recentDaysLeftOut === 1 ? "is" : "are"} left out.` : ""
+          leftOut ? ` The ${leftOut} ${doc.window.recentDaysLeftOut === 1 ? "is" : "are"} left out.` : ""
         }`
       : "";
   return `<!DOCTYPE html>

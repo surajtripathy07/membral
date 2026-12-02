@@ -15,9 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `membral profile` says on stderr how many of the sessions it read the page counts, and how many it leaves out: those from the last 7 days, which a public page leaves out on purpose (`--include-recent` puts them back), and those outside `--days` or `--year`. The page says under its top numbers and in its footer that the last 7 days are left out (for a `--year` page whose year ended this week, the last days of that year). Before, the console's session count could be larger than the page's with nothing saying why.
+- `membral profile` says on stderr how many of the sessions it read the page counts, and how many it leaves out: those from the last 7 days, which a public page leaves out on purpose (`--include-recent` puts them back), those outside `--days` or `--year`, and any with no readable start time. The page says under its top numbers and in its footer that the last 7 days are left out (for a `--year` page whose year ended within that week, the last days of that year). Before, the console's session count could be larger than the page's with nothing saying why.
 - Share posts, `card.png` and `story.png` give the command as `npx membral@latest profile`, so the next person runs the current release rather than an older copy npx cached earlier.
-- The profile page's top numbers sit in an even grid: six across on a wide screen, three on a narrower one and two on a phone, with the dollar estimate on its own line under them.
+- The profile page's top numbers sit in an even grid: six across on a wide screen, three on a narrower one, two on a phone and one on a very narrow one, with the dollar estimate on its own line under them.
 
 ## [0.4.3] - 2026-12-02
 
