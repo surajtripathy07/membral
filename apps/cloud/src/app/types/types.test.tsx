@@ -118,15 +118,21 @@ describe("/types/[code] pages", () => {
     expect(await generateMetadata(params("zzzz"))).toEqual({});
   });
 
-  it("each type's share image renders, and an unknown code's is a 404", async () => {
-    for (const t of AI_TYPES) {
-      const ok = await TypeImage({ params: { code: t.code.toLowerCase() } });
+  // One render per test: the first loads the fonts, and sixteen in one test ran past the default timeout on CI.
+  it.each(AI_TYPES.map((t) => t.code))(
+    "%s's share image renders",
+    async (code) => {
+      const ok = await TypeImage({ params: { code: code.toLowerCase() } });
       expect(ok.status).toBe(200);
       expect(ok.headers.get("content-type")).toBe("image/png");
       // the image renders lazily into the body, so read it through to catch a render error
       const png = Buffer.from(await ok.arrayBuffer());
       expect(png.subarray(1, 4).toString()).toBe("PNG");
-    }
+    },
+    20_000,
+  );
+
+  it("an unknown code's share image is a 404", async () => {
     expect((await TypeImage({ params: { code: "nope" } })).status).toBe(404);
   });
 });
