@@ -15,6 +15,7 @@ import {
   shouldOpenPage,
   startOfYearMs,
   summaryLines,
+  windowNotice,
   windowSessions,
   windowStartBoundMs,
 } from "../commands/profile.js";
@@ -295,6 +296,51 @@ describe("windowSessions", () => {
   });
 });
 
+describe("windowNotice", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => summary(10 + i));
+  const opts = { nowMs: NOW.getTime() };
+
+  it("says how many sessions the left-out week holds, and how to put them back", () => {
+    const all = [...ten, summary(1), summary(2), summary(3, { isSubAgent: true })];
+    const w = windowSessions(all, { ...opts, includeRecent: false });
+    expect(windowNotice(all, w, opts)).toBe(
+      "The page counts 10 of the 12 sessions read. It leaves out 2 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back).",
+    );
+  });
+
+  it("says nothing when the page counts every session read", () => {
+    const all = [...ten, summary(1)];
+    expect(windowNotice(all, windowSessions(all, { ...opts, includeRecent: true }), opts)).toBeUndefined();
+    expect(windowNotice(ten, windowSessions(ten, { ...opts, includeRecent: false }), opts)).toBeUndefined();
+  });
+
+  it("names --days for sessions older than the window", () => {
+    const all = [...ten, summary(1), summary(40), summary(50)];
+    const w = windowSessions(all, { ...opts, includeRecent: false, days: 30 });
+    expect(windowNotice(all, w, { ...opts, days: 30 })).toBe(
+      "The page counts 10 of the 13 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back), and 2 outside --days 30.",
+    );
+  });
+
+  it("names the year for sessions outside --year, and counts the left-out week only inside that year", () => {
+    const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
+    const all = [...ten, summary(2), summary(0, { startedAt: "2025-12-31T23:30:00Z" })];
+    const w = windowSessions(all, { ...opts, year, includeRecent: false });
+    expect(windowNotice(all, w, { ...opts, year: 2026, yearEndMs: year.toMs })).toBe(
+      "The page counts 10 of the 12 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back), and 1 outside 2026.",
+    );
+  });
+
+  it("does not count the week as left out once it fell back to including it", () => {
+    const all = [...ten.slice(0, 9), summary(1), summary(400)];
+    const w = windowSessions(all, { ...opts, includeRecent: false, days: 365 });
+    expect(w.recentFallback).toBe(true);
+    expect(windowNotice(all, w, { ...opts, days: 365 })).toBe(
+      "The page counts 10 of the 11 sessions read. It leaves out 1 outside --days 365.",
+    );
+  });
+});
+
 describe("windowStartBoundMs", () => {
   it("is never later than a top-level session windowSessions keeps", () => {
     let seed = 11;
@@ -443,13 +489,17 @@ describe("runProfile", () => {
     expect(errors).toEqual([]);
   });
 
-  it("says nothing on stderr when the recent week is left out or --include-recent keeps it", async () => {
+  it("says on stderr how many sessions the left-out week holds, and nothing when --include-recent keeps it", async () => {
     writeDailySessions(root, NOW, 12, 8);
     writeDailySessions(root, NOW, 3, 1);
+    const notice =
+      "The page counts 12 of the 15 sessions read. It leaves out 3 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back).";
     await run(["--json"], { print: () => {} });
+    expect(errors).toEqual([notice]);
     await run(["--json", "--include-recent"], { print: () => {} });
+    expect(errors).toEqual([notice]);
     await run([]);
-    expect(errors).toEqual([]);
+    expect(errors).toEqual([notice, notice]);
   });
 
   it("writes a page that says there is not enough data yet under ten sessions", async () => {
@@ -527,7 +577,7 @@ describe("runProfile", () => {
     const url = new URL(x?.slice("Post it on X: ".length) ?? "");
     expect(url.origin + url.pathname).toBe("https://x.com/intent/tweet");
     expect(url.searchParams.get("text")).toMatch(
-      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens \(about \$[\d.,]+[KM]? at API prices\) so far\. What's yours\? npx membral profile$/,
+      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens \(about \$[\d.,]+[KM]? at API prices\) so far\. What's yours\? npx membral@latest profile$/,
     );
     expect(url.searchParams.get("url")).toMatch(/^https:\/\/membral\.me\/types\/[ohbtdlsr]{4}$/);
     expect(logs.at(-1)).toMatch(/^Membral is open source\./);

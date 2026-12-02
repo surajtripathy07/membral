@@ -52,7 +52,7 @@ function sessions(): SessionSummary[] {
   return out;
 }
 
-function doc(extra: { displayName?: string; handle?: string } = {}, list = sessions()) {
+function doc(extra: { displayName?: string; handle?: string; recentDaysLeftOut?: number } = {}, list = sessions()) {
   return buildProfileDocument(computeProfileStats(list, "UTC"), {
     generatedOn: "2026-11-30",
     recentDaysLeftOut: 7,
@@ -156,16 +156,32 @@ describe("renderProfilePage", () => {
     const d = doc();
     const t = d.stats.totals;
     expect(shareText(d)).toBe(
-      `My AI type is OBDS, the Conductor: ${t.topLevelSessions.toLocaleString("en-US")} sessions and ${compactNumber(t.tokens)} tokens so far. What's yours? npx membral profile`,
+      `My AI type is OBDS, the Conductor: ${t.topLevelSessions.toLocaleString("en-US")} sessions and ${compactNumber(t.tokens)} tokens so far. What's yours? npx membral@latest profile`,
     );
     expect(shareText(doc({}, sessions().slice(0, 6)))).toBeUndefined();
+  });
+
+  it("says under the stat row and in the footer that the last week is left out, and only when it is", () => {
+    const html = renderProfilePage(doc());
+    expect(html).toContain(
+      '<p class="note figsnote">These counts leave out the last 7 days, so the page doesn&#39;t show what I&#39;m doing this week.</p>',
+    );
+    expect(html).toContain(" The last 7 days are left out.");
+    const all = renderProfilePage(doc({ recentDaysLeftOut: 0 }));
+    expect(all).not.toContain('figsnote">');
+    expect(all).not.toContain("left out.");
+    const one = renderProfilePage(doc({ recentDaysLeftOut: 1 }));
+    expect(one).toContain("These counts leave out the last day,");
+    expect(one).toContain(" The last day is left out.");
   });
 
   it("shows the tokens at API list prices, says it is an estimate, and puts it in the share text", () => {
     const priced = sessions().map((x) => ({ ...x, apiCost: { usd: 1_000, unpricedTokens: 0 } }));
     const d = doc({}, priced);
     const html = renderProfilePage(d);
-    expect(html).toContain('<p>tokens through my agents</p><p class="worth">about <b>$24K</b> at API list prices</p>');
+    expect(html).toContain(
+      '<p class="figcost">Those tokens would cost about <b>$24K</b> at API list prices, as an estimate.</p>',
+    );
     expect(html).toContain("<b>$24K</b><span>estimated at API list prices</span>");
     expect(html).toContain(`at Anthropic&#39;s API list prices as of ${shortDate(d.apiPricesAsOf)}`);
     expect(html).toContain("It is not a bill: on a subscription the tokens cost nothing extra");

@@ -35,6 +35,11 @@ import {
 
 const SITE = "https://membral.me";
 export const REPO_URL = "https://github.com/surajtripathy07/membral";
+/**
+ * The command a share post hands the next person. @latest, because npx reuses a copy it cached earlier, which may
+ * predate this command.
+ */
+export const SHARE_COMMAND = "npx membral@latest profile";
 
 /** HTML-escapes text and attribute values. */
 export function esc(value: string | number): string {
@@ -76,11 +81,14 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .who{color:var(--mute);font-size:15px;margin:0 0 4px}
 .handle{color:var(--mute);font-size:15px;margin-top:6px}
 .arch{display:inline-flex;gap:8px;align-items:center;margin-top:10px;padding:4px 10px;border-radius:3px;background:var(--accsoft);color:var(--acc);font-weight:600;font-size:15px;text-decoration:none}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:26px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:26px}
 .fig1{background:var(--panel);padding:16px 18px}
 .big{font-size:clamp(30px,4.2vw,40px);font-weight:700;white-space:nowrap;font-variant-numeric:lining-nums}
 .fig1 p{margin:4px 0 0;color:var(--mute);font-size:14px;line-height:1.35}
-.fig1 .worth{margin-top:8px}.worth b{font:700 18px var(--serif);color:var(--acc)}
+.figcost{grid-column:1/-1;background:var(--panel);padding:12px 18px;color:var(--mute);font-size:15px}.figcost b{font:700 20px var(--serif);color:var(--acc)}
+.figsnote{margin:8px 0 0}
+@media (min-width:1240px){.figs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (max-width:560px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .heat,.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px}
 .heat{margin-top:22px}
 .hhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:baseline}
@@ -295,23 +303,39 @@ export function shareCostLabel(stats: ProfileStats): string | undefined {
   return t.unpricedTokens * 2 > t.tokens ? undefined : apiCostLabel(stats);
 }
 
-function renderFigures(stats: ProfileStats): string {
+/**
+ * The six headline counts, in six, three or two even columns as the width allows, so no row is left part-filled.
+ * The dollar estimate is a strip across the bottom: a seventh cell would leave a row part-filled at every width.
+ */
+function renderFigures(doc: ProfileDocument): string {
+  const stats = doc.stats;
   const t = stats.totals;
   const cost = apiCostLabel(stats);
-  // The dollar figure sits under the token count rather than in a cell of its own: a seventh cell leaves a gap in
-  // the grid at phone and tablet widths, and squeezes every figure at desktop width.
-  const worth = cost ? `<p class="worth">about <b>${esc(cost)}</b> at API list prices</p>` : "";
-  const figs: [string, string, string?][] = [
-    [compactNumber(t.tokens), "tokens through my agents", worth],
+  const figs: [string, string][] = [
+    [compactNumber(t.tokens), "tokens through my agents"],
     [groupDigits(t.topLevelSessions), "sessions led"],
     [groupDigits(t.subAgents), "sub-agents sent out"],
     [groupDigits(t.toolCalls), "tool calls run"],
     [`${t.aiTurnsPerPrompt.toFixed(1)}×`, "AI turns for every prompt I typed"],
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
+  const strip = cost
+    ? `<p class="figcost">Those tokens would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
+    : "";
+  const left = recentLeftOut(doc);
   return `<div class="figs">${figs
-    .map(([v, l, more = ""]) => `<div class="fig1"><div class="big">${esc(v)}</div><p>${esc(l)}</p>${more}</div>`)
-    .join("")}</div>`;
+    .map(([v, l]) => `<div class="fig1"><div class="big">${esc(v)}</div><p>${esc(l)}</p></div>`)
+    .join("")}${strip}</div>${left ? `<p class="note figsnote">${esc(`These counts ${left}.`)}</p>` : ""}`;
+}
+
+/**
+ * "leave out the last 7 days, so the page doesn't show what I'm doing this week", or undefined when nothing recent
+ * was left out. Says why `membral profile` counted more sessions than the page shows.
+ */
+function recentLeftOut(doc: ProfileDocument): string | undefined {
+  const n = doc.window.recentDaysLeftOut;
+  if (n <= 0) return undefined;
+  return `leave out the last ${n === 1 ? "day" : `${n} days`}, so the page doesn't show what I'm doing this week`;
 }
 
 /** The handle shows as plain text, never a link: nothing is hosted under it. */
@@ -556,7 +580,7 @@ export function shareText(doc: ProfileDocument): string | undefined {
   const name = type.name.replace(/^The /, "the ");
   const cost = shareCostLabel(doc.stats);
   const worth = cost ? ` (about ${cost} at API prices)` : "";
-  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens${worth} ${soFar(doc)}. What's yours? npx membral profile`;
+  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens${worth} ${soFar(doc)}. What's yours? ${SHARE_COMMAND}`;
 }
 
 /**
@@ -625,7 +649,11 @@ export function renderProfilePage(doc: ProfileDocument, images?: PageImages): st
   const s = doc.stats;
   const range =
     s.firstDay && s.lastDay
-      ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.`
+      ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.${
+          doc.window.recentDaysLeftOut > 0
+            ? ` The last ${doc.window.recentDaysLeftOut === 1 ? "day is" : `${doc.window.recentDaysLeftOut} days are`} left out.`
+            : ""
+        }`
       : "";
   return `<!DOCTYPE html>
 <html lang="en">
@@ -635,7 +663,7 @@ ${renderHead(doc)}
 <body>
 <section class="band"><div class="wrap">
   ${renderTop(doc)}
-  ${renderFigures(s)}
+  ${renderFigures(doc)}
   ${renderHeatmap(s)}
 </div></section>
 
