@@ -283,6 +283,41 @@ describe("ClaudeCodeTranscriptCounter", () => {
     expectSame(raw);
   });
 
+  it("prices each request at its own model, speed and region, and counts a merged message once", () => {
+    const line = (id: string, model: string, usage: object) =>
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-01-01T00:00:00Z",
+        message: { id, model, content: [{ type: "text", text: "x" }], usage },
+      });
+    const raw = [
+      line("m1", "claude-opus-4-5", { input_tokens: 1e6, output_tokens: 1e6 }),
+      line("m1", "claude-opus-4-5", { input_tokens: 1e6, output_tokens: 1e6 }),
+      line("m2", "claude-sonnet-4-6", { input_tokens: 1e6, speed: "standard", inference_geo: "us" }),
+      line("m3", "claude-opus-5-5", { output_tokens: 1e6, speed: "fast" }),
+      line("m4", "gpt-5", { input_tokens: 500 }),
+    ].join("\n");
+    const counter = new ClaudeCodeTranscriptCounter({ keepSidechain: false });
+    for (const l of raw.split("\n")) counter.line(l);
+    const { usd, unpricedTokens } = counter.cost();
+    // Opus 4.5 $5 + $25, Sonnet 4.6 in the US $3 x 1.1, Opus 5.5 fast $20 x 2; the gpt-5 request has no list price.
+    expect(usd).toBeCloseTo(5 + 25 + 3.3 + 40, 9);
+    expect(unpricedTokens).toBe(500);
+  });
+
+  it("prices a synthetic message's usage at the model the session was on", () => {
+    const line = (id: string, model: string, usage: object) =>
+      JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-01-01T00:00:00Z",
+        message: { id, model, content: [{ type: "text", text: "x" }], usage },
+      });
+    const counter = new ClaudeCodeTranscriptCounter({ keepSidechain: false });
+    counter.line(line("m1", "claude-sonnet-4-6", { output_tokens: 1e6 }));
+    counter.line(line("m2", "<synthetic>", { input_tokens: 1e6 }));
+    expect(counter.cost()).toEqual({ usd: expect.closeTo(15 + 3, 9), unpricedTokens: 0 });
+  });
+
   it("throws where parseTranscript throws, and flags a null line", () => {
     const nullLine = "null";
     expect(() => parsedMain(nullLine)).toThrow();

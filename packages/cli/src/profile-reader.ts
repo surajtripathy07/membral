@@ -17,9 +17,11 @@ import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import {
   ClaudeCodeTranscriptCounter,
+  type CostEstimate,
   claudeCodeParser,
   isMembralHeadlessRunDir,
   type ModelTier,
+  NO_COST,
   opencodeParser,
   parseSubAgentFile,
   type RawCodeSession,
@@ -28,6 +30,7 @@ import {
   type SessionSummary,
   subAgentSessionId,
   type TranscriptCounts,
+  usageCost,
 } from "@membral/core";
 import { forEachLine } from "./line-reader.js";
 import { discoverOpencodeSessions, OPENCODE_NODE_NEEDED } from "./opencode-export.js";
@@ -104,6 +107,7 @@ interface SessionCounts {
   toolCalls: number;
   filesTouched: readonly string[];
   usage?: RawUsage;
+  apiCost: CostEstimate;
 }
 
 type SummaryLink = { isSubAgent: boolean; parentId?: string; subAgentCount: number };
@@ -133,6 +137,7 @@ function summaryFromCounts(c: SessionCounts, link: SummaryLink): SessionSummary 
       cacheRead: u?.cacheReadInputTokens ?? 0,
       cacheCreation: u?.cacheCreationInputTokens ?? 0,
     },
+    apiCost: c.apiCost,
     subAgentCount: link.subAgentCount,
   };
 }
@@ -157,14 +162,24 @@ export function summarizeSession(session: RawCodeSession, link: SummaryLink): Se
       toolCalls: Object.values(session.toolCounts).reduce((a, b) => a + b, 0),
       filesTouched: session.filesTouched,
       usage: session.usage,
+      // Only session totals here (opencode), so the whole session is priced on its model.
+      apiCost: session.usage ? usageCost(session.model, session.usage, { summed: true }) : NO_COST,
     },
     link,
   );
 }
 
-/** Summarizes one Claude Code transcript counted by ClaudeCodeTranscriptCounter: the same summary parse + summarizeSession give. */
-export function summarizeClaudeCodeCounts(id: string, c: TranscriptCounts, link: SummaryLink): SessionSummary {
-  return summaryFromCounts({ ...c, id, source: "claude-code" }, link);
+/**
+ * Summarizes one Claude Code transcript counted by ClaudeCodeTranscriptCounter: the same summary parse +
+ * summarizeSession give, except that `apiCost` prices each request on its own model rather than the session's last.
+ */
+export function summarizeClaudeCodeCounts(
+  id: string,
+  c: TranscriptCounts,
+  link: SummaryLink,
+  apiCost: CostEstimate,
+): SessionSummary {
+  return summaryFromCounts({ ...c, id, source: "claude-code", apiCost }, link);
 }
 
 /** A session worth counting: it has a start time and is not one of Membral's own headless runs. */
@@ -303,15 +318,21 @@ async function countPlannedSession(plan: TranscriptPlan, onBytes: (n: number) =>
     const child = counter.finish();
     if (!child.startedAt || meta.isFork) continue;
     children.push(
-      summarizeClaudeCodeCounts(subAgentSessionId(id, meta.agentId ?? sub.agentId), child, {
-        isSubAgent: true,
-        parentId: id,
-        subAgentCount: 0,
-      }),
+      summarizeClaudeCodeCounts(
+        subAgentSessionId(id, meta.agentId ?? sub.agentId),
+        child,
+        { isSubAgent: true, parentId: id, subAgentCount: 0 },
+        counter.cost(),
+      ),
     );
   }
   const kept = childrenFailed ? [] : children;
-  const top = summarizeClaudeCodeCounts(id, parent, { isSubAgent: false, subAgentCount: kept.length });
+  const top = summarizeClaudeCodeCounts(
+    id,
+    parent,
+    { isSubAgent: false, subAgentCount: kept.length },
+    parentCounter.cost(),
+  );
   return { kind: "counted", top, children: kept, childrenFailed, unpaired: plan.unpaired };
 }
 

@@ -59,6 +59,8 @@ describe("summarizeSession", () => {
       toolCalls: 3,
       extensions: { rb: 2 },
       tokens: { input: 1, output: 2, cacheRead: 3, cacheCreation: 4 },
+      // Sonnet 4 at $3 in, $15 out, $0.30 cache read, $3.75 cache write per million.
+      apiCost: { usd: expect.closeTo((1 * 3 + 2 * 15 + 3 * 0.3 + 4 * 3.75) / 1e6, 12), unpricedTokens: 0 },
       subAgentCount: 2,
     });
     expect(JSON.stringify(s)).not.toContain("/work/demo");
@@ -119,7 +121,12 @@ describe("readSessionSummaries", () => {
       expect(kid.isSubAgent).toBe(true);
       expect(kid.parentId).toBe(parent.id);
       expect(kid.modelTier).toBe("haiku");
+      // Each sub-agent is priced on its own model: 1000 tokens split 20/30/850/100 cost $380 per million on Haiku 4.5.
+      const kidTokens = kid.tokens.input + kid.tokens.output + kid.tokens.cacheRead + kid.tokens.cacheCreation;
+      expect(kid.apiCost?.usd).toBeCloseTo((kidTokens / 1000) * 380e-6, 12);
     }
+    // And the parent on Opus 4.5: $1,900 per million for the same split, four messages.
+    expect(parent.apiCost).toEqual({ usd: expect.closeTo(4 * 1900e-6, 12), unpricedTokens: 0 });
     const json = JSON.stringify(result.sessions.map(({ id: _id, parentId: _p, ...rest }) => rest));
     for (const secret of FIXTURE_SECRETS) expect(json).not.toContain(secret);
   });

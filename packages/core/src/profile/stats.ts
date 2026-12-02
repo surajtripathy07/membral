@@ -6,6 +6,8 @@
 // the coding-agent logs on disk (counts only, never text, paths or names) and
 // hands them here. Every figure below is a count, a share or a date.
 
+import type { CostEstimate } from "./pricing.js";
+
 /** Claude model tiers, highest first (Fable sits above Opus), then everything else as "other". */
 export type ModelTier = "fable" | "opus" | "sonnet" | "haiku" | "other";
 
@@ -44,6 +46,8 @@ export interface SessionSummary {
   /** Files touched, counted by lower-case extension without the dot ("rb": 12). */
   extensions: Record<string, number>;
   tokens: TokenCounts;
+  /** The tokens at API list prices (pricing.ts); absent when the reader didn't price them. */
+  apiCost?: CostEstimate;
   /**
    * Sub-agents this session sent out: the number of its sub-agent rows (`parentId` === this `id`)
    * in the same list. The reader and the CLI's windowing keep the two in step.
@@ -100,6 +104,10 @@ export interface ProfileTotals {
   activeDays: number;
   /** Days on which all sessions together used at least 100M tokens. */
   daysOver100MTokens: number;
+  /** What the priced tokens would cost at API list prices, sub-agents included. An estimate, not a bill. */
+  apiCostUsd: number;
+  /** Tokens on models the price table doesn't list, left out of apiCostUsd. */
+  unpricedTokens: number;
 }
 
 /** Aggregate inputs of the four AI-type axes (see classify.ts). */
@@ -402,6 +410,8 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
   const prompts: number[] = [];
   let tokens = 0;
   let cacheRead = 0;
+  let apiCostUsd = 0;
+  let unpricedTokens = 0;
   let subAgents = 0;
   let toolCalls = 0;
   let userPrompts = 0;
@@ -424,6 +434,8 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
     const used = sessionTokens(s.tokens);
     tokens += used;
     cacheRead += s.tokens.cacheRead;
+    apiCostUsd += s.apiCost?.usd ?? 0;
+    unpricedTokens += s.apiCost ? s.apiCost.unpricedTokens : used;
     toolCalls += s.toolCalls;
     assistantTurns += s.assistantTurns;
     increment(tiers, s.modelTier);
@@ -469,6 +481,8 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
       aiTurnsPerPrompt: userPrompts > 0 ? assistantTurns / userPrompts : 0,
       activeDays: days.length,
       daysOver100MTokens: [...tokensPerDay.values()].filter((t) => t >= DAY_100M).length,
+      apiCostUsd,
+      unpricedTokens,
     },
     heatmap,
     monthly,

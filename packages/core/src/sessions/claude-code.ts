@@ -206,6 +206,10 @@ interface CCUsage {
   cache_creation_input_tokens?: number;
   /** The split of `cache_creation_input_tokens` by cache lifetime. */
   cache_creation?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number };
+  /** "standard" or "fast"; fast mode is priced at twice the standard rate. */
+  speed?: string;
+  /** Where inference ran: "us" is priced 10% higher on Claude 4.6 and later. */
+  inference_geo?: string;
 }
 
 export interface CCContentBlock {

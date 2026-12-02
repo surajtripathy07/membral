@@ -58,6 +58,7 @@ export { buildProfileDocument, PROFILE_DOCUMENT_VERSION } from "./profile/docume
 export {
   agentName,
   compactNumber,
+  dollars,
   groupDigits,
   hourLabel,
   monthName,
@@ -67,6 +68,15 @@ export {
   weekdayName,
   wordNumber,
 } from "./profile/format.js";
+export type { CostEstimate, ModelPrice, RequestPricing } from "./profile/pricing.js";
+export {
+  API_PRICES_AS_OF,
+  API_PRICES_SOURCE,
+  addCost,
+  NO_COST,
+  priceOf,
+  usageCost,
+} from "./profile/pricing.js";
 export type {
   AxisInputs,
   DayCount,

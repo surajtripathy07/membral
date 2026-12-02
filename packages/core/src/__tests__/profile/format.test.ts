@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentName,
   compactNumber,
+  dollars,
   groupDigits,
   hourLabel,
   monthName,
@@ -38,6 +39,14 @@ describe("profile formatters", () => {
     expect(wordNumber(1.5e12)).toBe("1.5 trillion");
     expect(wordNumber(512)).toBe("512");
     expect(percent(0.6234)).toBe("62%");
+    expect(dollars(0.004)).toBe("<$0.01");
+    expect(dollars(0.005)).toBe("$0.01");
+    expect(dollars(9.996)).toBe("$10");
+    expect(dollars(7.456)).toBe("$7.46");
+    expect(dollars(123.6)).toBe("$124");
+    expect(dollars(9_876.2)).toBe("$9,876");
+    expect(dollars(48_250)).toBe("$48.3K");
+    expect(dollars(1_240_000)).toBe("$1.2M");
   });
 
   it("moves up a unit when the rounded value reaches 1000", () => {

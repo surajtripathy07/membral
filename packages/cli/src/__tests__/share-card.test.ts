@@ -200,6 +200,24 @@ describe("share cards", () => {
     }
   });
 
+  it("put the API-price estimate where the peak hour was, and leave the peak hour when there is none", () => {
+    const priced = (usd: number) => s("2026-03-01T23:00:00Z", { apiCost: { usd, unpricedTokens: 0 } });
+    const list = Array.from({ length: 12 }, () => priced(2.5));
+    const d = buildProfileDocument(computeProfileStats(list, "UTC"), {
+      generatedOn: "2026-11-30",
+      recentDaysLeftOut: 7,
+    });
+    const facts = cardFacts(d)!;
+    expect(facts.apiCostUsd).toBe(30);
+    expect(cardFacts(doc())!.apiCostUsd).toBe(0);
+    const without = { ...facts, apiCostUsd: 0 };
+    expect(renderWideCard(facts).rgb).not.toEqual(renderWideCard(without).rgb);
+    expect(renderStoryCard(facts).rgb).not.toEqual(renderStoryCard(without).rgb);
+    // A wide dollar figure in the last column still ends before the emblem (wide card) and the margin (story).
+    expect(64 + 2 * 215 + measure("$999K", { font: "serif", size: 54 })).toBeLessThan(840);
+    expect(88 + 2 * 300 + measure("$999K", { font: "serif", size: 72 })).toBeLessThan(1080 - 88);
+  });
+
   it("keep a long name and headline on the card", () => {
     const facts = { ...cardFacts(doc())!, name: "The Pair Programmer", headline: "x ".repeat(80) };
     expect(() => renderWideCard(facts)).not.toThrow();
