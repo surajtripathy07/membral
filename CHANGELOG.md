@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
 ### Fixed
 
 - `membral profile --days <n>` now counts back from the start of the left-out last 7 days, so the page covers n days of history. When too few sessions remain and the recent week is put back, it is added to that window and nothing older is dropped. With `--include-recent` it still counts back from today.
