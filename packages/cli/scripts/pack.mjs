@@ -163,10 +163,11 @@ function main() {
     engines: { node: pkgSrc.engines?.node ?? ">=22.5.0" },
     bin: pkgSrc.bin,
     main: pkgSrc.main,
-    files: ["dist"],
+    files: ["dist", "FONT-LICENSES.txt"],
   };
   writeFileSync(join(stage, "package.json"), `${JSON.stringify(pkgOut, null, 2)}\n`);
   copyFileSync(join(REPO_ROOT, "LICENSE"), join(stage, "LICENSE"));
+  copyFileSync(join(CLI_DIR, "FONT-LICENSES.txt"), join(stage, "FONT-LICENSES.txt"));
 
   // 4. `npm pack` the staging dir straight to OUT's directory, then rename
   //    npm's own `<name>-<version>.tgz` output to the requested path.

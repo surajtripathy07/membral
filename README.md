@@ -13,6 +13,22 @@ saved ChatGPT and Claude.ai chats over MCP.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![membral MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/surajtripathy07/membral/badges/score.svg)](https://glama.ai/mcp/servers/surajtripathy07/membral)
 
+## Your AI type, in one command
+
+```sh
+npx membral profile
+```
+
+It reads this machine's Claude Code and opencode logs, counts only, and writes your AI profile: your AI type (one of
+[16](https://membral.me/types)), token tier, badges and busiest hours, as one HTML page plus `card.png` and `story.png`
+to post. It needs no account and nothing leaves your machine. Add `--year 2026` for your 2026 with AI agents.
+
+![A sample share card with made-up numbers: OTDR, The Director](docs/images/profile-card.png)
+
+Each type has its own colour and emblem, one tile per letter:
+
+![All sixteen AI types as share cards, with made-up numbers](docs/images/ai-types.png)
+
 ## How it fits together
 
 ```mermaid

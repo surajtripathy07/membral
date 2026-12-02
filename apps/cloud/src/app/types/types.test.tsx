@@ -55,6 +55,7 @@ describe("/types/[code] pages", () => {
       expect(html).toContain(`href="${typePath(prev.code)}" rel="prev"`);
       expect(html).toContain(`href="${typePath(next.code)}" rel="next"`);
       expect(html).toContain('href="/types"');
+      expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">Star it on GitHub</a>');
       for (const l of lettersOf(t.code)) {
         expect(html).toContain(l.side.name);
         expect(html).toContain(`href="${typePath(l.flip.code)}"`);
@@ -112,6 +113,7 @@ describe("/types index", () => {
       expect(html).toContain(t.name);
     }
     expect(html).toContain(PROFILE_COMMAND);
+    expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">Star it on GitHub</a>');
   });
 
   it("has a canonical URL and share metadata", () => {

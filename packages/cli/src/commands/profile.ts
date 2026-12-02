@@ -1,13 +1,14 @@
 // `membral profile` — builds a public "AI profile" page from this machine's
 // coding-agent logs: no account, no login, no setup, no network. Writes a
-// self-contained index.html and a versioned profile.json (counts, shares and
-// the AI type only) to ~/.membral/profile, or --out.
+// self-contained index.html, a versioned profile.json (counts, shares and
+// the AI type only) and two share images, card.png and story.png, to
+// ~/.membral/profile, or --out.
 //
 // The import chain stays local on purpose: args, help, the profile reader
 // (fs + the session parsers) and the page renderer. Nothing here reads
 // credentials or builds an API client; a test walks the graph to keep it so.
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -20,8 +21,9 @@ import {
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
 import { HELP } from "../help.js";
-import { renderProfilePage } from "../profile-page.js";
+import { REPO_URL, renderProfilePage } from "../profile-page.js";
 import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
+import { renderShareCards } from "../share-card.js";
 import type { Command } from "./types.js";
 
 /** By default the last week is left out, so a public page can't show where someone is today. */
@@ -48,6 +50,8 @@ export interface ProfileOptions {
   handle?: string;
   timeZone: string;
   days?: number;
+  /** A calendar year in timeZone: the page becomes "my <year> with AI agents". */
+  year?: number;
   includeRecent: boolean;
   open: boolean;
   json: boolean;
@@ -86,15 +90,21 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
   if (days !== undefined && (!Number.isInteger(days) || days < 1)) {
     return { error: "--days must be a whole number of days, 1 or more" };
   }
-  for (const key of ["out", "name", "handle", "tz", "days", "root", "opencode-root"]) {
+  for (const key of ["out", "name", "handle", "tz", "days", "year", "root", "opencode-root"]) {
     if (flags[key] === true) return { error: `--${key} needs a value` };
   }
+  const yearFlag = stringFlag(flags, "year");
+  if (yearFlag !== undefined && !/^(19|20|21)\d\d$/.test(yearFlag)) {
+    return { error: "--year must be a four-digit year, e.g. 2026" };
+  }
+  if (yearFlag !== undefined && days !== undefined) return { error: "--year and --days can't be used together" };
   return {
     out: resolve(stringFlag(flags, "out") ?? defaultProfileDir()),
     name,
     handle,
     timeZone,
     days,
+    year: yearFlag === undefined ? undefined : Number(yearFlag),
     includeRecent: flags["include-recent"] === true,
     open: flags.open === true,
     json: flags.json === true,
@@ -145,19 +155,53 @@ function startsAtOrAfter(s: SessionSummary, toMs: number | undefined): boolean {
   return !Number.isNaN(at) && at >= toMs;
 }
 
-/** Applies --days and the recent-week rule. */
+/** Milliseconds between UTC and the wall clock of timeZone at `ms` (positive east of UTC). */
+function zoneOffsetMs(ms: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/** The instant 1 January of `year` begins in timeZone. */
+export function startOfYearMs(year: number, timeZone: string): number {
+  const wall = Date.UTC(year, 0, 1);
+  let at = wall - zoneOffsetMs(wall, timeZone);
+  at = wall - zoneOffsetMs(at, timeZone);
+  return at;
+}
+
+/** Applies --days or --year, and the recent-week rule. */
 export function windowSessions(
   all: readonly SessionSummary[],
-  opts: { nowMs: number; days?: number; includeRecent: boolean },
+  opts: { nowMs: number; days?: number; year?: { fromMs: number; toMs: number }; includeRecent: boolean },
 ): WindowedSessions {
-  const fromMs = opts.days === undefined ? undefined : opts.nowMs - opts.days * DAY_MS;
+  const fromMs = opts.year?.fromMs ?? (opts.days === undefined ? undefined : opts.nowMs - opts.days * DAY_MS);
+  const endMs = opts.year?.toMs;
+  const cutMs = opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
+  if (endMs !== undefined && endMs <= cutMs) {
+    return { ...keepWindow(all, fromMs, endMs), recentDaysLeftOut: 0, recentFallback: false };
+  }
   if (!opts.includeRecent) {
-    const older = keepWindow(all, fromMs, opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS);
+    const older = keepWindow(all, fromMs, cutMs);
     if (older.topLevel >= MIN_TOP_LEVEL_SESSIONS) {
-      return { ...older, recentDaysLeftOut: RECENT_DAYS_LEFT_OUT, recentFallback: false };
+      const left =
+        endMs === undefined
+          ? RECENT_DAYS_LEFT_OUT
+          : Math.min(RECENT_DAYS_LEFT_OUT, Math.ceil((endMs - cutMs) / DAY_MS));
+      return { ...older, recentDaysLeftOut: left, recentFallback: false };
     }
   }
-  const every = keepWindow(all, fromMs, undefined);
+  const every = keepWindow(all, fromMs, endMs);
   return { ...every, recentDaysLeftOut: 0, recentFallback: !opts.includeRecent };
 }
 
@@ -194,8 +238,12 @@ export function recentFallbackNotice(): string {
   return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
 }
 
-/** The 3-4 friendly lines printed after the page is written. */
-export function summaryLines(doc: ProfileDocument, htmlPath: string): string[] {
+/** The friendly lines printed after the page is written; `images` when the share images were written too. */
+export function summaryLines(
+  doc: ProfileDocument,
+  htmlPath: string,
+  images?: { card: string; story: string },
+): string[] {
   const lines: string[] = [];
   const c = doc.classification;
   const type = c.status === "classified" ? getAiType(c.code) : undefined;
@@ -207,8 +255,10 @@ export function summaryLines(doc: ProfileDocument, htmlPath: string): string[] {
     );
   }
   lines.push(`Your page: ${htmlPath} (with profile.json next to it)`);
+  if (images) lines.push(`Images to post: ${images.card} (1200x630) and ${images.story} (1080x1920, for stories)`);
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
+  lines.push(`Membral is open source. If you liked this, a star helps: ${REPO_URL}`);
   return lines;
 }
 
@@ -229,16 +279,23 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
     warn: (m) => error(`  ! ${m}`),
   });
+  const year =
+    opts.year === undefined
+      ? undefined
+      : { fromMs: startOfYearMs(opts.year, opts.timeZone), toMs: startOfYearMs(opts.year + 1, opts.timeZone) };
   const windowed = windowSessions(result.sessions, {
     nowMs: now.getTime(),
     days: opts.days,
+    year,
     includeRecent: opts.includeRecent,
   });
   if (windowed.topLevel === 0) {
     error(
-      opts.days === undefined
-        ? "No Claude Code or opencode sessions found on this machine yet, so there is nothing to show."
-        : `No Claude Code or opencode sessions in the last ${opts.days} days, so there is nothing to show.`,
+      opts.year !== undefined
+        ? `No Claude Code or opencode sessions in ${opts.year}, so there is nothing to show.`
+        : opts.days === undefined
+          ? "No Claude Code or opencode sessions found on this machine yet, so there is nothing to show."
+          : `No Claude Code or opencode sessions in the last ${opts.days} days, so there is nothing to show.`,
     );
     return 1;
   }
@@ -249,6 +306,7 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     displayName: opts.name,
     handle: opts.handle,
     days: opts.days,
+    year: opts.year,
     recentDaysLeftOut: windowed.recentDaysLeftOut,
   });
   const json = `${JSON.stringify(doc, null, 2)}\n`;
@@ -256,13 +314,24 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   mkdirSync(opts.out, { recursive: true });
   writeFileSync(htmlPath, renderProfilePage(doc));
   writeFileSync(join(opts.out, "profile.json"), json);
+  const cards = renderShareCards(doc);
+  const cardPath = join(opts.out, "card.png");
+  const storyPath = join(opts.out, "story.png");
+  const images = cards ? { card: cardPath, story: storyPath } : undefined;
+  if (cards) {
+    writeFileSync(cardPath, cards.card);
+    writeFileSync(storyPath, cards.story);
+  } else {
+    rmSync(cardPath, { force: true });
+    rmSync(storyPath, { force: true });
+  }
 
   // On stderr, so it reaches the person with --json too and stdout stays pure JSON.
   if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    for (const line of summaryLines(doc, htmlPath)) log(line);
+    for (const line of summaryLines(doc, htmlPath, images)) log(line);
   }
   if (opts.open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;

@@ -1,4 +1,5 @@
 import { AI_AXES, AI_TYPES, type AiType, getAiType } from "@membral/core";
+import { REPO_URL } from "../_landing/content";
 import { InstallBlock } from "../_landing/install-block";
 import { FIND_TYPE, lettersOf, neighbours, PROFILE_COMMAND, TYPE_PAGE, TYPES_PAGE, typePath } from "./content";
 import s from "./types.module.css";
@@ -107,6 +108,9 @@ export function FindYourType({ last = false }: { last?: boolean }) {
             copied={FIND_TYPE.copied}
             note={FIND_TYPE.note}
           />
+          <p className={s.star}>
+            {FIND_TYPE.starLead} <a href={REPO_URL}>{FIND_TYPE.starLink}</a> {FIND_TYPE.starAfter}
+          </p>
         </div>
       </div>
     </section>

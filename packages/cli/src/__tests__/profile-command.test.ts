@@ -12,6 +12,7 @@ import {
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
   runProfile,
+  startOfYearMs,
   summaryLines,
   windowSessions,
 } from "../commands/profile.js";
@@ -88,9 +89,29 @@ describe("parseProfileOptions", () => {
     [["--handle", "<script>"], /--handle/],
     [["--name", "x".repeat(61)], /--name/],
     [["--out"], /--out needs a value/],
+    [["--year"], /--year needs a value/],
+    [["--year", "26"], /four-digit year/],
+    [["--year", "2026.5"], /four-digit year/],
+    [["--year", "2026", "--days", "30"], /can't be used together/],
   ])("rejects %j", (argv, message) => {
     const opts = parse(argv as string[]);
     expect("error" in opts && opts.error).toMatch(message as RegExp);
+  });
+});
+
+describe("--year", () => {
+  it("reads a four-digit year", () => {
+    const opts = parseProfileOptions(parseFlags(["--year", "2026"]));
+    expect("error" in opts ? opts.error : opts.year).toBe(2026);
+  });
+
+  it.each([
+    ["UTC", "2026-01-01T00:00:00.000Z"],
+    ["Asia/Kolkata", "2025-12-31T18:30:00.000Z"],
+    ["America/New_York", "2026-01-01T05:00:00.000Z"],
+    ["Pacific/Auckland", "2025-12-31T11:00:00.000Z"],
+  ])("starts 2026 at local midnight in %s", (zone, iso) => {
+    expect(new Date(startOfYearMs(2026, zone)).toISOString()).toBe(iso);
   });
 });
 
@@ -173,6 +194,38 @@ describe("windowSessions", () => {
     expect(recentYear.topLevel).toBe(11);
   });
 
+  it("--year keeps only that year, and still leaves out the last 7 days of the current one", () => {
+    const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
+    const lastYear = summary(0, { id: "last-year", startedAt: "2025-12-31T23:30:00Z" });
+    const w = windowSessions([...ten, summary(2, { id: "recent" }), lastYear], {
+      nowMs: NOW.getTime(),
+      year,
+      includeRecent: false,
+    });
+    expect(w.topLevel).toBe(10);
+    expect(w.sessions.map((s) => s.id)).not.toContain("last-year");
+    expect(w.sessions.map((s) => s.id)).not.toContain("recent");
+    expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
+  });
+
+  it("--year reports only the days of the year that were cut, when the year ended inside the last week", () => {
+    const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
+    const w = windowSessions(
+      Array.from({ length: 10 }, (_, i) => summary(10 + i)),
+      { nowMs: Date.UTC(2027, 0, 3), year, includeRecent: false },
+    );
+    expect(w.recentDaysLeftOut).toBe(5);
+  });
+
+  it("--year for a year that is over keeps all of it, with no recent days left out", () => {
+    const year = { fromMs: Date.UTC(2025, 0, 1), toMs: Date.UTC(2026, 0, 1) };
+    const nye = summary(0, { startedAt: "2025-12-31T23:30:00Z" });
+    const w = windowSessions([...ten, nye], { nowMs: Date.UTC(2026, 0, 20), year, includeRecent: false });
+    expect(w.topLevel).toBe(1);
+    expect(w.recentDaysLeftOut).toBe(0);
+    expect(w.recentFallback).toBe(false);
+  });
+
   it("drops sessions with an unreadable start time", () => {
     const w = windowSessions([summary(20, { startedAt: "nope" })], { nowMs: NOW.getTime(), includeRecent: true });
     expect(w.topLevel).toBe(0);
@@ -229,8 +282,19 @@ describe("runProfile", () => {
     expect(html).not.toContain("membral.me/@");
     expect(logs[0]).toMatch(/^You're [OH][BT][DL][SR] · The /);
     expect(logs.some((l) => l.includes(join(out, "index.html")))).toBe(true);
-    expect(logs.at(-1)).toBe("Nothing left this machine: counts only, read from your local agent logs.");
-    expect(logs.length).toBeLessThanOrEqual(4);
+    expect(logs.some((l) => l.includes(join(out, "card.png")) && l.includes(join(out, "story.png")))).toBe(true);
+    expect(logs.at(-1)).toBe(
+      "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
+    );
+    expect(logs.length).toBeLessThanOrEqual(6);
+    for (const [file, width, height] of [
+      ["card.png", 1200, 630],
+      ["story.png", 1080, 1920],
+    ] as const) {
+      const png = readFileSync(join(out, file));
+      expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
+    }
     expect(fetchSpy).not.toHaveBeenCalled();
     for (const secret of FIXTURE_SECRETS) {
       expect(html).not.toContain(secret);
@@ -288,6 +352,32 @@ describe("runProfile", () => {
     const html = readFileSync(join(out, "index.html"), "utf8");
     expect(html).toContain("My AI type: not enough sessions yet");
     expect(html).toContain("My AI profile");
+    expect(existsSync(join(out, "card.png"))).toBe(false);
+    expect(logs.some((l) => l.startsWith("Images to post"))).toBe(false);
+  });
+
+  it("removes the images an earlier run left when this run has no AI type", async () => {
+    writeDailySessions(root, NOW, 12, 400);
+    writeDailySessions(root, NOW, 3, 10);
+    expect(await run([])).toBe(0);
+    expect(existsSync(join(out, "card.png"))).toBe(true);
+    expect(existsSync(join(out, "story.png"))).toBe(true);
+    expect(await run(["--year", "2026"])).toBe(0);
+    expect(JSON.parse(readFileSync(join(out, "profile.json"), "utf8")).classification.status).toBe("not-enough-data");
+    expect(existsSync(join(out, "card.png"))).toBe(false);
+    expect(existsSync(join(out, "story.png"))).toBe(false);
+  });
+
+  it("--year makes the page about that year and leaves the rest of history out", async () => {
+    writeDailySessions(root, NOW, 12, 10);
+    writeDailySessions(root, NOW, 3, 400);
+    expect(await run(["--year", "2026"])).toBe(0);
+    const doc = JSON.parse(readFileSync(join(out, "profile.json"), "utf8"));
+    expect(doc.window).toEqual({ year: 2026, recentDaysLeftOut: 7 });
+    expect(doc.stats.totals.topLevelSessions).toBe(12);
+    expect(readFileSync(join(out, "index.html"), "utf8")).toContain("<title>My 2026 with AI agents: ");
+    expect(await run(["--year", "2024"])).toBe(1);
+    expect(errors.at(-1)).toBe("No Claude Code or opencode sessions in 2024, so there is nothing to show.");
   });
 
   it("--json prints profile.json to stdout instead of the friendly lines", async () => {
@@ -336,13 +426,16 @@ describe("summaryLines", () => {
     const doc = {
       classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
     } as unknown as Parameters<typeof summaryLines>[0];
-    const lines = summaryLines(doc, "/p/index.html");
+    const lines = summaryLines(doc, "/p/index.html", { card: "/p/card.png", story: "/p/story.png" });
     expect(lines).toEqual([
       "You're HTLR · The Explorer: I explore with AI every day, one question at a time.",
       "Your page: /p/index.html (with profile.json next to it)",
+      "Images to post: /p/card.png (1200x630) and /p/story.png (1080x1920, for stories)",
       "Host it anywhere: it is one file with no scripts and no outside requests.",
       "Nothing left this machine: counts only, read from your local agent logs.",
+      "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     ]);
+    expect(summaryLines(doc, "/p/index.html").some((l) => l.startsWith("Images to post"))).toBe(false);
   });
 });
 

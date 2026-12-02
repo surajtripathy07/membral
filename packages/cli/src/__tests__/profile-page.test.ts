@@ -58,6 +58,15 @@ describe("esc", () => {
 });
 
 describe("renderProfilePage", () => {
+  it("says when the history starts, except on a --year page where the window starts it", () => {
+    const stats = computeProfileStats(sessions(), "UTC");
+    const base = { generatedOn: "2026-11-30", recentDaysLeftOut: 7 };
+    expect(renderProfilePage(buildProfileDocument(stats, base))).toContain("using AI agents since");
+    expect(renderProfilePage(buildProfileDocument(stats, { ...base, year: 2026 }))).not.toContain(
+      "using AI agents since",
+    );
+  });
+
   it("renders a classified profile like the membral.me mock-up, all inline", () => {
     const html = renderProfilePage(doc({ displayName: "Ada Example", handle: "ada" }));
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
@@ -77,7 +86,10 @@ describe("renderProfilePage", () => {
     expect(html).toContain("prefers-color-scheme:dark");
     // Self-contained: no scripts, no stylesheets or fonts from elsewhere, no images.
     expect(html).not.toMatch(/<script|<link|@import|<img|url\(/i);
-    for (const url of html.match(/https?:\/\/[^\s"'<)]+/g) ?? []) expect(url).toMatch(/^https:\/\/membral\.me(\/|$)/);
+    for (const url of html.match(/https?:\/\/[^\s"'<)]+/g) ?? []) {
+      expect(url).toMatch(/^https:\/\/(membral\.me(\/|$)|github\.com\/surajtripathy07\/membral$)/);
+    }
+    expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">star it on GitHub</a>');
   });
 
   it("says My AI profile and shows no handle when none is given", () => {
@@ -99,6 +111,15 @@ describe("renderProfilePage", () => {
     expect(html).toContain("so far there are 3");
     expect(html).toContain("<h1>I build with AI agents</h1>");
     expect(html).not.toContain('class="t me"');
+  });
+
+  it("says in the year, not so far, for an unclassified --year page", () => {
+    const stats = computeProfileStats(sessions().slice(0, 6), "UTC");
+    const base = { generatedOn: "2026-11-30", recentDaysLeftOut: 7 };
+    const year = renderProfilePage(buildProfileDocument(stats, { ...base, year: 2025 }));
+    expect(year).toContain("in 2025");
+    expect(year).not.toContain("so far");
+    expect(renderProfilePage(buildProfileDocument(stats, base))).toContain("so far");
   });
 
   it("handles a profile with no token counts and a long history", () => {
