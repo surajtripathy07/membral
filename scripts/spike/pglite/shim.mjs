@@ -194,7 +194,7 @@ export function createShim(rootDb, { base = '/rest/v1', jwtSecret } = {}) {
       const body = JSON.parse((await req.text()) || 'null');
       const returning = prefer.return === 'representation';
       const retCols = (await projection(table, 'w', sel, [], '')).cols.join(', ');
-      const wrap = (stmt) => `with w0 as (${stmt}) select coalesce(json_agg(r), '[]'::json) as d from (select ${retCols.replace(/\bw\./g, 'w.')} from w0 w) r`;
+      const wrap = (stmt) => `with w0 as (${stmt}) select coalesce(json_agg(r), '[]'::json) as d from (select ${retCols} from w0 w) r`;
       let stmt;
       if (method === 'POST') {
         const rowsIn = Array.isArray(body) ? body : [body]; if (!rowsIn.length) return json(201, []);

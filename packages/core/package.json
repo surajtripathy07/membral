@@ -11,6 +11,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./text-scan": {
+      "import": "./dist/text-scan.js",
+      "types": "./dist/text-scan.d.ts"
     }
   },
   "files": [

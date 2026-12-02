@@ -244,8 +244,19 @@ export function TurnAnchorScroll({ turn = null }: { turn?: number | null } = {})
  * to be shown before starting (and before its 20 s budget). Pure string, testable.
  */
 export function preHydrationRevealScript(turn: number | null): string {
-  const fallback = turn === null ? "''" : JSON.stringify(`turn-${turn}`);
+  const fallback = turn === null ? "''" : scriptStringLiteral(`turn-${turn}`);
   return `(function(){try{var h=location.hash.slice(1),id=h?decodeURIComponent(h):${fallback};if(!id)return;var t0,moved=false,mv=function(){moved=true};["wheel","touchstart","keydown","pointerdown"].forEach(function(n){addEventListener(n,mv,{passive:true,once:true})});function go(){t0=Date.now();tick()}if(document.visibilityState==="hidden"){var v=function(){if(document.visibilityState!=="hidden"){document.removeEventListener("visibilitychange",v);go()}};document.addEventListener("visibilitychange",v)}else go();function tick(){var e=document.getElementById(id),live=!!e;for(var p=e;live&&p;p=p.parentElement){if(p.hasAttribute&&p.hasAttribute("hidden"))live=false}if(live&&e.isConnected){for(var q=e.parentElement;q;q=q.parentElement){if(q.tagName==="DETAILS")q.open=true}var ds=e.querySelectorAll?e.querySelectorAll("details"):[];for(var i=0;i<ds.length;i++)ds[i].open=true;if(!moved)e.scrollIntoView({block:"start"});return}if(Date.now()-t0<20000)setTimeout(tick,50)}}catch(_){}})();`;
+}
+
+/**
+ * A JS string literal that is safe inside an inline `<script>`: JSON.stringify alone leaves
+ * `</script>`, `<!--` and the U+2028/U+2029 line separators as they are.
+ */
+export function scriptStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(
+    /[<>/\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }
 
 /** Server-rendered companion of TurnAnchorScroll: the pre-hydration reveal as an inline script. */

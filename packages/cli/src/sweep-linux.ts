@@ -101,9 +101,13 @@ function systemdQuote(arg: string): string {
   return `"${escaped}"`;
 }
 
-/** POSIX sh single quotes; `%` escaped because cron turns a bare `%` into a newline. */
+/**
+ * POSIX sh single quotes for a crontab line. Cron turns a bare `%` into a newline and `\%` into `%`,
+ * so each `%` sits between quoted runs as `\%`: inside the quotes, a backslash just before it in
+ * the argument would pair with the escape and leave the `%` bare.
+ */
 function shQuote(arg: string): string {
-  return `'${arg.replace(/'/g, `'\\''`)}'`.replace(/%/g, "\\%");
+  return `'${arg.replace(/'/g, `'\\''`).replace(/%/g, `'\\%'`)}'`;
 }
 
 export function buildSweepService(invocation: CliInvocation, logPath: string): string {

@@ -13,7 +13,7 @@ import {
   sweepPlistPath,
   uninstallSweepAgent,
 } from "../sweep-command.js";
-import { buildCronEntry, buildSweepService, systemdUnitDir, withCronEntry } from "../sweep-linux.js";
+import { buildCronEntry, buildSweepService, CRON_MARKER, systemdUnitDir, withCronEntry } from "../sweep-linux.js";
 
 // Expected `importFn` calls derive from the parser registry, in its order,
 // rather than a hardcoded harness list (#288).
@@ -533,6 +533,19 @@ describe("inspectSweepJob: can the installed job still run?", () => {
       expect(await inspectSweepJob({ home, platform: "linux", run: bare.run, exists: () => false })).toContain(
         "is not on the job's PATH",
       );
+    });
+
+    it("cron: reads back paths with `%`, a backslash before `%`, and quotes, in both entry formats", async () => {
+      const odd = ["/opt/100%/node", "/opt/a\\%b/it's/index.js"];
+      const paths = new Set(odd);
+      const exists = (p: string) => paths.has(p);
+      const current = fake({ crontab: withCronEntry("", buildCronEntry({ argv: odd }, "/l/50%/sweep.log")) });
+      expect(await inspectSweepJob({ home, platform: "linux", run: current.run, exists })).toBeNull();
+      // Entries written before `%` moved outside the quotes keep `\%` inside them.
+      const older =
+        `${CRON_MARKER}\n` +
+        "*/20 * * * * PATH='/opt/100\\%:/usr/bin' '/opt/100\\%/node' 'sweep' >> '/l/sweep.log' 2>&1\n";
+      expect(await inspectSweepJob({ home, platform: "linux", run: fake({ crontab: older }).run, exists })).toBeNull();
     });
   });
 });

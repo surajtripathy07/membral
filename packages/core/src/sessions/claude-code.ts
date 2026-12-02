@@ -3,6 +3,7 @@
 // per line. `detect()` walks the filesystem; `parse()` is pure (no fs/network).
 
 import { createHash } from "node:crypto";
+import { replaceSpans } from "../text-scan.js";
 import {
   actionFromPastedText,
   assignActions,
@@ -42,7 +43,8 @@ const COMMAND_CAVEAT = /^\s*<local-command-caveat>/;
  * `<pasted_content id="c71c">…</pasted_content id="c71c">`. The span is text
  * the owner pasted, not wrote (a page, a log, another tool's output).
  */
-const PASTED_SPAN = /<pasted_content(?:\s+id="([^"]*)")?\s*>([\s\S]*?)<\/pasted_content(?:\s+id="[^"]*")?\s*>/g;
+const PASTED_OPEN = /<pasted_content(?:\s+id="[^"]*")?\s*>/g;
+const PASTED_CLOSE = /<\/pasted_content(?:\s+id="[^"]*")?\s*>/g;
 
 /**
  * The prompt with every pasted span removed — the owner's own words only — or
@@ -51,14 +53,15 @@ const PASTED_SPAN = /<pasted_content(?:\s+id="([^"]*)")?\s*>([\s\S]*?)<\/pasted_
  */
 export function ownerTextOf(content: string): string | undefined {
   let stripped = stripHarnessContext(content);
-  if (stripped.includes("<pasted_content")) stripped = stripped.replace(PASTED_SPAN, " ");
+  if (stripped.includes("<pasted_content")) stripped = replaceSpans(stripped, PASTED_OPEN, PASTED_CLOSE, () => " ");
   return stripped === content ? undefined : stripped;
 }
 
 /** A harness-injected `<system-reminder>` block inside a prompt (hook context, reminders); an unclosed one runs to the end. */
 // Review B3 (structural only): a whole block on its own lines, closing tag present. An unclosed tag,
 // or a tag quoted inline in the owner's sentence, is the owner's text and stays.
-const SYSTEM_REMINDER_SPAN = /(^|\n)[ \t]*<system-reminder>[\s\S]*?<\/system-reminder>[ \t]*(?=\n|$)/g;
+const SYSTEM_REMINDER_OPEN = /(^|\n)[ \t]*<system-reminder>/g;
+const SYSTEM_REMINDER_CLOSE = /<\/system-reminder>[ \t]*(?=\n|$)/g;
 /**
  * The Membral context card a harness prepended to the prompt (the bridge-era
  * runner, and any SessionStart context echoed into the prompt): it opens with
@@ -78,7 +81,9 @@ const MEMBRAL_CARD_HANDOVER = /^User's message:[ \t]*$/m;
  * no title and no owner quote may come from what this removes.
  */
 export function stripHarnessContext(content: string): string {
-  let out = content.includes("<system-reminder>") ? content.replace(SYSTEM_REMINDER_SPAN, "$1") : content;
+  let out = content.includes("<system-reminder>")
+    ? replaceSpans(content, SYSTEM_REMINDER_OPEN, SYSTEM_REMINDER_CLOSE, (open) => open[1])
+    : content;
   // Review B3: the card is stripped only when the injection's whole structure is there — its
   // opening section heading AND the `User's message:` handover. A heading alone is the owner's.
   if (MEMBRAL_CARD_HEADING.test(out)) {

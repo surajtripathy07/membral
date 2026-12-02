@@ -22,7 +22,15 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
   };
 }
 
-const text = (html: string) => html.replace(/<[^>]+>/g, "");
+// Repeated until stable so a tag split by another tag can't survive one pass.
+const text = (html: string) => {
+  let out = html;
+  for (let prev = ""; out !== prev; ) {
+    prev = out;
+    out = out.replace(/<[^>]+>/g, "");
+  }
+  return out;
+};
 
 describe("SessionRefsLine", () => {
   it("renders nothing without refs", () => {

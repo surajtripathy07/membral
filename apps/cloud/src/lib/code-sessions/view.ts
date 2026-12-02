@@ -7,6 +7,8 @@
 // renders. Nothing here touches the network or a Supabase client, so it's
 // covered by plain vitest unit tests instead of an e2e harness (CLAUDE.md
 // testing conventions: most dashboard logic tests live at lib level).
+// The text-scan entry point has no Node imports, so this file stays safe for client components.
+import { replaceSpans } from "@membral/core/text-scan";
 import { formatDateOnlyUtc } from "@/lib/format/dates";
 import type { CodeProjectRollup, RollupStatus } from "./rollup";
 import { readTurnObserved, type TurnAction } from "./turn-actions";
@@ -112,11 +114,13 @@ const MAX_TITLE_FALLBACK_CHARS = 80;
  * only a paste). Callers that have the turn's stored `ownerText` pass it
  * instead — it is already the prompt with the spans removed.
  */
-const PASTED_SPAN = /<pasted_content(?:\s+id="[^"]*")?\s*>[\s\S]*?<\/pasted_content(?:\s+id="[^"]*")?\s*>/g;
+const PASTED_OPEN = /<pasted_content(?:\s+id="[^"]*")?\s*>/g;
+const PASTED_CLOSE = /<\/pasted_content(?:\s+id="[^"]*")?\s*>/g;
 /** v4 item 4 — mirrors packages/core claude-code.ts `stripHarnessContext` for rows stored before it. */
 // Review B3 (structural only): a whole block on its own lines, closing tag present. An unclosed tag,
 // or a tag quoted inline in the owner's sentence, is the owner's text and stays.
-const SYSTEM_REMINDER_SPAN = /(^|\n)[ \t]*<system-reminder>[\s\S]*?<\/system-reminder>[ \t]*(?=\n|$)/g;
+const SYSTEM_REMINDER_OPEN = /(^|\n)[ \t]*<system-reminder>/g;
+const SYSTEM_REMINDER_CLOSE = /<\/system-reminder>[ \t]*(?=\n|$)/g;
 const MEMBRAL_CARD_HEADING =
   /^\s*## (?:About this user|Relevant memory|Related conversations|Code projects|What Membral knows)\b/;
 const MEMBRAL_CARD_HANDOVER = /^User's message:[ \t]*$/m;
@@ -128,7 +132,9 @@ const MEMBRAL_CARD_HANDOVER = /^User's message:[ \t]*$/m;
  * owner prose. Returns `text` itself when nothing was injected.
  */
 export function stripHarnessContext(text: string): string {
-  let out = text.includes("<system-reminder>") ? text.replace(SYSTEM_REMINDER_SPAN, "$1") : text;
+  let out = text.includes("<system-reminder>")
+    ? replaceSpans(text, SYSTEM_REMINDER_OPEN, SYSTEM_REMINDER_CLOSE, (open) => open[1])
+    : text;
   // Review B3: the card is stripped only when the injection's whole structure is there — its
   // opening section heading AND the `User's message:` handover. A heading alone is the owner's.
   if (MEMBRAL_CARD_HEADING.test(out)) {
@@ -141,7 +147,7 @@ export function stripHarnessContext(text: string): string {
 export function titleSourceText(text: string, ownerText?: string | null): string {
   const source = stripHarnessContext(typeof ownerText === "string" ? ownerText : text);
   if (!source.includes("<pasted_content")) return source;
-  const stripped = source.replace(PASTED_SPAN, " ");
+  const stripped = replaceSpans(source, PASTED_OPEN, PASTED_CLOSE, () => " ");
   const open = stripped.indexOf("<pasted_content");
   return open === -1 ? stripped : stripped.slice(0, open);
 }
@@ -826,9 +832,27 @@ export function parentBreadcrumbLabel(input: SessionPageTitleInput & { firstProm
   return sessionPageTitle(input);
 }
 
+// Browsers also end a comment at `--!>`.
+const HTML_COMMENT_CLOSE = /--!?>/g;
+
 /** Display-only: drop HTML comments (e.g. an opencode plugin's `<!-- OMO_INTERNAL_INITIATOR -->` marker) from prompt text; the stored text is unchanged. */
 export function stripHtmlComments(text: string): string {
-  return text.replace(/<!--[\s\S]*?-->/g, "").trim();
+  // One pass, keeping the output as a stack: whenever the kept text ends in `<!--`, that opening and
+  // everything up to the next closer go. Removing a comment can join `<!` and `--` into a new opening,
+  // and the stack sees it the moment it forms, so no comment survives and the work stays linear.
+  const kept: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    kept.push(text[i]);
+    const n = kept.length;
+    if (n >= 4 && kept[n - 1] === "-" && kept[n - 2] === "-" && kept[n - 3] === "!" && kept[n - 4] === "<") {
+      HTML_COMMENT_CLOSE.lastIndex = i + 1;
+      const close = HTML_COMMENT_CLOSE.exec(text);
+      if (!close) return (kept.join("") + text.slice(i + 1)).trim();
+      kept.length = n - 4;
+      i = close.index + close[0].length - 1;
+    }
+  }
+  return kept.join("").trim();
 }
 
 /** Header turn-count line. A sub-agent session's one "user" prompt was written by the parent agent, not the person — never count it as "yours". */

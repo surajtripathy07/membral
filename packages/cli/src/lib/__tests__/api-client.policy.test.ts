@@ -379,7 +379,7 @@ describe("env-key fallback", () => {
       const c = client(f, { credentials: { ...creds("env"), apiUrlSource: src } });
       expect(await c.call("preamble")).toMatchObject({ kind: "auth", status: 401, fellBack: false });
     }
-    expect(f.mock.calls.every((c) => String(c[0]).startsWith(URL_A))).toBe(true);
+    expect(f.mock.calls.every((c) => new URL(String(c[0])).origin === URL_A)).toBe(true);
     expect(keysSent(f)).not.toContain(`Bearer ${CREDS_KEY}`);
   });
 

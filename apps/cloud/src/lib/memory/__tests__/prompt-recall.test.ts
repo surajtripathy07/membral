@@ -1698,12 +1698,12 @@ describe("line_max: legacy and new clients", () => {
   it("a legacy request (no line_max) never yields a line over 420 or a half URL for a 500-char record", () => {
     const line = renderPromptRecallLine(r500, NOW.getTime());
     expect(line.length).toBeLessThanOrEqual(420);
-    expect(line.includes("→") ? line.includes(url) : true).toBe(true);
+    if (line.includes("→")) expect(line).toContain(` → ${url}`);
     expect(line).toMatch(/… \(open: abcd1234\)$/);
     // A 300-char record with a URL fits whole by dropping the URL, never by slicing it.
     const mid = renderPromptRecallLine({ ...r500, text: r500.text.slice(0, 300) }, NOW.getTime());
     expect(mid.length).toBeLessThanOrEqual(420);
-    expect(mid.includes("→") ? mid.includes(url) : true).toBe(true);
+    if (mid.includes("→")) expect(mid).toContain(` → ${url}`);
   });
 
   it("the word-boundary cut never splits a surrogate pair", () => {
