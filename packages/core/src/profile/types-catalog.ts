@@ -177,7 +177,8 @@ export const AI_TYPES: readonly AiType[] = [
     name: "The Editor",
     headline: "I talk with my AI agents all day and ship every day.",
     tagline: "Delegates to deep-model agents while staying in conversation, at a steady daily pace.",
-    persona: "An editor-in-chief: talks with every writer, sends drafts back with notes, and ships an edition every day.",
+    persona:
+      "An editor-in-chief: talks with every writer, sends drafts back with notes, and ships an edition every day.",
     howYouWork:
       "You stay in the conversation and give lots of notes while agents do the parallel work. You show up daily and keep the quality bar high.",
     strengths: ["High quality through close editing", "Consistent daily progress", "Good feedback loops with agents"],
