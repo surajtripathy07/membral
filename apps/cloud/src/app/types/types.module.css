@@ -1,7 +1,8 @@
 /* /types and /types/[code]. The tokens (--l-*) and fonts come from the `.landing` scope in globals.css, which wraps
    the page through PageShell; this module adds only layout. Surfaces are hairlines with square corners and no
-   shadow; tints are color-mix() of the tokens, so no colour is written here. Mobile first: one column, then two
-   from 700px and four (the type grid) from 1024px. */
+   shadow; tints are color-mix() of the tokens, so no colour is written here. A type's own colours (--type-*) come
+   from @membral/core through typeVars() in ./type-art.tsx, the same ones its share card is drawn in. Mobile first:
+   one column, then two from 700px and four (the type grid) from 1024px. */
 
 /* ---- the four axes ---- */
 
@@ -97,19 +98,21 @@
 }
 
 .card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
   width: 100%;
-  padding: 12px 14px 14px;
+  padding: 14px;
   border: 1px solid var(--l-ink);
+  border-top: 4px solid var(--type-bg);
   color: var(--l-ink);
   text-decoration: none;
   transition: background-color 0.12s;
 }
 
 .card:hover {
-  background: color-mix(in srgb, var(--l-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--type-bg) 8%, transparent);
 }
 
 .card:hover .cardName {
@@ -118,10 +121,23 @@
   text-underline-offset: 3px;
 }
 
+.cardArt {
+  display: block;
+  width: 56px;
+  height: 56px;
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .cardCode {
   font: 500 13px/1.2 var(--l-mono);
   letter-spacing: 0.08em;
-  color: var(--l-accent);
+  color: var(--type-bg);
 }
 
 .cardName {
@@ -148,17 +164,118 @@
   color: var(--l-ink2);
 }
 
-/* ---- a type page: hero tiles ---- */
+/* ---- a type page: the hero, laid out like the share card ---- */
 
-.headline {
-  font: 500 clamp(1.2rem, 1rem + 0.8vw, 1.6rem) / 1.3 var(--l-serif);
-  color: var(--l-ink);
+/* links, focus rings and the tip's rule take the type's colour on its page */
+.typePage {
+  --l-accent: var(--type-bg);
 }
 
-/* the invite under the tiles, for someone who came from a shared link */
+/* vertical spacing sits on .hero and .band, not on the .wrap inside them: `.landing .wrap` sets padding and wins */
+.hero {
+  padding-top: 26px;
+  background: var(--type-bg);
+  color: var(--type-text);
+}
+
+.heroGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  padding-bottom: 30px;
+}
+
+.heroText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* `:global(.landing)` lifts these past the scope's `.landing .wrap` and type rules */
+:global(.landing) .hero p.heroLbl {
+  margin: 0;
+  font: 500 13px/1.3 var(--l-mono);
+  letter-spacing: 0.02em;
+  color: var(--type-text);
+}
+
+:global(.landing) .hero p.heroCode {
+  margin: 14px 0 0;
+  font: 500 clamp(1.6rem, 1.2rem + 1.6vw, 2.6rem) / 1 var(--l-mono);
+  letter-spacing: 0.22em;
+  color: var(--type-pop);
+}
+
+:global(.landing) .hero h1 {
+  margin: 10px 0 0;
+  max-width: 14em;
+  font: 500 clamp(2.4rem, 1.4rem + 4vw, 5.4rem) / 1.02 var(--l-serif);
+  font-variation-settings: "opsz" 72;
+  letter-spacing: -0.02em;
+  color: var(--type-text);
+  text-wrap: balance;
+}
+
+:global(.landing) .hero p.heroHead {
+  margin: 14px 0 0;
+  max-width: 30em;
+  /* 24px and up: large text, where the highlight on the type colour passes for every type */
+  font: 500 clamp(1.5rem, 1.3rem + 0.6vw, 1.75rem) / 1.3 var(--l-sans);
+  color: var(--type-pop);
+  text-wrap: pretty;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 8px;
+  border-radius: 999px;
+  background: var(--type-shade);
+  font: 500 14px/1.2 var(--l-mono);
+  color: var(--type-text);
+}
+
+.chipLetter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--type-text);
+  color: var(--type-shade);
+  font-size: 13px;
+}
+
+/* the emblem: above the type on a phone, as on the story card; beside it on a wide screen, as on the wide card */
+.heroArt {
+  order: -1;
+  display: block;
+  width: min(40vw, 168px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* the paper band under the type, as on the card: the invite and the command */
+.band {
+  padding: 18px 0;
+  background: var(--l-paper);
+}
+
 .invite {
-  max-width: 34em;
-  margin: 18px 0 0;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
   color: var(--l-ink2);
 }
 
@@ -167,43 +284,11 @@
 }
 
 .invite code {
+  padding: 2px 6px;
   font-family: var(--l-mono);
   color: var(--l-ink);
+  background: color-mix(in srgb, var(--type-bg) 9%, transparent);
   white-space: nowrap;
-}
-
-/* two by two on a phone, one row of four from 560px; each tile draws its right and bottom hairline */
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 34em;
-  margin: 18px 0 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--l-ink);
-  border-left: 1px solid var(--l-ink);
-}
-
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 12px;
-  border-right: 1px solid var(--l-ink);
-  border-bottom: 1px solid var(--l-ink);
-}
-
-.tileLetter {
-  font: 500 clamp(1.8rem, 1.4rem + 1.6vw, 2.6rem) / 1 var(--l-mono);
-  color: var(--l-accent);
-}
-
-.tileName {
-  font: 500 12px/1.2 var(--l-mono);
-  color: var(--l-ink2);
-  overflow-wrap: anywhere;
 }
 
 /* ---- a type page: the four letters ---- */
@@ -217,15 +302,22 @@
 
 .letterRow {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  column-gap: 14px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  column-gap: 16px;
   padding: 14px 0;
   border-bottom: 1px solid var(--l-rule);
 }
 
-.letterRow .letter {
-  grid-row: auto;
+.letterTile {
+  display: block;
+  width: 56px;
+  height: 56px;
 }
+
+.letterTile svg {
+  display: block;
+}
+
 
 .letterName {
   margin: 0 0 2px;
@@ -285,10 +377,27 @@
 }
 
 .list li {
-  padding: 9px 0;
+  position: relative;
+  padding: 9px 0 9px 20px;
   border-bottom: 1px solid var(--l-rule);
   color: var(--l-ink);
   text-wrap: pretty;
+}
+
+/* the card's square, in the type's colour */
+.list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(9px + 0.75em - 4px);
+  width: 8px;
+  height: 8px;
+  background: var(--type-bg);
+}
+
+.blind li::before {
+  background: transparent;
+  border: 1.5px solid var(--type-bg);
 }
 
 :global(.landing) p.tip {
@@ -296,7 +405,7 @@
   max-width: 40em;
   padding: 12px 14px;
   border: 1px solid var(--l-ink);
-  border-left: 3px solid var(--l-accent);
+  border-left: 6px solid var(--type-bg);
   font: 500 clamp(1.1rem, 1rem + 0.5vw, 1.35rem) / 1.4 var(--l-serif);
   color: var(--l-ink);
 }
@@ -353,9 +462,21 @@
   text-align: right;
 }
 
-@media (min-width: 560px) {
-  .tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+@media (min-width: 860px) {
+  .hero {
+    padding-top: 48px;
+  }
+
+  .heroGrid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 48px;
+    padding-bottom: 56px;
+  }
+
+  .heroArt {
+    order: 0;
+    width: clamp(260px, 26vw, 360px);
   }
 }
 
@@ -388,6 +509,11 @@
 @media (min-width: 1024px) {
   .grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* four to a row leaves too little width beside the emblem, so it sits above the name */
+  .grid .card {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sides {

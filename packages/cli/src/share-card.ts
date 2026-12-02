@@ -5,11 +5,21 @@
 import {
   compactNumber,
   dollars,
+  EMBLEM_GAP,
+  EMBLEM_LETTER,
+  EMBLEM_TILE_RADIUS,
   getAiType,
   groupDigits,
   hourLabel,
+  LOOK_INK,
+  LOOK_INK2,
+  LOOK_PAPER,
+  letterMark,
+  type MarkShape,
   type ProfileDocument,
   TOKEN_TIERS,
+  TYPE_COLORS,
+  typePalette,
 } from "@membral/core";
 import { encodePng } from "./card/png.js";
 import { Canvas, type Contour, fitSize, hex, measure, type Rgb, type TextStyle, wrap } from "./card/raster.js";
@@ -17,29 +27,12 @@ import { REPO_URL, SHARE_COMMAND, shareCostLabel } from "./profile-page.js";
 
 const REPO_LABEL = REPO_URL.replace(/^https:\/\//, "");
 
-const PAPER = hex("#eef0eb");
-const INK = hex("#121410");
-const INK2 = hex("#454940");
+const PAPER = hex(LOOK_PAPER);
+const INK = hex(LOOK_INK);
+const INK2 = hex(LOOK_INK2);
 
-/** One colour per AI type, dark enough to carry paper-coloured text, and a bright highlight that stands out on it. */
-export const TYPE_COLORS: Readonly<Record<string, readonly [background: string, highlight: string]>> = {
-  OBDS: ["#2338c8", "#ffd84a"],
-  OBDR: ["#3b2fa8", "#ffd84a"],
-  OBLS: ["#6a2bb0", "#ffd84a"],
-  OBLR: ["#8e2a9e", "#ffd84a"],
-  OTDS: ["#a8246a", "#9ff0ff"],
-  OTDR: ["#b8283f", "#9ff0ff"],
-  OTLS: ["#b73b22", "#9ff0ff"],
-  OTLR: ["#a35213", "#9ff0ff"],
-  HBDS: ["#7d630b", "#c9f6ff"],
-  HBDR: ["#56700f", "#ffe98a"],
-  HBLS: ["#2b7327", "#ffe066"],
-  HBLR: ["#13704f", "#ffe066"],
-  HTDS: ["#0e6f70", "#ffe066"],
-  HTDR: ["#14668d", "#ffd84a"],
-  HTLS: ["#1d58aa", "#ffd84a"],
-  HTLR: ["#2d4766", "#ffd84a"],
-};
+/** The sixteen types' colours live in @membral/core, shared with the type pages on membral.me. */
+export { TYPE_COLORS };
 
 export interface CardFacts {
   code: string;
@@ -82,12 +75,6 @@ export function cardFacts(doc: ProfileDocument): CardFacts | undefined {
 
 // ---- colour and shapes --------------------------------------------------------
 
-/** a moved `t` of the way towards b. */
-function mix(a: Rgb, b: Rgb, t: number): Rgb {
-  const at = (k: 0 | 1 | 2) => Math.round(a[k] + (b[k] - a[k]) * t);
-  return [at(0), at(1), at(2)];
-}
-
 interface Theme {
   bg: Rgb;
   /** Tile and pill backgrounds, a step darker than bg. */
@@ -100,9 +87,8 @@ interface Theme {
 }
 
 function theme(code: string): Theme {
-  const [background, highlight] = TYPE_COLORS[code] ?? TYPE_COLORS.OBDS;
-  const bg = hex(background);
-  return { bg, shade: mix(bg, INK, 0.3), soft: mix(bg, PAPER, 0.55), pop: hex(highlight), text: PAPER };
+  const p = typePalette(code);
+  return { bg: hex(p.bg), shade: hex(p.shade), soft: hex(p.soft), pop: hex(p.pop), text: hex(p.text) };
 }
 
 function circle(cx: number, cy: number, r: number, reverse = false): Contour {
@@ -138,59 +124,34 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): Conto
   return pts;
 }
 
-/** The mark for one letter, drawn in a tile of side s at (x, y). */
-function letterMark(letter: string, x: number, y: number, s: number): Contour[] {
-  const cx = x + s / 2;
-  const cy = y + s / 2;
-  const bar = (bx: number, by: number, w: number, h: number) => roundRect(bx, by, w, h, h / 2);
-  switch (letter) {
-    case "O": {
-      const out: Contour[] = [];
-      for (let i = -1; i <= 1; i++)
-        for (let j = -1; j <= 1; j++) out.push(circle(cx + i * s * 0.22, cy + j * s * 0.22, s * 0.075));
-      return out;
-    }
-    case "H":
-      return [circle(cx, cy, s * 0.27)];
-    case "B":
-      return [roundRect(cx - s * 0.3, cy - s * 0.14, s * 0.6, s * 0.28, s * 0.06)];
-    case "T": {
-      const widths = [0.6, 0.42, 0.54, 0.32];
-      return widths.map((w, i) => bar(x + s * 0.2, cy - s * 0.27 + i * s * 0.16, s * w, s * 0.075));
-    }
-    case "D":
-      return [...ring(cx, cy, s * 0.31, s * 0.06), ...ring(cx, cy, s * 0.19, s * 0.06), circle(cx, cy, s * 0.07)];
-    case "L": {
-      const h = s * 0.25;
-      const tri = (tx: number): Contour => [
-        [tx, cy - h],
-        [tx + h * 1.05, cy],
-        [tx, cy + h],
-      ];
-      return [tri(cx - h * 1.1), tri(cx + h * 0.02)];
-    }
-    case "S": {
-      const heights = [0.58, 0.14, 0.1, 0.46, 0.12];
-      return heights.map((h, i) => roundRect(x + s * (0.19 + i * 0.13), y + s * (0.78 - h), s * 0.08, s * h, s * 0.03));
-    }
-    default: {
-      return [0, 1, 2, 3, 4].map((i) =>
-        roundRect(x + s * (0.19 + i * 0.13), y + s * 0.5, s * 0.08, s * 0.28, s * 0.03),
-      );
-    }
+/** One shape of a letter's mark (in a unit tile), as contours in a tile of side s at (x, y). */
+function shapeContours(m: MarkShape, x: number, y: number, s: number): Contour[] {
+  switch (m.kind) {
+    case "circle":
+      return [circle(x + m.cx * s, y + m.cy * s, m.r * s)];
+    case "ring":
+      return ring(x + m.cx * s, y + m.cy * s, m.r * s, m.width * s);
+    case "rect":
+      return [roundRect(x + m.x * s, y + m.y * s, m.w * s, m.h * s, m.r * s)];
+    case "polygon":
+      return [m.points.map(([px, py]) => [x + px * s, y + py * s] as [number, number])];
   }
 }
 
 /** The type's emblem: a 2 x 2 grid of tiles, one per letter, each with its letter in the corner. */
 function emblem(c: Canvas, code: string, x: number, y: number, size: number, t: Theme): void {
-  const gap = Math.round(size * 0.04);
+  const gap = Math.round(size * EMBLEM_GAP);
   const tile = (size - gap) / 2;
   [...code].forEach((letter, i) => {
     const tx = x + (i % 2) * (tile + gap);
     const ty = y + Math.floor(i / 2) * (tile + gap);
-    c.fill([roundRect(tx, ty, tile, tile, tile * 0.12)], t.shade);
-    c.fill(letterMark(letter, tx, ty, tile), t.text);
-    c.text(letter, tx + tile * 0.08, ty + tile * 0.2, { font: "mono", size: Math.round(tile * 0.13) }, t.soft);
+    c.fill([roundRect(tx, ty, tile, tile, tile * EMBLEM_TILE_RADIUS)], t.shade);
+    c.fill(
+      letterMark(letter).flatMap((m) => shapeContours(m, tx, ty, tile)),
+      t.text,
+    );
+    const style: TextStyle = { font: "mono", size: Math.round(tile * EMBLEM_LETTER.size) };
+    c.text(letter, tx + tile * EMBLEM_LETTER.inset, ty + tile * EMBLEM_LETTER.baseline, style, t.soft);
   });
 }
 

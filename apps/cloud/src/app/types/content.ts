@@ -5,9 +5,18 @@
 //
 // Visible copy rules, as on /compare: no em dash, no exclamation mark (types.test.tsx checks both).
 
-import { AI_AXES, AI_TYPES, type AiAxis, type AiType, type AxisSide, getAiType } from "@membral/core";
+import {
+  AI_AXES,
+  AI_TYPES,
+  type AiAxis,
+  type AiType,
+  type AxisSide,
+  getAiType,
+  MIN_ACTIVE_DAYS_FOR_RHYTHM,
+  topTierFamilyNames,
+} from "@membral/core";
 
-export const PROFILE_COMMAND = "npx membral profile";
+export const PROFILE_COMMAND = "npx membral@latest profile";
 
 export const TYPES_PAGE = {
   kicker: "AI types",
@@ -15,9 +24,11 @@ export const TYPES_PAGE = {
   lede: "Sixteen ways people work with coding agents, read from four habits in your own sessions.",
   title: "What's your AI type? The 16 AI types | Membral",
   description:
-    "Sixteen AI types from four habits: a crew or one chat, a brief or a conversation, the deepest model or the quickest, bursts or every day. Find yours with one command that runs on your machine.",
+    "Sixteen AI types from four habits: sub-agents or none, a few prompts or many, top-tier models or others, bursts or an even pace. Find yours with one command that runs on your machine.",
   howHeading: "How it works",
-  how: "Your type is four letters, one from each axis below. For now each axis splits at a fixed point set by hand; once enough people have made a profile, it will move to the middle of real usage. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
+  how: "Your type is four letters, one from each axis below. Each axis splits at a fixed point set by hand, so treat your type as a mirror of your habits, not a grade. When a reading sits close to a split point, your profile says so, since that letter could flip as sessions are added. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
+  modelNote: `Top tier means ${topTierFamilyNames()}, through any provider. Their smaller versions (mini, nano, flash, lite and Grok fast), older versions such as GPT-4 and o3, and models from other labs count as others.`,
+  rhythmNote: `The rhythm letter needs sessions on at least ${MIN_ACTIVE_DAYS_FOR_RHYTHM} days. With fewer, it is R by default, since on so few days one busy week can look like a habit of bursts.`,
   axesHeading: "The four axes",
   axesFig: "four axes, two sides each",
   measureLabel: "Measure",
@@ -47,7 +58,8 @@ export const TYPE_PAGE = {
   strengthsHeading: "Strengths",
   blindSpotsHeading: "Blind spots",
   tipHeading: "One tip",
-  pairsHeading: "Works best with",
+  pairsHeading: "Balanced by",
+  pairsNote: "The type opposite you on all four letters, and the one opposite you on sub-agents and model.",
   pagerLabel: "More AI types",
   prev: "Previous",
   next: "Next",

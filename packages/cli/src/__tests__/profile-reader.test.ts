@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RawCodeSession } from "@membral/core";
+import { isTopTierModel, type RawCodeSession } from "@membral/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { extensionOf, modelTierOf, readSessionSummaries, summarizeSession } from "../profile-reader.js";
 import { FIXTURE_PROJECT_DIR, FIXTURE_SECRETS, fakeSession, writeFakeSession } from "./fixtures/profile-logs.js";
@@ -15,6 +15,18 @@ describe("modelTierOf / extensionOf", () => {
     expect(modelTierOf("claude-3-5-HAIKU")).toBe("haiku");
     expect(modelTierOf("gpt-5")).toBe("other");
     expect(modelTierOf(undefined)).toBe("other");
+  });
+
+  it("marks every Fable or Opus id it files as top tier", () => {
+    for (const id of [
+      "claude-fable-5",
+      "anthropic/Claude-Fable-5-20261101",
+      "claude-opus-4-5",
+      "claude-opus-4-5-fast",
+    ]) {
+      expect(["fable", "opus"]).toContain(modelTierOf(id));
+      expect(isTopTierModel(id)).toBe(true);
+    }
   });
 
   it("keeps only a short lower-case extension", () => {
@@ -52,6 +64,7 @@ describe("summarizeSession", () => {
       startedAt: "2026-01-01T10:00:00Z",
       endedAt: undefined,
       modelTier: "sonnet",
+      topTier: false,
       isSubAgent: false,
       parentId: undefined,
       userPrompts: 1,
@@ -110,6 +123,7 @@ describe("readSessionSummaries", () => {
     expect(parent.userPrompts).toBe(3);
     expect(parent.subAgentCount).toBe(2);
     expect(parent.modelTier).toBe("opus");
+    expect(parent.topTier).toBe(true);
     expect(parent.toolCalls).toBe(3);
     expect(parent.extensions).toEqual({ rb: 2, tsx: 1 });
     // Four assistant messages (three turns plus the closing one), 1000 tokens each.

@@ -1,4 +1,4 @@
-import { AI_AXES, AI_TYPE_CODES, AI_TYPES } from "@membral/core";
+import { AI_AXES, AI_TYPE_CODES, AI_TYPES, typePalette } from "@membral/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import TypePage, { generateMetadata, generateStaticParams } from "./[code]/page";
@@ -60,7 +60,7 @@ describe("/types/[code] pages", () => {
       const invite = html.indexOf(`<strong>${TYPE_PAGE.inviteLead.replaceAll("'", "&#x27;")}</strong>`);
       expect(invite).toBeGreaterThan(-1);
       expect(invite).toBeLessThan(html.indexOf('id="letters-h"'));
-      expect(html.slice(invite)).toMatch(/<code>npx membral profile<\/code> <a href="#find-h">/);
+      expect(html.slice(invite)).toMatch(/<code>npx membral@latest profile<\/code> <a href="#find-h">/);
       expect(html).toContain('id="find-h"');
       for (const l of lettersOf(t.code)) {
         expect(html).toContain(l.side.name);
@@ -70,6 +70,27 @@ describe("/types/[code] pages", () => {
       expect(html).toContain(FIND_TYPE.note);
     });
   }
+
+  it("draw each type in its own colours, with its emblem and a tile for each letter, as on its share card", async () => {
+    for (const t of AI_TYPES) {
+      const html = await renderType(t.code.toLowerCase());
+      const p = typePalette(t.code);
+      expect(html).toContain(`--type-bg:${p.bg}`);
+      expect(html).toContain(`--type-pop:${p.pop}`);
+      // the hero emblem (4 tiles), one tile per letter row, and a small emblem on each of its pairings
+      const tiles = html.match(new RegExp(`<rect[^>]*fill="${p.shade}"`, "g")) ?? [];
+      expect(tiles.length).toBe(4 + 4);
+      expect(html.match(/<svg/g)?.length).toBe(1 + 4 + t.worksBestWith.length);
+      // the emblem is drawn art: hidden from screen readers, and the letters are spelled out in text instead
+      expect(html).not.toMatch(/<svg(?![^>]*aria-hidden="true")/);
+    }
+  });
+
+  it("draw the D tile's rings as strokes along the middle of the card's bands", async () => {
+    // core gives the outer ring as radius 0.31 and band 0.06, drawn on a 100-unit tile
+    const html = await renderType("obds");
+    expect(html).toMatch(/<circle cx="50" cy="50" r="28" fill="none" stroke="[^"]+" stroke-width="6(\.0+\d*)?"/);
+  });
 
   it("a code that is not a type is a 404", async () => {
     expect(await digestOf("abcd")).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
@@ -97,10 +118,21 @@ describe("/types/[code] pages", () => {
     expect(await generateMetadata(params("zzzz"))).toEqual({});
   });
 
-  it("each type's share image renders, and an unknown code's is a 404", async () => {
-    const ok = await TypeImage({ params: { code: "obds" } });
-    expect(ok.status).toBe(200);
-    expect(ok.headers.get("content-type")).toBe("image/png");
+  // One render per test: the first loads the fonts, and sixteen in one test ran past the default timeout on CI.
+  it.each(AI_TYPES.map((t) => t.code))(
+    "%s's share image renders",
+    async (code) => {
+      const ok = await TypeImage({ params: { code: code.toLowerCase() } });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("content-type")).toBe("image/png");
+      // the image renders lazily into the body, so read it through to catch a render error
+      const png = Buffer.from(await ok.arrayBuffer());
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+    },
+    20_000,
+  );
+
+  it("an unknown code's share image is a 404", async () => {
     expect((await TypeImage({ params: { code: "nope" } })).status).toBe(404);
   });
 });

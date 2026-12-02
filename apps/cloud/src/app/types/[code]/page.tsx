@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { PageShell } from "../../compare/page-shell";
 import { typeDescription, typeFromSlug, typePath, typeTitle } from "../content";
+import { typeVars } from "../type-art";
 import { FindYourType, TypeBody, TypeHero, TypeLetters, TypePager, TypePairs } from "../types-parts";
+import s from "../types.module.css";
 
 // One public page per AI type, at its lowercase code (/types/obds). The sixteen are prerendered; an uppercase or
 // mixed-case code that names a type redirects (308) to the lowercase URL, and anything else 404s through notFound().
@@ -40,12 +42,14 @@ export default async function TypePage({ params }: Params) {
   }
   return (
     <PageShell>
-      <TypeHero t={t} />
-      <TypeLetters t={t} />
-      <TypeBody t={t} />
-      <TypePairs t={t} />
-      <FindYourType />
-      <TypePager t={t} />
+      <div className={s.typePage} style={typeVars(t.code)}>
+        <TypeHero t={t} />
+        <TypeLetters t={t} />
+        <TypeBody t={t} />
+        <TypePairs t={t} />
+        <FindYourType />
+        <TypePager t={t} />
+      </div>
     </PageShell>
   );
 }

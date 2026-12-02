@@ -62,6 +62,9 @@ function documentClassification(c: Classification): ProfileDocument["classificat
       value: a.value,
       threshold: a.threshold,
       position: a.position,
+      // A held reading keeps its measured value, which can sit on the S side: read `held` before `value`.
+      ...(a.held ? { held: { ...a.held } } : {}),
+      ...(a.close ? { close: true } : {}),
     })),
   };
 }

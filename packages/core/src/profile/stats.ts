@@ -13,7 +13,7 @@ export type ModelTier = "fable" | "opus" | "sonnet" | "haiku" | "other";
 
 export const MODEL_TIERS: readonly ModelTier[] = ["fable", "opus", "sonnet", "haiku", "other"];
 
-/** The tiers the Deep/Lean axis counts as the top tier. */
+/** The Claude tiers the Deep/Lean axis counts as top tier. Other providers' top models are in top-models.ts. */
 export const TOP_MODEL_TIERS: readonly ModelTier[] = ["fable", "opus"];
 
 /** Four-bucket token usage of one session. */
@@ -35,6 +35,11 @@ export interface SessionSummary {
   /** ISO timestamp of the last event; used for the overlap share. */
   endedAt?: string;
   modelTier: ModelTier;
+  /**
+   * On a top-tier model from any provider (top-models.ts). The reader sets it from the model id;
+   * when absent, a Fable or Opus tier counts.
+   */
+  topTier?: boolean;
   isSubAgent: boolean;
   /** The parent session's `id`, on a sub-agent only. */
   parentId?: string;
@@ -116,7 +121,7 @@ export interface AxisInputs {
   delegationShare: number;
   /** Median user prompts per top-level session. */
   medianPrompts: number;
-  /** Share of top-level sessions on a top tier (TOP_MODEL_TIERS: Fable or Opus). */
+  /** Share of top-level sessions on a top-tier model from any provider (top-models.ts). */
   topTierShare: number;
   /** Share of top-level sessions on the busiest 20% of active days. */
   burstShare: number;
@@ -418,6 +423,7 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
   let assistantTurns = 0;
   let mostSubAgents = 0;
   let delegating = 0;
+  let onTopTier = 0;
 
   const monthPoint = (month: string): MonthPoint => {
     let point = monthTotals.get(month);
@@ -453,6 +459,7 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
     mostSubAgents = Math.max(mostSubAgents, s.subAgentCount);
     if (s.subAgentCount > 0) delegating++;
     increment(topTiers, s.modelTier);
+    if (s.topTier ?? TOP_MODEL_TIERS.includes(s.modelTier)) onTopTier++;
     increment(agents, s.source);
     increment(topLevelPerDay, at.date);
     heatmap[at.weekday][at.hour]++;
@@ -505,8 +512,7 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
     axes: {
       delegationShare: topCount > 0 ? delegating / topCount : 0,
       medianPrompts: median(prompts),
-      topTierShare:
-        topCount > 0 ? TOP_MODEL_TIERS.reduce((sum, tier) => sum + (topTiers.get(tier) ?? 0), 0) / topCount : 0,
+      topTierShare: topCount > 0 ? onTopTier / topCount : 0,
       burstShare: busiestFifthShare([...topLevelPerDay.values()]),
     },
   };

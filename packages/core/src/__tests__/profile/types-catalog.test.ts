@@ -23,6 +23,34 @@ describe("AI type catalogue", () => {
     }
   });
 
+  it("pairs each type with its full opposite and its opposite on sub-agents and model, both ways", () => {
+    const flip: Record<string, string> = { O: "H", H: "O", B: "T", T: "B", D: "L", L: "D", S: "R", R: "S" };
+    for (const t of AI_TYPES) {
+      const [o, b, d, s] = t.code;
+      const opposite = [o, b, d, s].map((l) => flip[l]).join("");
+      const balance = `${flip[o]}${b}${flip[d]}${s}`;
+      expect(t.worksBestWith).toEqual([opposite, balance]);
+      for (const pair of t.worksBestWith) expect(getAiType(pair)?.worksBestWith).toContain(t.code);
+    }
+  });
+
+  it("makes no claim the four counts cannot back", () => {
+    const copy = AI_TYPES.flatMap((t) => [
+      t.headline,
+      t.tagline,
+      t.persona,
+      t.howYouWork,
+      ...t.strengths,
+      ...t.blindSpots,
+      t.tip,
+    ]);
+    for (const line of copy) {
+      expect(line).not.toMatch(
+        /\bevery (single )?day\b|\bdaily\b|\bcheap|\bper dollar|\bhigh.quality|\bswarm\b|\bdeepest\b|\bquick model\b|\bmost of (your|them|it)\b|\bevenly\b|sub-agents on a/i,
+      );
+    }
+  });
+
   it("looks types up by code in any case", () => {
     expect(getAiType("obds")?.name).toBe("The Conductor");
     expect(getAiType("HTLR")?.name).toBe("The Explorer");

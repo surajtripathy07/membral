@@ -3,6 +3,7 @@ import {
   axisLine,
   classifyProfile,
   DEFAULT_AXIS_THRESHOLDS,
+  MIN_ACTIVE_DAYS_FOR_RHYTHM,
   MIN_TOP_LEVEL_SESSIONS,
   promptPosition,
   readAxis,
@@ -121,16 +122,61 @@ describe("track positions", () => {
 
 describe("axisLine", () => {
   it("writes one first-person line per axis", () => {
-    const a = axes({ delegationShare: 0.62, medianPrompts: 4, topTierShare: 0.64, burstShare: 0.5 });
+    const a = axes({ delegationShare: 0.62, medianPrompts: 4, topTierShare: 0.64, burstShare: 0.62 });
     expect(axisLine(readAxis("delegation", a))).toBe("62% of my sessions send out sub-agents.");
-    expect(axisLine(readAxis("prompting", a))).toBe("4 prompts in a typical session, then the agents run.");
-    expect(axisLine(readAxis("model", a))).toBe("64% of the sessions I start run on a top-tier model (Fable or Opus).");
-    expect(axisLine(readAxis("rhythm", a))).toBe("50% of my sessions fall on my busiest fifth of days.");
+    expect(axisLine(readAxis("prompting", a))).toBe("4 prompts in a typical session, then the agent runs.");
+    expect(axisLine(readAxis("model", a))).toBe(
+      "64% of the sessions I start run on a top-tier model, such as Fable, Opus, GPT-5 or Gemini Pro.",
+    );
+    expect(axisLine(readAxis("rhythm", a))).toBe("62% of my sessions fall on my busiest fifth of days.");
     expect(axisLine(readAxis("prompting", axes({ medianPrompts: 1 })))).toBe(
-      "1 prompt in a typical session, then the agents run.",
+      "1 prompt in a typical session, then the agent runs.",
     );
     expect(axisLine(readAxis("prompting", axes({ medianPrompts: 12.5 })))).toBe(
       "12.5 prompts in a typical session; I talk the work through.",
     );
+  });
+
+  it("says when a reading is close to the line, on either side", () => {
+    expect(readAxis("delegation", axes({ delegationShare: 0.33 })).close).toBe(true);
+    expect(readAxis("delegation", axes({ delegationShare: 0.25 })).close).toBe(true);
+    expect(readAxis("delegation", axes({ delegationShare: 0.36 })).close).toBeUndefined();
+    expect(readAxis("prompting", axes({ medianPrompts: 7 })).close).toBe(true);
+    expect(readAxis("prompting", axes({ medianPrompts: 5.5 })).close).toBe(true);
+    expect(readAxis("prompting", axes({ medianPrompts: 8 })).close).toBeUndefined();
+    // B is 6 or below, so a median of 5 is more than a prompt from flipping.
+    expect(readAxis("prompting", axes({ medianPrompts: 5 })).close).toBeUndefined();
+    expect(axisLine(readAxis("rhythm", axes({ burstShare: 0.48 })))).toBe(
+      "48% of my sessions fall on my busiest fifth of days. That is close to the line, so this letter could flip.",
+    );
+  });
+
+  it("reads the rhythm letter as R by default below the active-day minimum, and says why", () => {
+    const few = readAxis("rhythm", axes({ burstShare: 0.9 }), DEFAULT_AXIS_THRESHOLDS, 6);
+    expect(few).toMatchObject({
+      letter: "R",
+      side: "right",
+      held: { activeDays: 6, needed: MIN_ACTIVE_DAYS_FOR_RHYTHM },
+    });
+    expect(few.position).toBeGreaterThan(0.5);
+    expect(few.close).toBeUndefined();
+    expect(axisLine(few)).toBe(
+      `This page counts sessions on 6 days, fewer than the ${MIN_ACTIVE_DAYS_FOR_RHYTHM} needed to tell bursts from an even pace, so this letter is R by default for now.`,
+    );
+    const enough = readAxis("rhythm", axes({ burstShare: 0.9 }), DEFAULT_AXIS_THRESHOLDS, MIN_ACTIVE_DAYS_FOR_RHYTHM);
+    expect(enough.letter).toBe("S");
+    expect(enough.held).toBeUndefined();
+    // The other axes ignore the day count.
+    expect(readAxis("model", axes({ topTierShare: 0.9 }), DEFAULT_AXIS_THRESHOLDS, 1).held).toBeUndefined();
+  });
+
+  it("classifies a bursty person with too few active days as R", () => {
+    // Ten sessions on one day and one on each of two others: a burst, if three days could show one.
+    const sessions = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3].map((day) =>
+      session({ startedAt: `2026-04-0${day}T10:00:00Z`, modelTier: "opus", userPrompts: 2 }),
+    );
+    const result = classifyProfile(computeProfileStats(sessions, "UTC"));
+    expect(result.status === "classified" && result.code).toBe("HBDR");
+    expect(result.status === "classified" && result.axes[3].held).toEqual({ activeDays: 3, needed: 10 });
   });
 });

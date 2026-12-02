@@ -37,6 +37,10 @@ echo "$out" | jq -e '.routes == [] and (.skipped | index("middleware (redirects 
 # The public harness pages are captured by their real slugs, not skipped as needing an id.
 out="$(routes 'apps/cloud/src/app/(harness)/[harness]/harness.module.css')"
 [ "$(echo "$out" | jq -c .routes)" = '["/claude-code","/codex","/opencode"]' ] || fail "harness pages (got $out)"
+# The AI type pages are captured at four of their lowercase codes, one per colour family.
+out="$(routes apps/cloud/src/app/types/types.module.css)"
+[ "$(echo "$out" | jq -c .routes)" = '["/types","/types/hbds","/types/htds","/types/obds","/types/otds"]' ] \
+  || fail "type pages (got $out)"
 # A path like "lib/*.ts" inside a line comment must not hide the imports after it.
 node --input-type=module -e '
   import { stripComments } from "./scripts/pr-screenshots.mjs";
