@@ -46,7 +46,7 @@ describe("AI type catalogue", () => {
     ]);
     for (const line of copy) {
       expect(line).not.toMatch(
-        /\bevery (single )?day\b|\bdaily\b|\bcheap|\bper dollar|\bhigh.quality|\bswarm\b|\bdeepest\b/i,
+        /\bevery (single )?day\b|\bdaily\b|\bcheap|\bper dollar|\bhigh.quality|\bswarm\b|\bdeepest\b|\bquick model\b|\bmost of (your|them|it)\b|\bevenly\b|sub-agents on a/i,
       );
     }
   });
