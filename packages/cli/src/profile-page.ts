@@ -508,17 +508,32 @@ function pngDataUri(png: Uint8Array): string {
 const SHARE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 
 /**
+ * The words a share post opens with: the type, the sessions and tokens behind it, and the command for the next
+ * person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
+ */
+export function shareText(doc: ProfileDocument): string | undefined {
+  const type = typeOf(doc);
+  if (!type) return undefined;
+  const t = doc.stats.totals;
+  const name = type.name.replace(/^The /, "the ");
+  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens ${soFar(doc)}. What's yours? npx membral profile`;
+}
+
+/**
  * Where each share button goes: the site's own compose or share page with the words and the membral.me link for
- * the type filled in. A share link can't carry a file from this page, so the image is downloaded and attached by
- * hand; the type page's own preview card shows where a site reads the link.
+ * the type filled in. The link's preview is the type page's own 1200 by 630 card, so a post shows a picture with
+ * no upload. LinkedIn's documented share page takes only a link, so its button opens the feed's composer with the
+ * words and link as text; Facebook's takes only the link. A share link can't carry a file from this page, so the
+ * person's own card is downloaded and attached by hand if they want it.
  */
 export function shareLinks(text: string, url: string): { site: string; href: string }[] {
   const q = encodeURIComponent;
+  const withUrl = q(`${text} ${url}`);
   return [
-    { site: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${q(url)}` },
+    { site: "LinkedIn", href: `https://www.linkedin.com/feed/?shareActive=true&text=${withUrl}` },
     { site: "X", href: `https://x.com/intent/tweet?text=${q(text)}&url=${q(url)}` },
-    { site: "Bluesky", href: `https://bsky.app/intent/compose?text=${q(`${text} ${url}`)}` },
-    { site: "Threads", href: `https://www.threads.net/intent/post?text=${q(`${text} ${url}`)}` },
+    { site: "Bluesky", href: `https://bsky.app/intent/compose?text=${withUrl}` },
+    { site: "Threads", href: `https://www.threads.net/intent/post?text=${withUrl}` },
     { site: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${q(url)}` },
   ];
 }
@@ -529,14 +544,12 @@ function renderShare(doc: ProfileDocument, images: PageImages | undefined): stri
   if (!images || !type) return "";
   const card = pngDataUri(images.card);
   const story = pngDataUri(images.story);
-  const what = doc.window.year === undefined ? "My AI type" : `My ${doc.window.year} with AI agents`;
-  const text = `${what}: ${type.code}, ${type.name}. ${type.headline}`;
-  const links = shareLinks(text, typeUrl(type.code))
+  const links = shareLinks(shareText(doc) ?? "", typeUrl(type.code))
     .map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.site)}</a>`)
     .join("");
   const alt = `${type.code}, ${type.name}: my AI type card`;
   return `<section class="band tight"><div class="wrap">
-  <div class="sharehead"><h2>${SHARE_ICON}Share it</h2><p class="note">Download an image, then attach it to your post. Each button opens the site with the words and link filled in.</p></div>
+  <div class="sharehead"><h2>${SHARE_ICON}Share it</h2><p class="note">Each button opens the site with your type, your numbers and a link filled in, and the link shows your type's card. To post your own card instead, download it and attach it.</p></div>
   <div class="to">${links}</div>
   <div class="share">
     <figure><img src="${card}" width="1200" height="630" alt="${esc(alt)}"><figcaption><a href="${card}" download="membral-card.png">Download card.png</a> · 1200 by 630, for posts and link previews</figcaption></figure>

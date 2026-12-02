@@ -1,4 +1,10 @@
-import { buildProfileDocument, computeProfileStats, type ProfileStats, type SessionSummary } from "@membral/core";
+import {
+  buildProfileDocument,
+  compactNumber,
+  computeProfileStats,
+  type ProfileStats,
+  type SessionSummary,
+} from "@membral/core";
 import { describe, expect, it } from "vitest";
 import {
   esc,
@@ -8,6 +14,7 @@ import {
   mixHeading,
   renderProfilePage,
   shareLinks,
+  shareText,
   typeUrl,
 } from "../profile-page.js";
 import { renderShareCards } from "../share-card.js";
@@ -107,7 +114,9 @@ describe("renderProfilePage", () => {
     expect(html).toContain(`<img src="${story}" width="1080" height="1920"`);
     expect(html).toContain(`<a href="${story}" download="membral-story.png">`);
     expect(html.indexOf("Share it")).toBeLessThan(html.indexOf("My AI type: OBDS"));
-    expect(html).toContain("Download an image, then attach it to your post.");
+    expect(html).toContain(
+      "the link shows your type's card. To post your own card instead, download it and attach it.",
+    );
     expect(html).not.toMatch(/<script|<link|@import|url\(/i);
     // Nothing loads from elsewhere: every image is embedded, and the only outside addresses are links.
     for (const src of html.match(/<img src="[^"]*"/g) ?? []) expect(src).toMatch(/^<img src="data:image\/png;base64,/);
@@ -131,14 +140,24 @@ describe("renderProfilePage", () => {
     const links = Object.fromEntries(shareLinks(text, url).map((l) => [l.site, new URL(l.href)]));
     expect(links.X.searchParams.get("text")).toBe(text);
     expect(links.X.searchParams.get("url")).toBe(url);
-    expect(links.LinkedIn.searchParams.get("url")).toBe(url);
+    expect(links.LinkedIn.searchParams.get("text")).toBe(`${text} ${url}`);
+    expect(links.LinkedIn.searchParams.get("shareActive")).toBe("true");
     expect(links.Bluesky.searchParams.get("text")).toBe(`${text} ${url}`);
     expect(links.Threads.searchParams.get("text")).toBe(`${text} ${url}`);
     expect(links.Facebook.searchParams.get("u")).toBe(url);
     const d = doc();
     const html = renderProfilePage(d, renderShareCards(d));
-    expect(html).toContain("https://x.com/intent/tweet?text=My%20AI%20type%3A%20OBDS%2C%20The%20Conductor.");
+    expect(html).toContain(esc(`https://x.com/intent/tweet?text=${encodeURIComponent(shareText(d) ?? "")}&url=`));
     expect(html).toContain("&amp;url=https%3A%2F%2Fmembral.me%2Ftypes%2Fobds");
+  });
+
+  it("share text carries the type, sessions and tokens and the command, and nothing without a type", () => {
+    const d = doc();
+    const t = d.stats.totals;
+    expect(shareText(d)).toBe(
+      `My AI type is OBDS, the Conductor: ${t.topLevelSessions.toLocaleString("en-US")} sessions and ${compactNumber(t.tokens)} tokens so far. What's yours? npx membral profile`,
+    );
+    expect(shareText(doc({}, sessions().slice(0, 6)))).toBeUndefined();
   });
 
   it("says My AI profile and shows no handle when none is given", () => {

@@ -19,9 +19,10 @@ import {
   type SessionSummary,
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
+import { copyImageToClipboard, shouldCopyImage } from "../clipboard.js";
 import { HELP } from "../help.js";
 import { openInBrowser } from "../open-browser.js";
-import { REPO_URL, renderProfilePage } from "../profile-page.js";
+import { REPO_URL, renderProfilePage, shareLinks, shareText, typeUrl } from "../profile-page.js";
 import { ProfileProgress, type ProgressOut } from "../profile-progress.js";
 import {
   DEFAULT_CLAUDE_ROOT,
@@ -50,8 +51,10 @@ export interface ProfileDeps {
   print?: (text: string) => void;
   /** Where progress lines go; stderr by default, rewritten in place when it is a terminal. */
   progress?: ProgressOut;
-  /** What decides whether the page opens by itself; this process's by default. */
+  /** What decides whether the page opens by itself and the card goes on the clipboard; this process's by default. */
   openContext?: OpenContext;
+  /** Puts the PNG at a path on the clipboard; true when it did. The real clipboard by default. */
+  copyImage?: (path: string, ctx: OpenContext) => Promise<boolean>;
 }
 
 /** What `shouldOpenPage` reads to tell whether someone is at a screen that can show the page. */
@@ -72,6 +75,8 @@ export interface ProfileOptions {
   includeRecent: boolean;
   /** --open (true), --no-open (false), or neither (undefined): open when someone is at a screen to see it. */
   open?: boolean;
+  /** --no-copy (false) keeps card.png off the clipboard; otherwise it goes there when someone is at this screen. */
+  copy?: boolean;
   json: boolean;
   /** Hidden, for tests and fixtures: read Claude Code logs from here (and skip opencode unless --opencode-root). */
   root?: string;
@@ -127,6 +132,7 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
     year: yearFlag === undefined ? undefined : Number(yearFlag),
     includeRecent: flags["include-recent"] === true,
     open: flags.open === true ? true : flags["no-open"] === true ? false : undefined,
+    copy: flags["no-copy"] === true ? false : undefined,
     json: flags.json === true,
     root: stringFlag(flags, "root"),
     opencodeRoot: stringFlag(flags, "opencode-root"),
@@ -273,11 +279,18 @@ export function recentFallbackNotice(): string {
  * The friendly lines printed after the page is written; `images` when the share images were written too, `opening`
  * when the page is being opened in the browser.
  */
+/** What else the summary reports: the page opening, the card on the clipboard, and where to post it. */
+export interface SummaryExtras {
+  opening?: boolean;
+  copied?: boolean;
+  share?: { site: string; href: string }[];
+}
+
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
   images?: { card: string; story: string },
-  opening = false,
+  { opening = false, copied = false, share = [] }: SummaryExtras = {},
 ): string[] {
   const lines: string[] = [];
   const c = doc.classification;
@@ -295,6 +308,8 @@ export function summaryLines(
       : `Your page: ${htmlPath} (with profile.json next to it)`,
   );
   if (images) lines.push(`Images to post: ${images.card} (1200x630) and ${images.story} (1080x1920, for stories)`);
+  if (images && copied) lines.push("card.png is on your clipboard too: paste it straight into your post.");
+  for (const l of share) lines.push(`Post it on ${l.site}: ${l.href}`);
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
   lines.push(`Membral is open source. If you liked this, a star helps: ${REPO_URL}`);
@@ -405,19 +420,25 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     rmSync(storyPath, { force: true });
   }
 
-  const open = shouldOpenPage(
-    opts,
-    deps.openContext ?? {
-      stdoutIsTTY: process.stdout.isTTY === true,
-      env: process.env,
-      platform: process.platform,
-    },
-  );
+  const ctx: OpenContext = deps.openContext ?? {
+    stdoutIsTTY: process.stdout.isTTY === true,
+    env: process.env,
+    platform: process.platform,
+  };
+  const open = shouldOpenPage(opts, ctx);
   if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    for (const line of summaryLines(doc, htmlPath, images, open)) log(line);
+    const copied =
+      images !== undefined && shouldCopyImage(opts, ctx)
+        ? await (deps.copyImage ?? copyImageToClipboard)(images.card, ctx)
+        : false;
+    const text = shareText(doc);
+    const code = doc.classification.status === "classified" ? doc.classification.code : undefined;
+    const share =
+      text && code ? shareLinks(text, typeUrl(code)).filter((l) => l.site === "LinkedIn" || l.site === "X") : [];
+    for (const line of summaryLines(doc, htmlPath, images, { opening: open, copied, share })) log(line);
   }
   if (open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;

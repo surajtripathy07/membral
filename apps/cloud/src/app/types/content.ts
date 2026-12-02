@@ -52,6 +52,9 @@ export const TYPE_PAGE = {
   prev: "Previous",
   next: "Next",
   all: "See all 16 types",
+  inviteLead: "What's your type?",
+  inviteBody: "Find out with one command, on your machine:",
+  inviteLink: "How it works",
 };
 
 /** The URL path of a type page. Codes are uppercase in the catalogue and lowercase in the URL. */

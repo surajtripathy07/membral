@@ -107,6 +107,8 @@ describe("--year", () => {
   it("reads --no-open, and refuses it together with --open", () => {
     const parse = (argv: string[]) => parseProfileOptions(parseFlags(argv));
     expect(parse(["--no-open"])).toMatchObject({ open: false });
+    expect(parse(["--no-copy"])).toMatchObject({ copy: false });
+    expect(parse([])).toMatchObject({ copy: undefined });
     expect(parse(["--open"])).toMatchObject({ open: true });
     expect(parse(["--open", "--no-open"])).toEqual({ error: "--open and --no-open can't be used together" });
   });
@@ -378,7 +380,13 @@ describe("runProfile", () => {
     expect(logs.at(-1)).toBe(
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     );
-    expect(logs.length).toBeLessThanOrEqual(6);
+    expect(logs.length).toBeLessThanOrEqual(9);
+    // Not at a terminal, so the card stays off the clipboard; the share links print either way.
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+    expect(logs.filter((l) => l.startsWith("Post it on ")).map((l) => l.split(":")[0])).toEqual([
+      "Post it on LinkedIn",
+      "Post it on X",
+    ]);
     for (const [file, width, height] of [
       ["card.png", 1200, 630],
       ["story.png", 1080, 1920],
@@ -499,6 +507,42 @@ describe("runProfile", () => {
     await run(["--json"], { open: (p) => opened.push(p), openContext: tty, print: () => {} });
     await run(["--no-open"], { open: (p) => opened.push(p), openContext: tty });
     expect(opened).toHaveLength(1);
+  });
+
+  it("puts card.png on the clipboard at a terminal and says so, but not with --no-copy, --json or when piped", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    const copied: string[] = [];
+    const copyImage = async (p: string) => {
+      copied.push(p);
+      return true;
+    };
+    expect(await run([], { open: () => {}, openContext: tty, copyImage })).toBe(0);
+    expect(copied).toEqual([join(out, "card.png")]);
+    expect(logs).toContain("card.png is on your clipboard too: paste it straight into your post.");
+    const x = logs.find((l) => l.startsWith("Post it on X: "));
+    const url = new URL(x?.slice("Post it on X: ".length) ?? "");
+    expect(url.origin + url.pathname).toBe("https://x.com/intent/tweet");
+    expect(url.searchParams.get("text")).toMatch(
+      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens so far\. What's yours\? npx membral profile$/,
+    );
+    expect(url.searchParams.get("url")).toMatch(/^https:\/\/membral\.me\/types\/[ohbtdlsr]{4}$/);
+    expect(logs.at(-1)).toMatch(/^Membral is open source\./);
+
+    logs = [];
+    await run(["--no-copy"], { open: () => {}, openContext: tty, copyImage });
+    await run(["--json"], { open: () => {}, openContext: tty, copyImage, print: () => {} });
+    await run([], { open: () => {}, openContext: { ...tty, stdoutIsTTY: false }, copyImage });
+    expect(copied).toHaveLength(1);
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+  });
+
+  it("says nothing about the clipboard when the copy fails", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    expect(await run([], { open: () => {}, openContext: tty, copyImage: async () => false })).toBe(0);
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+    expect(errors).toEqual([]);
   });
 
   it("puts the share images in the page it writes, the same bytes as card.png and story.png", async () => {
@@ -645,6 +689,27 @@ describe("summaryLines", () => {
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     ]);
     expect(summaryLines(doc, "/p/index.html").some((l) => l.startsWith("Images to post"))).toBe(false);
+  });
+
+  it("adds the clipboard line and the share links after the images, and keeps the star last", () => {
+    const doc = {
+      classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
+    } as unknown as Parameters<typeof summaryLines>[0];
+    const share = [
+      { site: "LinkedIn", href: "https://www.linkedin.com/feed/?shareActive=true&text=a" },
+      { site: "X", href: "https://x.com/intent/tweet?text=a&url=b" },
+    ];
+    const images = { card: "/p/card.png", story: "/p/story.png" };
+    const lines = summaryLines(doc, "/p/index.html", images, { copied: true, share });
+    expect(lines.slice(2, 6)).toEqual([
+      "Images to post: /p/card.png (1200x630) and /p/story.png (1080x1920, for stories)",
+      "card.png is on your clipboard too: paste it straight into your post.",
+      "Post it on LinkedIn: https://www.linkedin.com/feed/?shareActive=true&text=a",
+      "Post it on X: https://x.com/intent/tweet?text=a&url=b",
+    ]);
+    expect(lines.at(-1)).toMatch(/^Membral is open source\./);
+    // no images, no clipboard line, whatever was copied
+    expect(summaryLines(doc, "/p/index.html", undefined, { copied: true }).join("\n")).not.toContain("clipboard");
   });
 });
 

@@ -483,7 +483,7 @@ following it until Ctrl-C. For the Docker stack use \`membral local logs\`.`,
   profile: `Usage
   membral profile [--out <dir>] [--name <display name>] [--handle <handle>]
                   [--tz <zone>] [--days <n> | --year <yyyy>] [--include-recent]
-                  [--no-open] [--json]
+                  [--no-open] [--no-copy] [--json]
 
 Build your public AI profile page from this machine's coding-agent logs
 (Claude Code and opencode): your AI type, when you work, how much you
@@ -517,6 +517,10 @@ Flags
                      itself when you run this at a terminal, but not with
                      --json, when output is piped, in CI or over SSH;
                      --open opens it anyway
+  --no-copy          Don't put card.png on the clipboard. It goes there
+                     at a terminal on this machine, when a clipboard tool
+                     is there (wl-copy or xclip on Linux), but not with
+                     --json, when output is piped, in CI or over SSH
   --json             Also print profile.json to stdout`,
 
   help: `Usage
