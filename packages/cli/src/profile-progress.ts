@@ -91,12 +91,12 @@ export class ProfileProgress implements ReadProgress {
     this.emitter = this.newEmitter();
   }
 
-  /** One per phase: the piped-output throttle remembers the last percentage, which must not carry into opencode's. */
   /** Redraws the running line, cut to the terminal's width. */
   private draw(line: string, pct?: number): void {
     this.emitter.update(this.out.isTTY ? fitWidth(line, this.out.columns) : line, pct);
   }
 
+  /** One per phase: the piped-output throttle remembers the last percentage, which must not carry into opencode's. */
   private newEmitter(): ProgressEmitter {
     return new ProgressEmitter({
       isTTY: this.out.isTTY,
