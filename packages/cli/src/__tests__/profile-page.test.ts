@@ -275,7 +275,7 @@ describe("renderProfilePage", () => {
     const d = doc({}, list);
     expect(d.classification.status === "classified" && d.classification.code[2]).toBe("D");
     expect(renderProfilePage(d)).toContain(
-      "Other is every model outside Claude. Counting the top models of other labs too, 100% of the sessions I start run on a top-tier model.",
+      "Other is every model outside Claude, and sessions with no model on record. Counting the top models of other labs too, 100% of the sessions I start run on a top-tier model.",
     );
   });
 
