@@ -266,6 +266,40 @@ function todayIn(timeZone: string, now: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/**
+ * Said on stderr when the page counts fewer sessions than were read, so the two numbers on screen agree: the
+ * recent week left out (and how to put it back), sessions outside --days or --year, and sessions with no
+ * readable start time.
+ */
+export function windowNotice(
+  all: readonly SessionSummary[],
+  windowed: WindowedSessions,
+  opts: { nowMs: number; days?: number; year?: number; yearEndMs?: number },
+): string | undefined {
+  const top = all.filter((s) => !s.isSubAgent);
+  if (windowed.topLevel >= top.length) return undefined;
+  const n = (k: number) => k.toLocaleString("en-US");
+  const days = windowed.recentDaysLeftOut;
+  const cutMs = opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
+  const recent =
+    days > 0 ? top.filter((s) => startsAtOrAfter(s, cutMs) && !startsAtOrAfter(s, opts.yearEndMs)).length : 0;
+  const undated = top.filter((s) => Number.isNaN(Date.parse(s.startedAt))).length;
+  const outside = top.length - windowed.topLevel - recent - undated;
+  const parts: string[] = [];
+  if (recent > 0) {
+    const ofYear = opts.year !== undefined && days < RECENT_DAYS_LEFT_OUT ? ` of ${opts.year}` : "";
+    parts.push(
+      `${n(recent)} from the last ${days === 1 ? "day" : `${days} days`}${ofYear}, so a public page doesn't show your most recent week (--include-recent puts them back)`,
+    );
+  }
+  if (outside > 0) {
+    const window = opts.year !== undefined ? `${opts.year}` : opts.days !== undefined ? `--days ${opts.days}` : "";
+    parts.push(window ? `${n(outside)} outside ${window}` : `${n(outside)} others`);
+  }
+  if (undated > 0) parts.push(`${n(undated)} with no readable start time`);
+  return `The page counts ${n(windowed.topLevel)} of the ${n(top.length)} sessions read. It leaves out ${parts.join(", and ")}.`;
+}
+
 /** Said on stderr, with or without --json, when the recent week had to be put back in. */
 export function recentFallbackNotice(): string {
   return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
@@ -425,6 +459,13 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   };
   const open = shouldOpenPage(opts, ctx);
   if (windowed.recentFallback) error(recentFallbackNotice());
+  const notice = windowNotice(result.sessions, windowed, {
+    nowMs: now.getTime(),
+    days: opts.days,
+    year: opts.year,
+    yearEndMs: year?.toMs,
+  });
+  if (notice) error(notice);
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {

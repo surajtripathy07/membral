@@ -92,6 +92,13 @@ export function wordNumber(n: number): string {
   return scaled(n, WORD_UNITS);
 }
 
+/** 4.271 → "$4.27"; 1234.5 → "$1,235"; 12_400 → "$12.4K"; 3_060_000 → "$3.1M". */
+export function dollars(n: number): string {
+  if (n < 0.005) return "<$0.01";
+  if (n < 9.995) return `$${n.toFixed(2)}`;
+  return `$${compactNumber(n)}`;
+}
+
 /** 0.6234 → "62%". */
 export function percent(share: number): string {
   return `${Math.round(share * 100)}%`;

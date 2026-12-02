@@ -12,6 +12,7 @@ import {
   classifyProfile,
   DEFAULT_AXIS_THRESHOLDS,
 } from "./classify.js";
+import { API_PRICES_AS_OF } from "./pricing.js";
 import type { ProfileStats } from "./stats.js";
 import { readTokenmaxxing, type TokenTierId } from "./tokenmaxxing.js";
 
@@ -30,6 +31,8 @@ export interface ProfileDocument {
     | { status: "classified"; code: string; name: string; axes: AxisReading[] }
     | { status: "not-enough-data"; topLevelSessions: number; needed: number };
   tokenmaxxing: { tier: TokenTierId; month?: string; monthTokens: number };
+  /** "YYYY-MM-DD" of the API price list behind stats.totals.apiCostUsd. */
+  apiPricesAsOf: string;
   badges: Badge[];
   bigThree: BigThree;
   stats: ProfileStats;
@@ -74,6 +77,7 @@ export function buildProfileDocument(stats: ProfileStats, opts: BuildProfileOpti
     thresholds: { ...thresholds },
     classification: documentClassification(classifyProfile(stats, thresholds)),
     tokenmaxxing: { tier: tokens.tier.id, month: tokens.month, monthTokens: tokens.monthTokens },
+    apiPricesAsOf: API_PRICES_AS_OF,
     badges: earnedBadges(stats),
     bigThree: readBigThree(stats),
     stats,

@@ -14,6 +14,7 @@ import {
   type Badge,
   type BigThreeSign,
   compactNumber,
+  dollars,
   getAiType,
   groupDigits,
   hourLabel,
@@ -34,6 +35,11 @@ import {
 
 const SITE = "https://membral.me";
 export const REPO_URL = "https://github.com/surajtripathy07/membral";
+/**
+ * The command a share post hands the next person. @latest, because npx reuses a copy it cached earlier, which may
+ * predate this command.
+ */
+export const SHARE_COMMAND = "npx membral@latest profile";
 
 /** HTML-escapes text and attribute values. */
 export function esc(value: string | number): string {
@@ -75,10 +81,15 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .who{color:var(--mute);font-size:15px;margin:0 0 4px}
 .handle{color:var(--mute);font-size:15px;margin-top:6px}
 .arch{display:inline-flex;gap:8px;align-items:center;margin-top:10px;padding:4px 10px;border-radius:3px;background:var(--accsoft);color:var(--acc);font-weight:600;font-size:15px;text-decoration:none}
-.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:26px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:26px}
 .fig1{background:var(--panel);padding:16px 18px}
 .big{font-size:clamp(30px,4.2vw,40px);font-weight:700;white-space:nowrap;font-variant-numeric:lining-nums}
 .fig1 p{margin:4px 0 0;color:var(--mute);font-size:14px;line-height:1.35}
+.figcost{grid-column:1/-1;margin:0;background:var(--panel);padding:12px 18px;color:var(--mute);font-size:15px}.figcost b{font:700 20px var(--serif);color:var(--acc)}
+.figsnote{margin:8px 0 0}
+@media (min-width:1240px){.figs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (max-width:560px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:360px){.figs{grid-template-columns:minmax(0,1fr)}}
 .heat,.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px}
 .heat{margin-top:22px}
 .hhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:baseline}
@@ -132,6 +143,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .pin{position:absolute;top:-28px;transform:translateX(-50%);font-size:13px;font-weight:600;color:var(--acc);white-space:nowrap}
 .pin::after{content:"";position:absolute;left:50%;top:20px;width:2px;height:12px;background:var(--acc)}
 .tline{margin:10px 0 0;color:var(--ink2)}
+.costnote{margin:14px 0 0;max-width:70ch}
 .tfacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:14px;margin-top:16px}
 .tfacts b{display:block;font-size:28px;line-height:1.1}
 .tfacts span{font-size:14px;color:var(--mute)}
@@ -275,8 +287,31 @@ function renderHeatmap(stats: ProfileStats): string {
   </div>`;
 }
 
-function renderFigures(stats: ProfileStats): string {
+/**
+ * "$12.4K", what the tokens would cost at API list prices, or undefined under a cent (every session on a model the
+ * price table doesn't list, or next to nothing).
+ */
+export function apiCostLabel(stats: ProfileStats): string | undefined {
+  return stats.totals.apiCostUsd >= 0.01 ? dollars(stats.totals.apiCostUsd) : undefined;
+}
+
+/**
+ * The dollar figure for the share text and the images, which travel without the page's note: left off when more
+ * than half the tokens ran on models with no list price, where it would mostly undercount.
+ */
+export function shareCostLabel(stats: ProfileStats): string | undefined {
   const t = stats.totals;
+  return t.unpricedTokens * 2 > t.tokens ? undefined : apiCostLabel(stats);
+}
+
+/**
+ * The six headline counts, in six, three or two even columns as the width allows, so no row is left part-filled.
+ * The dollar estimate is a strip across the bottom: a seventh cell would leave a row part-filled at every width.
+ */
+function renderFigures(doc: ProfileDocument): string {
+  const stats = doc.stats;
+  const t = stats.totals;
+  const cost = apiCostLabel(stats);
   const figs: [string, string][] = [
     [compactNumber(t.tokens), "tokens through my agents"],
     [groupDigits(t.topLevelSessions), "sessions led"],
@@ -285,9 +320,42 @@ function renderFigures(stats: ProfileStats): string {
     [`${t.aiTurnsPerPrompt.toFixed(1)}×`, "AI turns for every prompt I typed"],
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
+  const strip = cost
+    ? `<p class="figcost">Those tokens would cost about <b>${esc(cost)}</b> at API list prices, as an estimate${mostlyPriced(stats) ? "" : ", not counting models with no list price"}.</p>`
+    : "";
+  const left = recentLeftOut(doc);
   return `<div class="figs">${figs
     .map(([v, l]) => `<div class="fig1"><div class="big">${esc(v)}</div><p>${esc(l)}</p></div>`)
-    .join("")}</div>`;
+    .join("")}${strip}</div>${left ? `<p class="note figsnote">${esc(`These counts ${left}.`)}</p>` : ""}`;
+}
+
+/**
+ * "leave out the last 7 days, so the page doesn't show my most recent week" ("the last 3 days of 2026" on a --year
+ * page whose year ended inside that week), or undefined when nothing recent was left out. Says why
+ * `membral profile` counted more sessions than the page shows.
+ */
+function recentLeftOut(doc: ProfileDocument): string | undefined {
+  const days = lastDaysLeftOut(doc);
+  return days && `leave out the ${days}, so the page doesn't show my most recent week`;
+}
+
+/** Days `membral profile` leaves out by default; fewer only when a --year page's year ended inside them. */
+const RECENT_WEEK = 7;
+
+/**
+ * "last 7 days", or "last 3 days of 2026" when a --year page's year ended inside the left-out week, since those
+ * are not the last days before today. Undefined when nothing recent was left out.
+ */
+function lastDaysLeftOut(doc: ProfileDocument): string | undefined {
+  const n = doc.window.recentDaysLeftOut;
+  if (n <= 0) return undefined;
+  const ofYear = doc.window.year !== undefined && n < RECENT_WEEK ? ` of ${doc.window.year}` : "";
+  return `last ${n === 1 ? "day" : `${n} days`}${ofYear}`;
+}
+
+/** True when under 0.5% of the tokens ran on models with no Anthropic list price, as the token section's note says. */
+function mostlyPriced(stats: ProfileStats): boolean {
+  return stats.totals.unpricedTokens * 200 < stats.totals.tokens;
 }
 
 /** The handle shows as plain text, never a link: nothing is hosted under it. */
@@ -477,10 +545,24 @@ function renderTokens(doc: ProfileDocument): string {
     [compactNumber(stats.records.bestTokenDay?.count ?? 0), "on my biggest day"],
     [groupDigits(t.daysOver100MTokens), `day${t.daysOver100MTokens === 1 ? "" : "s"} over 100 million`],
   ];
+  const cost = apiCostLabel(stats);
+  if (cost) facts.splice(1, 0, [cost, "estimated at API list prices"]);
   return `<div class="tokhead"><h2>${esc(heading)}</h2><span class="note">Tokens in my busiest month; each tier ten times the last</span></div>
   <div class="tscale">${scale}${pin}</div>
   <p class="tline">${esc(tier.line)}</p>
-  <div class="tfacts">${facts.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>`;
+  <div class="tfacts">${facts.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
+  ${cost ? `<p class="note costnote">${esc(costNote(doc))}</p>` : ""}`;
+}
+
+/** What the dollar figure is and isn't, under the token facts. */
+function costNote(doc: ProfileDocument): string {
+  const t = doc.stats.totals;
+  const unpriced = t.tokens > 0 ? t.unpricedTokens / t.tokens : 0;
+  const leftOut =
+    unpriced >= 0.005
+      ? ` It leaves out the ${percent(unpriced)} of tokens on models with no Anthropic list price, such as other providers' models.`
+      : "";
+  return `The dollar figure is an estimate of what these tokens would cost at Anthropic's API list prices as of ${shortDate(doc.apiPricesAsOf)}, cache reads and writes included. It is not a bill: on a subscription the tokens cost nothing extra, and other platforms set their own prices.${leftOut}`;
 }
 
 const BADGE_ICON = `<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="var(--accsoft)" stroke="var(--line)"/><circle cx="26" cy="26" r="15" fill="none" stroke="var(--acc)" stroke-width="4" stroke-dasharray="5 4"/><circle cx="26" cy="26" r="5" fill="var(--acc)"/></svg>`;
@@ -508,15 +590,17 @@ function pngDataUri(png: Uint8Array): string {
 const SHARE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 
 /**
- * The words a share post opens with: the type, the sessions and tokens behind it, and the command for the next
- * person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
+ * The words a share post opens with: the type, the sessions and tokens behind it, what those tokens would cost at
+ * API list prices, and the command for the next person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
  */
 export function shareText(doc: ProfileDocument): string | undefined {
   const type = typeOf(doc);
   if (!type) return undefined;
   const t = doc.stats.totals;
   const name = type.name.replace(/^The /, "the ");
-  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens ${soFar(doc)}. What's yours? npx membral profile`;
+  const cost = shareCostLabel(doc.stats);
+  const worth = cost ? ` (about ${cost} at API prices)` : "";
+  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens${worth} ${soFar(doc)}. What's yours? ${SHARE_COMMAND}`;
 }
 
 /**
@@ -583,9 +667,12 @@ function renderHead(doc: ProfileDocument): string {
 /** The whole page, one string; `images` puts the share images on it, with links to post them. */
 export function renderProfilePage(doc: ProfileDocument, images?: PageImages): string {
   const s = doc.stats;
+  const leftOut = lastDaysLeftOut(doc);
   const range =
     s.firstDay && s.lastDay
-      ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.`
+      ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.${
+          leftOut ? ` The ${leftOut} ${doc.window.recentDaysLeftOut === 1 ? "is" : "are"} left out.` : ""
+        }`
       : "";
   return `<!DOCTYPE html>
 <html lang="en">
@@ -595,7 +682,7 @@ ${renderHead(doc)}
 <body>
 <section class="band"><div class="wrap">
   ${renderTop(doc)}
-  ${renderFigures(s)}
+  ${renderFigures(doc)}
   ${renderHeatmap(s)}
 </div></section>
 

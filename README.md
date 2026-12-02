@@ -20,7 +20,7 @@ npx membral profile
 ```
 
 It reads this machine's Claude Code and opencode logs, counts only, and writes your AI profile: your AI type (one of
-[16](https://membral.me/types)), token tier, badges and busiest hours, as one HTML page plus `card.png` and `story.png`
+[16](https://membral.me/types)), token tier, what those tokens would cost at API list prices, badges and busiest hours, as one HTML page plus `card.png` and `story.png`
 to post, and opens the page in your browser. It also puts `card.png` on your clipboard and prints LinkedIn and X links
 with your type and numbers filled in, so sharing is a paste. It needs no account and nothing leaves your machine. Add
 `--year 2026` for your 2026 with AI agents.

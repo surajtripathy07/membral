@@ -5,6 +5,8 @@
 // It must count exactly what parseTranscript in claude-code.ts would put in a RawCodeSession, so
 // every rule here mirrors one there. A test runs both over the same transcripts and compares, so a
 // change to parseTranscript's counting that is not made here fails that test.
+
+import { addCost, type CostEstimate, NO_COST, usageCost } from "../profile/pricing.js";
 import {
   addUsage,
   type CCContentBlock,
@@ -52,6 +54,7 @@ export class ClaudeCodeTranscriptCounter {
   private readonly files = new Set<string>();
   private usage: RawUsage | undefined;
   private readonly usageCounted = new Set<string>();
+  private costSoFar: CostEstimate = NO_COST;
   private currentMessageId: string | undefined;
   private pendingKind: "prose" | "thinking" | undefined;
   private pendingParts = 0;
@@ -96,6 +99,7 @@ export class ClaudeCodeTranscriptCounter {
       }
       if (!message.id || !this.usageCounted.has(message.id)) {
         this.usage = addUsage(this.usage, message.usage);
+        this.addCost(message.usage);
         if (message.id) this.usageCounted.add(message.id);
       }
       if (message.id !== this.currentMessageId) {
@@ -178,6 +182,24 @@ export class ClaudeCodeTranscriptCounter {
       filesTouched: [...this.files],
       usage: this.usage,
     };
+  }
+
+  /**
+   * The counted usage at API list prices, each request priced on its own model, speed and region. Kept out of
+   * finish() so its counts stay the ones parseTranscript gives.
+   */
+  cost(): CostEstimate {
+    return this.costSoFar;
+  }
+
+  private addCost(usage: Parameters<typeof addUsage>[1]): void {
+    const one = addUsage(undefined, usage);
+    if (!one) return;
+    // A synthetic message carries no model of its own; its usage, if any, belongs to the model in use.
+    this.costSoFar = addCost(
+      this.costSoFar,
+      usageCost(this.model, one, { speed: usage?.speed, inferenceGeo: usage?.inference_geo }),
+    );
   }
 
   private flush(): void {
