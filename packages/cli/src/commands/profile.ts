@@ -50,6 +50,15 @@ export interface ProfileDeps {
   print?: (text: string) => void;
   /** Where progress lines go; stderr by default, rewritten in place when it is a terminal. */
   progress?: ProgressOut;
+  /** What decides whether the page opens by itself; this process's by default. */
+  openContext?: OpenContext;
+}
+
+/** What `shouldOpenPage` reads to tell whether someone is at a screen that can show the page. */
+export interface OpenContext {
+  stdoutIsTTY: boolean;
+  env: Record<string, string | undefined>;
+  platform: NodeJS.Platform;
 }
 
 export interface ProfileOptions {
@@ -61,7 +70,8 @@ export interface ProfileOptions {
   /** A calendar year in timeZone: the page becomes "my <year> with AI agents". */
   year?: number;
   includeRecent: boolean;
-  open: boolean;
+  /** --open (true), --no-open (false), or neither (undefined): open when someone is at a screen to see it. */
+  open?: boolean;
   json: boolean;
   /** Hidden, for tests and fixtures: read Claude Code logs from here (and skip opencode unless --opencode-root). */
   root?: string;
@@ -106,6 +116,8 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
     return { error: "--year must be a four-digit year, e.g. 2026" };
   }
   if (yearFlag !== undefined && days !== undefined) return { error: "--year and --days can't be used together" };
+  if (flags.open !== undefined && flags["no-open"] !== undefined)
+    return { error: "--open and --no-open can't be used together" };
   return {
     out: resolve(stringFlag(flags, "out") ?? defaultProfileDir()),
     name,
@@ -114,7 +126,7 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
     days,
     year: yearFlag === undefined ? undefined : Number(yearFlag),
     includeRecent: flags["include-recent"] === true,
-    open: flags.open === true,
+    open: flags.open === true ? true : flags["no-open"] === true ? false : undefined,
     json: flags.json === true,
     root: stringFlag(flags, "root"),
     opencodeRoot: stringFlag(flags, "opencode-root"),
@@ -257,11 +269,15 @@ export function recentFallbackNotice(): string {
   return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
 }
 
-/** The friendly lines printed after the page is written; `images` when the share images were written too. */
+/**
+ * The friendly lines printed after the page is written; `images` when the share images were written too, `opening`
+ * when the page is being opened in the browser.
+ */
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
   images?: { card: string; story: string },
+  opening = false,
 ): string[] {
   const lines: string[] = [];
   const c = doc.classification;
@@ -273,12 +289,34 @@ export function summaryLines(
       `Not enough sessions yet for an AI type (${c.topLevelSessions} of ${c.needed}); the page shows your counts so far.`,
     );
   }
-  lines.push(`Your page: ${htmlPath} (with profile.json next to it)`);
+  lines.push(
+    opening
+      ? `Your page, opening in your browser now: ${htmlPath} (with profile.json next to it)`
+      : `Your page: ${htmlPath} (with profile.json next to it)`,
+  );
   if (images) lines.push(`Images to post: ${images.card} (1200x630) and ${images.story} (1080x1920, for stories)`);
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
   lines.push(`Membral is open source. If you liked this, a star helps: ${REPO_URL}`);
   return lines;
+}
+
+/**
+ * Whether to open the page in the browser. --open and --no-open decide; otherwise it opens only when a person is
+ * likely at a screen to see it: not with --json (its output is for a program), not when stdout is piped or
+ * redirected, not in CI, and not over SSH or on a Linux machine with no display, where a browser would open on
+ * another screen or not at all.
+ */
+export function shouldOpenPage(opts: Pick<ProfileOptions, "open" | "json">, ctx: OpenContext): boolean {
+  if (opts.open !== undefined) return opts.open;
+  if (opts.json || !ctx.stdoutIsTTY) return false;
+  const env = ctx.env;
+  if (env.CI) return false;
+  const display = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+  if (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY)
+    return ctx.platform !== "darwin" && ctx.platform !== "win32" && display;
+  if (ctx.platform !== "darwin" && ctx.platform !== "win32") return display;
+  return true;
 }
 
 /** Runs `membral profile`. A --root without --opencode-root reads no opencode store, so a test root never reaches this machine's. */
@@ -353,9 +391,9 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   const json = `${JSON.stringify(doc, null, 2)}\n`;
   const htmlPath = join(opts.out, "index.html");
   mkdirSync(opts.out, { recursive: true });
-  writeFileSync(htmlPath, renderProfilePage(doc));
-  writeFileSync(join(opts.out, "profile.json"), json);
   const cards = renderShareCards(doc);
+  writeFileSync(htmlPath, renderProfilePage(doc, cards));
+  writeFileSync(join(opts.out, "profile.json"), json);
   const cardPath = join(opts.out, "card.png");
   const storyPath = join(opts.out, "story.png");
   const images = cards ? { card: cardPath, story: storyPath } : undefined;
@@ -367,13 +405,21 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     rmSync(storyPath, { force: true });
   }
 
+  const open = shouldOpenPage(
+    opts,
+    deps.openContext ?? {
+      stdoutIsTTY: process.stdout.isTTY === true,
+      env: process.env,
+      platform: process.platform,
+    },
+  );
   if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    for (const line of summaryLines(doc, htmlPath, images)) log(line);
+    for (const line of summaryLines(doc, htmlPath, images, open)) log(line);
   }
-  if (opts.open) (deps.open ?? openInBrowser)(htmlPath);
+  if (open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;
 }
 

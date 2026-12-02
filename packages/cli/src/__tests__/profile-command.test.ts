@@ -11,6 +11,7 @@ import {
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
   runProfile,
+  shouldOpenPage,
   startOfYearMs,
   summaryLines,
   windowSessions,
@@ -50,7 +51,8 @@ describe("parseProfileOptions", () => {
     expect(opts.timeZone).toBeTruthy();
     expect(opts.days).toBeUndefined();
     expect(opts.includeRecent).toBe(false);
-    expect(opts.json || opts.open).toBe(false);
+    expect(opts.json).toBe(false);
+    expect(opts.open).toBeUndefined();
     expect(opts.name).toBeUndefined();
     expect(opts.handle).toBeUndefined();
   });
@@ -102,6 +104,13 @@ describe("parseProfileOptions", () => {
 });
 
 describe("--year", () => {
+  it("reads --no-open, and refuses it together with --open", () => {
+    const parse = (argv: string[]) => parseProfileOptions(parseFlags(argv));
+    expect(parse(["--no-open"])).toMatchObject({ open: false });
+    expect(parse(["--open"])).toMatchObject({ open: true });
+    expect(parse(["--open", "--no-open"])).toEqual({ error: "--open and --no-open can't be used together" });
+  });
+
   it("reads a four-digit year", () => {
     const opts = parseProfileOptions(parseFlags(["--year", "2026"]));
     expect("error" in opts ? opts.error : opts.year).toBe(2026);
@@ -343,6 +352,7 @@ describe("runProfile", () => {
       log: (l) => logs.push(l),
       error: (l) => errors.push(l),
       progress: { isTTY: false, write: (c) => progress.push(c) },
+      openContext: { stdoutIsTTY: false, env: {}, platform: "darwin" },
       ...deps,
     });
 
@@ -474,6 +484,30 @@ describe("runProfile", () => {
     expect(await run(["--json"], { print: (t) => printed.push(t) })).toBe(0);
     expect(JSON.parse(printed.join("")).version).toBe(1);
     expect(logs).toEqual([]);
+  });
+
+  it("opens the page by itself at a terminal and says so, but not with --json or --no-open", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    const opened: string[] = [];
+    expect(await run([], { open: (p) => opened.push(p), openContext: tty })).toBe(0);
+    expect(opened).toEqual([join(out, "index.html")]);
+    expect(logs).toContain(
+      `Your page, opening in your browser now: ${join(out, "index.html")} (with profile.json next to it)`,
+    );
+    expect(logs.some((l) => l.includes(join(out, "card.png")))).toBe(true);
+    await run(["--json"], { open: (p) => opened.push(p), openContext: tty, print: () => {} });
+    await run(["--no-open"], { open: (p) => opened.push(p), openContext: tty });
+    expect(opened).toHaveLength(1);
+  });
+
+  it("puts the share images in the page it writes, the same bytes as card.png and story.png", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    expect(await run([])).toBe(0);
+    const html = readFileSync(join(out, "index.html"), "utf8");
+    for (const file of ["card.png", "story.png"]) {
+      expect(html).toContain(`data:image/png;base64,${readFileSync(join(out, file)).toString("base64")}`);
+    }
   });
 
   it("--open opens the written page; --days trims history", async () => {
@@ -611,6 +645,43 @@ describe("summaryLines", () => {
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     ]);
     expect(summaryLines(doc, "/p/index.html").some((l) => l.startsWith("Images to post"))).toBe(false);
+  });
+});
+
+describe("shouldOpenPage", () => {
+  const at = (over: Partial<Parameters<typeof shouldOpenPage>[1]> = {}) => ({
+    stdoutIsTTY: true,
+    env: {},
+    platform: "darwin" as NodeJS.Platform,
+    ...over,
+  });
+  const auto = { open: undefined, json: false };
+
+  it("opens by itself at a terminal on a Mac, on Windows and on a Linux desktop", () => {
+    expect(shouldOpenPage(auto, at())).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "win32" }))).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { DISPLAY: ":0" } }))).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { WAYLAND_DISPLAY: "wayland-0" } }))).toBe(true);
+  });
+
+  it("stays shut with --json, when piped, in CI, over SSH and on a Linux machine with no display", () => {
+    expect(shouldOpenPage({ open: undefined, json: true }, at())).toBe(false);
+    expect(shouldOpenPage(auto, at({ stdoutIsTTY: false }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ env: { CI: "true" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ env: { SSH_CONNECTION: "1.2.3.4 5 6.7.8.9 22" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ platform: "win32", env: { SSH_TTY: "/dev/pts/1" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ platform: "linux" }))).toBe(false);
+  });
+
+  it("opens over SSH on Linux only with a forwarded display", () => {
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { SSH_CLIENT: "x", DISPLAY: "localhost:10.0" } }))).toBe(
+      true,
+    );
+  });
+
+  it("does what --open and --no-open say, whatever else holds", () => {
+    expect(shouldOpenPage({ open: true, json: true }, at({ stdoutIsTTY: false, env: { CI: "1" } }))).toBe(true);
+    expect(shouldOpenPage({ open: false, json: false }, at())).toBe(false);
   });
 });
 

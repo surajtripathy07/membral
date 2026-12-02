@@ -483,7 +483,7 @@ following it until Ctrl-C. For the Docker stack use \`membral local logs\`.`,
   profile: `Usage
   membral profile [--out <dir>] [--name <display name>] [--handle <handle>]
                   [--tz <zone>] [--days <n> | --year <yyyy>] [--include-recent]
-                  [--open] [--json]
+                  [--no-open] [--json]
 
 Build your public AI profile page from this machine's coding-agent logs
 (Claude Code and opencode): your AI type, when you work, how much you
@@ -513,7 +513,10 @@ Flags
                      history)
   --year <yyyy>      Only one calendar year, as "My <yyyy> with AI agents"
   --include-recent   Always include the last 7 days
-  --open             Open the page in your browser
+  --no-open          Don't open the page in your browser. It opens by
+                     itself when you run this at a terminal, but not with
+                     --json, when output is piped, in CI or over SSH;
+                     --open opens it anyway
   --json             Also print profile.json to stdout`,
 
   help: `Usage

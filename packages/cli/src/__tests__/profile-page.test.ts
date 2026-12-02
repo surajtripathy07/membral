@@ -7,8 +7,10 @@ import {
   heatWindow,
   mixHeading,
   renderProfilePage,
+  shareLinks,
   typeUrl,
 } from "../profile-page.js";
+import { renderShareCards } from "../share-card.js";
 
 let n = 0;
 function s(startedAt: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -90,6 +92,53 @@ describe("renderProfilePage", () => {
       expect(url).toMatch(/^https:\/\/(membral\.me(\/|$)|github\.com\/surajtripathy07\/membral$)/);
     }
     expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">star it on GitHub</a>');
+  });
+
+  it("embeds the share images near the top, with downloads and plain share links, and still no scripts", () => {
+    const d = doc({ displayName: "Ada Example" });
+    const cards = renderShareCards(d);
+    if (!cards) throw new Error("expected share cards for a classified profile");
+    const html = renderProfilePage(d, cards);
+    const card = `data:image/png;base64,${cards.card.toString("base64")}`;
+    const story = `data:image/png;base64,${cards.story.toString("base64")}`;
+    // Each image shows inline and downloads from the same embedded bytes, so the page works moved or hosted alone.
+    expect(html).toContain(`<img src="${card}" width="1200" height="630"`);
+    expect(html).toContain(`<a href="${card}" download="membral-card.png">`);
+    expect(html).toContain(`<img src="${story}" width="1080" height="1920"`);
+    expect(html).toContain(`<a href="${story}" download="membral-story.png">`);
+    expect(html.indexOf("Share it")).toBeLessThan(html.indexOf("My AI type: OBDS"));
+    expect(html).toContain("Download an image, then attach it to your post.");
+    expect(html).not.toMatch(/<script|<link|@import|url\(/i);
+    // Nothing loads from elsewhere: every image is embedded, and the only outside addresses are links.
+    for (const src of html.match(/<img src="[^"]*"/g) ?? []) expect(src).toMatch(/^<img src="data:image\/png;base64,/);
+    const sites = ["www.linkedin.com", "x.com", "bsky.app", "www.threads.net", "www.facebook.com"];
+    for (const site of sites) expect(html).toContain(`href="https://${site}/`);
+    for (const a of html.match(/<a href="https:\/\/(?!membral\.me|github\.com)[^"]*"[^>]*>/g) ?? []) {
+      expect(a).toContain('target="_blank" rel="noopener"');
+    }
+  });
+
+  it("shows no share section without images or without an AI type", () => {
+    expect(renderProfilePage(doc())).not.toContain("Share it");
+    const few = doc({}, sessions().slice(0, 6));
+    expect(renderShareCards(few)).toBeUndefined();
+    expect(renderProfilePage(few, { card: new Uint8Array([1]), story: new Uint8Array([2]) })).not.toContain("Share it");
+  });
+
+  it("fills each share link with the words and the type page, escaped once for the URL and once for HTML", () => {
+    const text = "My AI type: OBDS, The Conductor. I run a crew & ship";
+    const url = typeUrl("OBDS");
+    const links = Object.fromEntries(shareLinks(text, url).map((l) => [l.site, new URL(l.href)]));
+    expect(links.X.searchParams.get("text")).toBe(text);
+    expect(links.X.searchParams.get("url")).toBe(url);
+    expect(links.LinkedIn.searchParams.get("url")).toBe(url);
+    expect(links.Bluesky.searchParams.get("text")).toBe(`${text} ${url}`);
+    expect(links.Threads.searchParams.get("text")).toBe(`${text} ${url}`);
+    expect(links.Facebook.searchParams.get("u")).toBe(url);
+    const d = doc();
+    const html = renderProfilePage(d, renderShareCards(d));
+    expect(html).toContain("https://x.com/intent/tweet?text=My%20AI%20type%3A%20OBDS%2C%20The%20Conductor.");
+    expect(html).toContain("&amp;url=https%3A%2F%2Fmembral.me%2Ftypes%2Fobds");
   });
 
   it("says My AI profile and shows no handle when none is given", () => {

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.3] - 2026-12-02
 
+### Added
+
+- `membral profile` opens the page in your browser when it is done. It does this only when you run it at a terminal: not with `--json`, when its output is piped, in CI, or over SSH without a display. `--no-open` skips it, and `--open` still opens it anywhere.
+- The profile page shows `card.png` and `story.png` near the top, embedded in the page itself, so they show even when the page is moved or hosted on its own. Each has a download link, and buttons open LinkedIn, X, Bluesky, Threads and Facebook with the words and your type's membral.me link filled in, for you to attach the image. They are plain links: the page still has no scripts and loads nothing from elsewhere.
+
 ### Changed
 
 - `membral profile` says what it is doing while it reads your logs, on stderr: where it is looking, how many Claude Code sessions and how many gigabytes it found, a running percentage, and how long the read took. On a terminal the progress line updates in place; piped, it prints every 10% or 30 seconds. With `--json`, stdout is still only the JSON.
