@@ -52,6 +52,7 @@ describe("summarizeSession", () => {
       startedAt: "2026-01-01T10:00:00Z",
       endedAt: undefined,
       modelTier: "sonnet",
+      topTier: false,
       isSubAgent: false,
       parentId: undefined,
       userPrompts: 1,
@@ -110,6 +111,7 @@ describe("readSessionSummaries", () => {
     expect(parent.userPrompts).toBe(3);
     expect(parent.subAgentCount).toBe(2);
     expect(parent.modelTier).toBe("opus");
+    expect(parent.topTier).toBe(true);
     expect(parent.toolCalls).toBe(3);
     expect(parent.extensions).toEqual({ rb: 2, tsx: 1 });
     // Four assistant messages (three turns plus the closing one), 1000 tokens each.

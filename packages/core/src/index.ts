@@ -45,9 +45,11 @@ export { readBigThree } from "./profile/big-three.js";
 export type { AxisReading, AxisThresholds, Classification } from "./profile/classify.js";
 export {
   axisLine,
+  CLOSE_TO_LINE,
   classifyProfile,
   DEFAULT_AXIS_THRESHOLDS,
   DELEGATION_THRESHOLD,
+  MIN_ACTIVE_DAYS_FOR_RHYTHM,
   MIN_TOP_LEVEL_SESSIONS,
   MODEL_THRESHOLD,
   PROMPTING_THRESHOLD,
@@ -92,6 +94,8 @@ export type {
 export { computeProfileStats, languageOf, MODEL_TIERS, sessionTokens, TOP_MODEL_TIERS } from "./profile/stats.js";
 export type { Tokenmaxxing, TokenTier, TokenTierId } from "./profile/tokenmaxxing.js";
 export { readTokenmaxxing, TOKEN_TIERS, tokenScalePosition, tokenTier } from "./profile/tokenmaxxing.js";
+export type { TopTierFamily } from "./profile/top-models.js";
+export { isTopTierModel, TOP_TIER_FAMILIES, topTierFamilyNames } from "./profile/top-models.js";
 export type { MarkShape, TypePalette } from "./profile/type-look.js";
 export {
   EMBLEM_GAP,

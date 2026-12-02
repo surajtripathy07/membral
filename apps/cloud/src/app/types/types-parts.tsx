@@ -22,6 +22,11 @@ export function TypesHero() {
   );
 }
 
+const AXIS_NOTES: Partial<Record<string, string>> = {
+  model: TYPES_PAGE.modelNote,
+  rhythm: TYPES_PAGE.rhythmNote,
+};
+
 export function HowItWorks() {
   return (
     <section className="sec" aria-labelledby="how-h">
@@ -39,6 +44,7 @@ export function HowItWorks() {
                 <h4 className={s.axisQ}>{a.question}</h4>
                 <p className={s.measure}>
                   <span className="lbl">{TYPES_PAGE.measureLabel}</span> {a.measure}
+                  {AXIS_NOTES[a.id] ? ` ${AXIS_NOTES[a.id]}` : null}
                 </p>
                 <div className={s.sides}>
                   {[a.left, a.right].map((side) => (

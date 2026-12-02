@@ -62,6 +62,8 @@ function documentClassification(c: Classification): ProfileDocument["classificat
       value: a.value,
       threshold: a.threshold,
       position: a.position,
+      ...(a.held ? { held: { ...a.held } } : {}),
+      ...(a.close ? { close: true } : {}),
     })),
   };
 }

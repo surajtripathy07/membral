@@ -33,10 +33,10 @@ export interface Behaviour {
 /** Twenty top-level sessions (plus sub-agents when delegating) that act out one behaviour. */
 export function person(b: Behaviour): SessionSummary[] {
   const out: SessionSummary[] = [];
-  // Bursty: 12 sessions on one day, then one a day for 8 days (busiest fifth holds 13/20).
-  // Regular: two a day for 10 days (busiest fifth holds 4/20).
+  // Bursty: 11 sessions on one day, then one a day for 9 days (busiest fifth holds 12/20).
+  // Regular: two a day for 10 days (busiest fifth holds 4/20). Both span the 10 days the rhythm letter needs.
   const days = b.bursty
-    ? [...new Array(12).fill(1), 2, 3, 4, 5, 6, 7, 8, 9]
+    ? [...new Array(11).fill(1), 2, 3, 4, 5, 6, 7, 8, 9, 10]
     : [...Array(20).keys()].map((i) => 1 + (i >> 1));
   days.forEach((day, i) => {
     const start = `2026-04-${String(day).padStart(2, "0")}T${String(8 + (i % 10)).padStart(2, "0")}:00:00Z`;

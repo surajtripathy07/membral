@@ -39,12 +39,15 @@ function s(startedAt: string, overrides: Partial<SessionSummary> = {}): SessionS
   };
 }
 
-/** Twelve fictional delegating sessions across three months, three of each month's four on one day, plus sub-agents. */
+/**
+ * Twenty-four fictional delegating sessions across three months, five of each month's eight on one day and the
+ * rest a day apiece (twelve active days, enough for the rhythm letter), plus sub-agents.
+ */
 function sessions(): SessionSummary[] {
   const out: SessionSummary[] = [];
-  for (let i = 0; i < 12; i++) {
-    const month = String(1 + Math.floor(i / 4)).padStart(2, "0");
-    const day = i % 4 < 3 ? 2 : 10 + i;
+  for (let i = 0; i < 24; i++) {
+    const month = String(1 + Math.floor(i / 8)).padStart(2, "0");
+    const day = i % 8 < 5 ? 2 : 10 + (i % 8);
     const parent = s(`2026-${month}-${String(day).padStart(2, "0")}T14:00:00Z`);
     out.push(parent);
     out.push(s(parent.startedAt, { isSubAgent: true, parentId: parent.id, modelTier: "haiku", subAgentCount: 0 }));
@@ -187,13 +190,13 @@ describe("renderProfilePage", () => {
     const d = doc({}, priced);
     const html = renderProfilePage(d);
     expect(html).toContain(
-      '<p class="figcost">Those tokens would cost about <b>$24K</b> at API list prices, as an estimate.</p>',
+      '<p class="figcost">Those tokens would cost about <b>$48K</b> at API list prices, as an estimate.</p>',
     );
-    expect(html).toContain("<b>$24K</b><span>estimated at API list prices</span>");
+    expect(html).toContain("<b>$48K</b><span>estimated at API list prices</span>");
     expect(html).toContain(`at Anthropic&#39;s API list prices as of ${shortDate(d.apiPricesAsOf)}`);
     expect(html).toContain("It is not a bill: on a subscription the tokens cost nothing extra");
     expect(html).not.toContain("no Anthropic list price");
-    expect(shareText(d)).toContain(" tokens (about $24K at API prices) so far.");
+    expect(shareText(d)).toContain(" tokens (about $48K at API prices) so far.");
 
     expect(renderProfilePage(doc())).not.toContain('<p class="figcost">');
     const some = sessions().map((x, i) => ({ ...x, apiCost: { usd: 1_000, unpricedTokens: i === 0 ? 50e6 : 0 } }));
@@ -277,7 +280,9 @@ describe("renderProfilePage", () => {
     expect(heading).not.toMatch(/mix of models|Other/);
     const html = renderProfilePage(d);
     expect(html).toContain("<b>Fable</b>");
-    expect(html).toContain("100% of the sessions I start run on a top-tier model (Fable or Opus).");
+    expect(html).toContain(
+      "100% of the sessions I start run on a top-tier model, such as Fable, Opus, GPT-5 or Gemini Pro.",
+    );
     expect(html).not.toContain("a mix of models");
     expect(html).not.toMatch(/<span>Other<\/span>/);
   });

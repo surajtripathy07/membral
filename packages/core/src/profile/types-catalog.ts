@@ -49,10 +49,10 @@ export const AI_AXES: readonly AiAxis[] = [
   },
   {
     id: "model",
-    question: "Do your sessions run on Fable or Opus, or on other models?",
-    measure: "Share of sessions on the top model tier (Fable or Opus).",
-    left: { letter: "D", name: "Deep", line: "A large share of your sessions run on the top model tier." },
-    right: { letter: "L", name: "Lean", line: "Most of your sessions run on models other than Fable or Opus." },
+    question: "Do your sessions run on a top-tier model, or on others?",
+    measure: "Share of sessions on a top-tier model from any provider, such as Fable, Opus, GPT-5 or Gemini Pro.",
+    left: { letter: "D", name: "Deep", line: "A large share of your sessions run on a top-tier model." },
+    right: { letter: "L", name: "Lean", line: "Most of your sessions run on models outside the top tier." },
   },
   {
     id: "rhythm",
@@ -245,10 +245,10 @@ export const AI_TYPES: readonly AiType[] = [
   },
   {
     code: "HBDR",
-    name: "The Craftsman",
+    name: "The Artisan",
     headline: "I work with one AI at a steady pace.",
     tagline: "No sub-agents, a few prompts, a top-tier model, at an even pace.",
-    persona: "A master woodworker: one bench, good tools, steady progress.",
+    persona: "An artisan at the bench: one piece at a time, good tools, steady progress.",
     howYouWork:
       "Your sessions do the work themselves from a few prompts and let a top-tier model think, at much the same pace from day to day.",
     strengths: ["Unhurried, single-thread work", "One thread to follow", "Steady habit"],
@@ -271,10 +271,10 @@ export const AI_TYPES: readonly AiType[] = [
   },
   {
     code: "HBLR",
-    name: "The Tinkerer",
+    name: "The Mechanic",
     headline: "I give AI one job at a time, at a steady pace.",
     tagline: "No sub-agents, a few prompts, a faster model, at a steady pace.",
-    persona: "A tinkerer at the workbench: one job at a time, steadily through the list.",
+    persona: "A mechanic in the shop: one job at a time, steadily through the list.",
     howYouWork: "You give a fast model one job at a time, without sub-agents, with no few days carrying the load.",
     strengths: ["Steady habit", "Short asks", "Suited to small jobs"],
     blindSpots: ["Bigger problems may want a top-tier model and a longer session"],

@@ -149,7 +149,7 @@ describe("computeProfileStats", () => {
     expect(stats.totals.unpricedTokens).toBe(200 + 1000);
   });
 
-  it("counts Fable and Opus together as the top tier, and nothing else", () => {
+  it("counts Fable and Opus together as the top tier when the reader leaves it unmarked", () => {
     const stats = computeProfileStats(
       [
         session({ modelTier: "fable" }),
@@ -163,6 +163,19 @@ describe("computeProfileStats", () => {
     expect(stats.axes.topTierShare).toBe(0.5);
     expect(stats.topLevelModelTiers.map((t) => t.key)).toEqual(["fable", "opus", "other", "sonnet"]);
     expect(stats.modelTiers[0]).toEqual({ key: "fable", count: 2, share: 0.4 });
+  });
+
+  it("counts another provider's top model as top tier when the reader marks it", () => {
+    const stats = computeProfileStats(
+      [
+        session({ modelTier: "other", topTier: true }),
+        session({ modelTier: "other", topTier: false }),
+        session({ modelTier: "opus", topTier: true }),
+        session({ modelTier: "sonnet" }),
+      ],
+      "UTC",
+    );
+    expect(stats.axes.topTierShare).toBe(0.5);
   });
 
   it("fills the heatmap, peak hour and busiest weekday in the given zone", () => {

@@ -15,7 +15,7 @@ import { AI_AXES, type AiType, type AxisId, getAiType } from "./types-catalog.js
 export const DELEGATION_THRESHOLD = 0.3;
 /** Median prompts per top-level session; at or below → B (Briefer). */
 export const PROMPTING_THRESHOLD = 6;
-/** Share of top-level sessions on a top tier (Fable or Opus); at or above → D (Deep). */
+/** Share of top-level sessions on a top-tier model from any provider (top-models.ts); at or above → D (Deep). */
 export const MODEL_THRESHOLD = 0.4;
 /** Share of sessions on the busiest fifth of active days; at or above → S (Sprinter). */
 export const RHYTHM_THRESHOLD = 0.45;
@@ -37,6 +37,20 @@ export const DEFAULT_AXIS_THRESHOLDS: Readonly<AxisThresholds> = {
 /** Fewer top-level sessions than this and no type is read. */
 export const MIN_TOP_LEVEL_SESSIONS = 10;
 
+/**
+ * Fewer days with a session than this and the rhythm letter stays R: on a handful of days the
+ * busiest fifth is one or two days, which can look like a burst whatever the habit.
+ */
+export const MIN_ACTIVE_DAYS_FOR_RHYTHM = 10;
+
+/** How near the split point a reading counts as close to the line: 5 points on a share, 1 prompt on the median. */
+export const CLOSE_TO_LINE: Readonly<AxisThresholds> = {
+  delegation: 0.05,
+  prompting: 1,
+  model: 0.05,
+  rhythm: 0.05,
+};
+
 export interface AxisReading {
   id: AxisId;
   /** The measured value: a 0..1 share, or the median prompt count for `prompting`. */
@@ -46,6 +60,10 @@ export interface AxisReading {
   letter: string;
   /** Where the marker sits on the track: 0 = far left, 1 = far right, the threshold in the middle. */
   position: number;
+  /** Rhythm only: too few active days to read, so the letter stays R. */
+  held?: { activeDays: number; needed: number };
+  /** The value sits within CLOSE_TO_LINE of the threshold, so a few more sessions could flip the letter. */
+  close?: boolean;
 }
 
 export type Classification =
@@ -95,12 +113,24 @@ export function readAxis(
   id: AxisId,
   axes: AxisInputs,
   thresholds: AxisThresholds = DEFAULT_AXIS_THRESHOLDS,
+  activeDays?: number,
 ): AxisReading {
   const axis = AI_AXES.find((a) => a.id === id)!;
   const value = axisValue(id, axes);
   const threshold = thresholds[id];
+  if (id === "rhythm" && activeDays !== undefined && activeDays < MIN_ACTIVE_DAYS_FOR_RHYTHM) {
+    return {
+      id,
+      value,
+      threshold,
+      side: "right",
+      letter: axis.right.letter,
+      position: 0.5 + SIDE_GAP,
+      held: { activeDays, needed: MIN_ACTIVE_DAYS_FOR_RHYTHM },
+    };
+  }
   const left = id === "prompting" ? value <= threshold : value >= threshold;
-  return {
+  const reading: AxisReading = {
     id,
     value,
     threshold,
@@ -108,6 +138,8 @@ export function readAxis(
     letter: left ? axis.left.letter : axis.right.letter,
     position: id === "prompting" ? promptPosition(value, threshold) : sharePosition(value, threshold),
   };
+  if (Math.abs(value - threshold) <= CLOSE_TO_LINE[id] + 1e-9) reading.close = true;
+  return reading;
 }
 
 export function classifyProfile(
@@ -118,13 +150,22 @@ export function classifyProfile(
   if (sessions < MIN_TOP_LEVEL_SESSIONS) {
     return { status: "not-enough-data", topLevelSessions: sessions, needed: MIN_TOP_LEVEL_SESSIONS };
   }
-  const axes = AI_AXES.map((a) => readAxis(a.id, stats.axes, thresholds));
+  const axes = AI_AXES.map((a) => readAxis(a.id, stats.axes, thresholds, stats.totals.activeDays));
   const code = axes.map((a) => a.letter).join("");
   return { status: "classified", code, type: getAiType(code)!, axes };
 }
 
 /** One first-person line under an axis track, e.g. "62% of my sessions send out sub-agents." */
 export function axisLine(reading: AxisReading): string {
+  if (reading.held) {
+    const { activeDays, needed } = reading.held;
+    return `I have sessions on ${activeDays} day${activeDays === 1 ? "" : "s"} so far, fewer than the ${needed} needed to tell bursts from an even pace, so this letter stays R for now.`;
+  }
+  const line = measuredLine(reading);
+  return reading.close ? `${line} That is close to the line, so this letter could flip.` : line;
+}
+
+function measuredLine(reading: AxisReading): string {
   switch (reading.id) {
     case "delegation":
       return `${percent(reading.value)} of my sessions send out sub-agents.`;
@@ -134,7 +175,7 @@ export function axisLine(reading: AxisReading): string {
       return reading.side === "left" ? `${prompts}, then the agent runs.` : `${prompts}; I talk the work through.`;
     }
     case "model":
-      return `${percent(reading.value)} of the sessions I start run on a top-tier model (Fable or Opus).`;
+      return `${percent(reading.value)} of the sessions I start run on a top-tier model, such as Fable, Opus, GPT-5 or Gemini Pro.`;
     case "rhythm":
       return `${percent(reading.value)} of my sessions fall on my busiest fifth of days.`;
   }
