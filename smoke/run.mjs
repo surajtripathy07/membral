@@ -104,6 +104,11 @@ function fail(msg) {
   throw new SmokeFailure(msg);
 }
 
+/** A fresh random password for the throwaway smoke user, with a digit and both cases for projects that require them. */
+function throwawayPassword() {
+  return ["smoke", "1A", randomBytes(18).toString("base64url")].join("-");
+}
+
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -237,7 +242,7 @@ async function createThrowawayUserAndKey(config) {
   });
 
   const email = `smoke+${Date.now()}@example.com`;
-  const password = `smoke-1A-${randomBytes(18).toString("base64url")}`;
+  const password = throwawayPassword();
 
   const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
     email,
