@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Five AI types have new names, so each of the sixteen reads as its own character: OBLS is the Quarterback (was the Ringleader), OTLS the Host (was the Ringmaster), OTLR the Dispatcher (was the Producer), OTDR the Editor (was the Director) and HTDS the Scholar (was the Debater). Their codes, and so their membral.me links, stay the same.
+- Each AI type page on membral.me looks like the share card: the type on its own colour with its emblem, its four letters, and the command on a paper band. The page's link preview is that card too.
+
 ## [0.4.3] - 2026-12-02
 
 ### Added

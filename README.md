@@ -25,7 +25,7 @@ to post, and opens the page in your browser. It also puts `card.png` on your cli
 with your type and numbers filled in, so sharing is a paste. It needs no account and nothing leaves your machine. Add
 `--year 2026` for your 2026 with AI agents.
 
-![A sample share card with made-up numbers: OTDR, The Director](docs/images/profile-card.png)
+![A sample share card with made-up numbers: OTDR, The Editor](docs/images/profile-card.png)
 
 Each type has its own colour and emblem, one tile per letter:
 
