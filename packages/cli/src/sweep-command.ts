@@ -182,6 +182,7 @@ export async function sweepCommand(opts: SweepCommandOptions = {}): Promise<bool
           skipLiveMs: LIVE_TRANSCRIPT_MS,
           heartbeat: false,
           missingHarnessOk: true,
+          onProgress: () => lock?.refresh?.(),
           log,
           logWarn,
           logError,

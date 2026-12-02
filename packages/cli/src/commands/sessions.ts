@@ -82,7 +82,6 @@ export async function runSessions(rest: string[], deps: SessionsDeps = {}): Prom
   let lock: ImportLock | null = dryRun ? { release: () => {} } : acquireImportLock();
   let firstImportProgress: ReturnType<typeof createFirstImportProgress> | undefined;
   if (!lock && firstImport) {
-    // A second first import (setup run twice) leaves the running one alone.
     const existing = readFirstImportProgress();
     if (existing && existing.pid !== process.pid && firstImportRunning(existing)) {
       console.log("another first import is running — skipping.");
@@ -150,15 +149,11 @@ export async function runSessions(rest: string[], deps: SessionsDeps = {}): Prom
         // review, finding 12) — sent below once every source has reported
         // in, only if the grand total across all of them was zero.
         heartbeat: sources.length > 1 ? false : undefined,
-        ...(firstImportProgress
-          ? {
-              onProgress: (p: { total: number; done: number; failed: number }) => {
-                reported = true;
-                firstImportProgress?.update(p);
-                heldLock.refresh?.();
-              },
-            }
-          : {}),
+        onProgress: (p) => {
+          reported = true;
+          firstImportProgress?.update(p);
+          heldLock.refresh?.();
+        },
       },
       client,
     );

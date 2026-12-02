@@ -9,7 +9,7 @@
 // load-bearing clauses are pinned by the static test at the bottom.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeMemoryFakeSupabase as makeFakeSupabase, type Row } from "@membral/test-kit";
+import { createFakeDb, makeMemoryFakeSupabase as makeFakeSupabase, type Row } from "@membral/test-kit";
 import { APIConnectionTimeoutError, APIError } from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LlmClient, type OpenAILike } from "@/lib/llm/client";
@@ -2313,5 +2313,48 @@ describe("reconcile retries top-level sessions skipped for budget in an earlier 
     expect(byId["s-skipped-other"].status).toBe("skipped");
     expect(byId["s-main-early"]).toMatchObject({ status: "pending", attempts: 0 });
     expect(byId["s-main-aged"].status).toBe("skipped_budget");
+  });
+
+  it("reads only rows last touched within the claim's max age, and counts what the enqueue reports", async () => {
+    const rows: Record<string, Row[]> = {
+      code_sessions: [
+        session("s-main-old"),
+        session("s-main-early", {
+          ended_at: "2026-09-10T10:00:00.000Z",
+          started_at: "2026-09-10T09:00:00.000Z",
+          created_at: "2026-09-10T10:01:00.000Z",
+        }),
+        session("s-main-aged", {
+          ended_at: "2026-08-20T10:00:00.000Z",
+          started_at: "2026-08-20T09:00:00.000Z",
+          created_at: "2026-08-20T10:01:00.000Z",
+        }),
+      ],
+      memory_extraction_queue: [
+        queueRow("s-main-old", { status: "skipped_budget", updated_at: "2026-09-29T11:00:00.000Z" }),
+        queueRow("s-main-early", { status: "skipped_budget", updated_at: "2026-09-10T11:00:00.000Z" }),
+        queueRow("s-main-aged", { status: "skipped_budget", updated_at: "2026-08-20T11:00:00.000Z" }),
+      ],
+    };
+    const rpcs = queueRpcs(rows);
+    const db = createFakeDb({
+      flavour: "memory",
+      tables: rows,
+      recordReads: true,
+      rpc: {
+        memory_extraction_enqueue: (a) => {
+          rpcs.memory_extraction_enqueue(a);
+          return { data: 1, error: null };
+        },
+      },
+    });
+    const summary = await reconcileMemoryExtractionQueue(db.client, { env: {}, now: NOW_R });
+    const lookedUp = db.oplog
+      .filter((op) => op.op === "select" && op.table === "code_sessions")
+      .flatMap((op) => op.filters ?? [])
+      .filter((f) => f.startsWith("in.id="));
+    expect(lookedUp.join(" ")).toContain("s-main-old");
+    expect(lookedUp.join(" ")).not.toContain("s-main-aged");
+    expect(summary.requeued).toBe(1);
   });
 });

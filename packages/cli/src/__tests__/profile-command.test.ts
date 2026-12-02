@@ -6,8 +6,6 @@ import { computeProfileStats, earnedBadges, type SessionSummary } from "@membral
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlags } from "../args.js";
 import {
-  browserOpener,
-  openInBrowser,
   parseProfileOptions,
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
@@ -16,6 +14,7 @@ import {
   summaryLines,
   windowSessions,
 } from "../commands/profile.js";
+import { browserOpener, openInBrowser } from "../open-browser.js";
 import { FIXTURE_SECRETS, writeDailySessions } from "./fixtures/profile-logs.js";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
@@ -194,6 +193,55 @@ describe("windowSessions", () => {
     expect(recentYear.topLevel).toBe(11);
   });
 
+  it("--days counts back from where the left-out week starts", () => {
+    const all = [...ten, summary(35, { id: "d35" }), summary(40, { id: "d40" })];
+    const w = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: false, days: 30 });
+    const ids = w.sessions.map((s) => s.id);
+    expect(ids).toContain("d35");
+    expect(ids).not.toContain("d40");
+    expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
+    const fromNow = windowSessions(all, { nowMs: NOW.getTime(), includeRecent: true, days: 30 });
+    expect(fromNow.sessions.map((s) => s.id)).not.toContain("d35");
+  });
+
+  it("--days 3 reads the 3 days before the left-out week instead of always falling back", () => {
+    const before = Array.from({ length: 10 }, (_, i) => summary(7.5 + i * 0.2));
+    const w = windowSessions([...before, summary(1, { id: "recent" })], {
+      nowMs: NOW.getTime(),
+      includeRecent: false,
+      days: 3,
+    });
+    expect(w.topLevel).toBe(10);
+    expect(w.sessions.map((s) => s.id)).not.toContain("recent");
+    expect(w.recentDaysLeftOut).toBe(RECENT_DAYS_LEFT_OUT);
+    expect(w.recentFallback).toBe(false);
+  });
+
+  it("--days 3 falls back by adding the recent week to the 3 days before it, keeping those too", () => {
+    const before = Array.from({ length: 9 }, (_, i) => summary(8 + i * 0.25));
+    const recent = [summary(1, { id: "r1" }), summary(2, { id: "r2" })];
+    const w = windowSessions([...before, ...recent], { nowMs: NOW.getTime(), includeRecent: false, days: 3 });
+    expect(w.topLevel).toBe(11);
+    expect(w.sessions.map((s) => s.id)).toEqual(expect.arrayContaining(["r1", "r2"]));
+    expect(w.recentDaysLeftOut).toBe(0);
+    expect(w.recentFallback).toBe(true);
+  });
+
+  it("--days 30 falls back by adding the recent week, never dropping the older sessions it counted", () => {
+    const older = Array.from({ length: 9 }, (_, i) => summary(31 + (i * 5) / 8, { id: `old-${i}` }));
+    const recent = [1, 2, 3].map((d) => summary(d, { id: `r${d}` }));
+    const w = windowSessions([...older, ...recent], { nowMs: NOW.getTime(), includeRecent: false, days: 30 });
+    expect(w.topLevel).toBe(12);
+    expect(w.recentDaysLeftOut).toBe(0);
+    expect(w.recentFallback).toBe(true);
+  });
+
+  it("does not call it a fallback when the last week had no sessions to put back", () => {
+    const w = windowSessions(ten.slice(0, 5), { nowMs: NOW.getTime(), includeRecent: false });
+    expect(w.topLevel).toBe(5);
+    expect(w.recentFallback).toBe(false);
+  });
+
   it("--year keeps only that year, and still leaves out the last 7 days of the current one", () => {
     const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
     const lastYear = summary(0, { id: "last-year", startedAt: "2025-12-31T23:30:00Z" });
@@ -334,6 +382,12 @@ describe("runProfile", () => {
     expect(logs).toEqual([]);
     const doc = JSON.parse(printed.join(""));
     expect(doc.window.recentDaysLeftOut).toBe(0);
+  });
+
+  it("gives no fallback notice when all 5 sessions are older than the last week", async () => {
+    writeDailySessions(root, NOW, 5, 10);
+    expect(await run([])).toBe(0);
+    expect(errors).toEqual([]);
   });
 
   it("says nothing on stderr when the recent week is left out or --include-recent keeps it", async () => {

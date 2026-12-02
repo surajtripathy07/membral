@@ -125,7 +125,6 @@ export async function statusCommand(_deps: Record<string, never> = {}, opts: Sta
   console.log(`  ${summarizeSync(loadSyncAllowlist())}`);
   console.log("");
 
-  // Issue #94: setup's background first import (first-import.ts); no file, no line.
   const firstImport = firstImportStatusLine(
     readFirstImportProgress(opts.firstImportPath ?? defaultFirstImportProgressPath()),
   );

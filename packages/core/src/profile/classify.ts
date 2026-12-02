@@ -52,7 +52,7 @@ export type Classification =
   | { status: "classified"; code: string; type: AiType; axes: AxisReading[] }
   | { status: "not-enough-data"; topLevelSessions: number; needed: number };
 
-// Keeps a marker visibly on its own side of the middle line.
+/** Keeps a marker visibly on its own side of the middle line. */
 const SIDE_GAP = 0.04;
 
 function clamp01(n: number): number {

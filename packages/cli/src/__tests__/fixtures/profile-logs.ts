@@ -25,6 +25,8 @@ export interface FakeSession {
   prompts: number;
   model: string;
   subAgents: number;
+  /** How many of those sub-agents are fork sidecars (`isFork: true`); the first ones. */
+  forks?: number;
   /** Indexes into FIXTURE_FILES (or any path) the session edits. */
   files: string[];
   /** Tokens on each assistant message, split across the four buckets. */
@@ -139,6 +141,7 @@ export function writeFakeSession(root: string, s: FakeSession): void {
         description: "Scan the CodeHub ledger",
         toolUseId: `toolu_x${i}`,
         spawnDepth: 1,
+        ...(i < (s.forks ?? 0) ? { isFork: true } : {}),
       }),
     );
   }

@@ -45,7 +45,7 @@ import { parseChildSessions } from "./import-session.js";
 import { parseSince } from "./import-window.js";
 import { fetchKnownSessions } from "./known-sessions.js";
 import type { ApiClient } from "./lib/api-client.js";
-import { discoverOpencodeSessions } from "./opencode-export.js";
+import { discoverOpencodeSessions, OPENCODE_NODE_NEEDED } from "./opencode-export.js";
 import { isQuestionnaireSession } from "./questionnaire.js";
 import { readSubAgentFiles } from "./subagents.js";
 import { isProjectEnabled, loadSyncAllowlist } from "./sync-allowlist.js";
@@ -458,7 +458,9 @@ export async function importSessions(opts: ImportSessionsOptions, client?: ApiCl
     });
 
     if (handle.sqliteUnavailable && opts.missingHarnessOk) {
-      log("opencode: node:sqlite unavailable (needs Node >= 22.5) — treating opencode as not installed.");
+      log(
+        `opencode: node:sqlite unavailable (needs Node ${OPENCODE_NODE_NEEDED}) — treating opencode as not installed.`,
+      );
       return { ok: true, totalImported: 0, totalErrored: 0, totalSessions: 0 };
     }
 
@@ -471,7 +473,7 @@ export async function importSessions(opts: ImportSessionsOptions, client?: ApiCl
     // freshness cursor.
     if (handle.unreadable || handle.sqliteUnavailable) {
       if (handle.sqliteUnavailable) {
-        logError("opencode import needs Node >= 22.5 (node:sqlite unavailable) — skipping.");
+        logError(`opencode import needs Node ${OPENCODE_NODE_NEEDED} (node:sqlite unavailable) — skipping.`);
       } else {
         logError(`Session root not found or unreadable: ${root}`);
       }

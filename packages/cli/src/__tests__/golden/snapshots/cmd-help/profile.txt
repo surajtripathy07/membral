@@ -28,7 +28,9 @@ Flags
   --handle <handle>  Show @<handle> on the page, as plain text
   --tz <zone>        IANA time zone for days and hours (default: this
                      machine's, e.g. Europe/Berlin)
-  --days <n>         Only the last <n> days (default: all history)
+  --days <n>         Only <n> days, ending where the left-out last 7 days
+                     start (from today with --include-recent; default: all
+                     history)
   --year <yyyy>      Only one calendar year, as "My <yyyy> with AI agents"
   --include-recent   Always include the last 7 days
   --open             Open the page in your browser

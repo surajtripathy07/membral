@@ -2,7 +2,7 @@
 // the order the page shows them; a profile shows only the ones it earned.
 
 import { agentName, groupDigits, hourLabel, monthName, percent, wordNumber } from "./format.js";
-import type { ProfileStats } from "./stats.js";
+import { NOT_CODE_LANGUAGES, type ProfileStats } from "./stats.js";
 
 export interface Badge {
   id: string;
@@ -19,9 +19,6 @@ export const POLYGLOT_LANGUAGES = 4;
 export const WEEKDAY_PURIST_SHARE = 0.9;
 export const WEEKDAY_PURIST_MIN_SESSIONS = 20;
 export const PARALLEL_SHARE = 0.5;
-
-// Not programming languages: they never count toward Polyglot.
-const NOT_CODE = new Set(["Markdown", "JSON", "YAML", "TOML", "HTML", "CSS", "Other"]);
 
 /** Peak hour 9 PM to 3 AM. */
 export function isNightOwlHour(hour: number): boolean {
@@ -75,9 +72,15 @@ const RULES: readonly Rule[] = [
     return undefined;
   },
   (s) => {
-    const code = s.languages.filter((l) => !NOT_CODE.has(l.key)).map((l) => l.key);
-    if (code.length < POLYGLOT_LANGUAGES) return undefined;
-    const named = `${code.slice(0, -1).join(", ")} and ${code[code.length - 1]}`;
+    if (s.codeLanguageCount < POLYGLOT_LANGUAGES) return undefined;
+    const code = s.languages.filter((l) => !NOT_CODE_LANGUAGES.has(l.key)).map((l) => l.key);
+    const more = s.codeLanguageCount - code.length;
+    const named =
+      more <= 0
+        ? `${code.slice(0, -1).join(", ")} and ${code[code.length - 1]}`
+        : code.length === 0
+          ? `${more} programming languages`
+          : `${code.join(", ")} and ${more} more`;
     return { id: "polyglot", title: "Polyglot", detail: `${named}, all with agents` };
   },
   (s) =>

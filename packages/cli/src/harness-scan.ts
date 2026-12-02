@@ -29,6 +29,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { createGitRemoteCache, resolveGitRemote } from "./git-remote.js";
 import { defaultCodexHome, defaultCopilotHome } from "./import-sessions.js";
+import { OPENCODE_NODE_NEEDED } from "./opencode-export.js";
 
 export type HarnessId = "claude-code" | "codex" | "opencode" | "copilot-cli";
 
@@ -279,7 +280,7 @@ async function scanOpencodeSqlite(
     ({ DatabaseSync } = await import("node:sqlite"));
   } catch {
     onWarn?.(
-      "opencode import needs Node >= 22.5 (node:sqlite unavailable) — treating opencode as detected-but-not-importable.",
+      `opencode import needs Node ${OPENCODE_NODE_NEEDED} (node:sqlite unavailable) — treating opencode as detected-but-not-importable.`,
     );
     return undefined;
   }

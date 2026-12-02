@@ -9,9 +9,6 @@ export const alt = OG_IMAGE.alt;
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
-const PAPER = OG.paper;
-const INK = OG.ink;
-const ACCENT = OG.accent;
 const TERM = "#282a36";
 
 export default async function Image() {
@@ -25,14 +22,14 @@ export default async function Image() {
         flexDirection: "column",
         justifyContent: "space-between",
         padding: "56px 72px",
-        background: PAPER,
-        color: INK,
+        background: OG.paper,
+        color: OG.ink,
         fontFamily: "Hanken",
-        borderTop: `10px solid ${INK}`,
+        borderTop: `10px solid ${OG.ink}`,
       }}
     >
       <div style={{ display: "flex", alignItems: "center" }}>
-        <div style={{ width: 22, height: 22, background: ACCENT, marginRight: 16 }} />
+        <div style={{ width: 22, height: 22, background: OG.accent, marginRight: 16 }} />
         <div style={{ fontFamily: "Newsreader", fontSize: 44, letterSpacing: -0.5 }}>membral</div>
       </div>
       <div
@@ -58,7 +55,7 @@ export default async function Image() {
         </div>
         <div style={{ display: "flex", fontFamily: "Mono", fontSize: 28, marginTop: 14, color: "#f8f8f2" }}>
           <span style={{ width: 11, height: 11, borderRadius: 6, background: "#f8f8f2", marginRight: 16, marginTop: 11, flexShrink: 0 }} />
-          <span style={{ borderBottom: `3px solid ${ACCENT}` }}>{OG_IMAGE.answerLine}</span>
+          <span style={{ borderBottom: `3px solid ${OG.accent}` }}>{OG_IMAGE.answerLine}</span>
         </div>
       </div>
     </div>,

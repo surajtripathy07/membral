@@ -27,7 +27,6 @@ import {
   type CredentialSource,
   DEFAULT_API_URL,
   describeKeySource,
-  loadCredentials,
   maskApiKey,
   resolveCredentials,
 } from "./credentials.js";
@@ -42,12 +41,22 @@ export const MAX_BATCH_SIZE = 20;
 // MAX_BODY_BYTES) to leave room for the `{"sessions":[...]}` wrapper.
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024 - 64 * 1024;
 
+/**
+ * Set in the environment of setup's background first import, which gets its key as MEMBRAL_API_KEY; its value is
+ * where setup took that key from ("flag", "env" or "credentials").
+ */
+export const SETUP_KEY_ENV = "MEMBRAL_KEY_FROM_SETUP";
+
+const SETUP_KEY_SOURCES: readonly CredentialSource[] = ["flag", "env", "credentials"];
+
 export interface UploadConfig {
   apiUrl: string;
   apiKey: string;
   /** M4 (adversarial round 1 on #136) — lets a 401 be attributed to a source, and decides whether the client's env-key fallback may run. Always set by resolveUploadConfig; optional only so a config built by hand (tests) still compiles (it then counts as a flag key: no fallback). */
   apiKeySource?: CredentialSource;
   apiUrlSource?: CredentialSource;
+  /** Where setup took the env key it handed over (SETUP_KEY_ENV), so a 401 names that source and its fix. */
+  setupKeySource?: CredentialSource;
 }
 
 export interface UploadFlags {
@@ -76,19 +85,23 @@ export interface SessionUploadOutcome {
  * key (the 2026-10-08 import that 401ed every batch).
  */
 export function describeKeyRejected(
-  config: Pick<UploadConfig, "apiUrl" | "apiKey" | "apiKeySource">,
+  config: Pick<UploadConfig, "apiUrl" | "apiKey" | "apiKeySource" | "setupKeySource">,
   used?: Pick<ApiClient, "apiKey" | "keySource">,
 ): string {
+  const setupSource = config.apiKeySource === "env" ? config.setupKeySource : undefined;
   const source = used?.keySource ?? config.apiKeySource ?? "flag";
+  const origin = source === "env" && setupSource ? setupSource : source;
   const key = used?.apiKey ?? config.apiKey;
   const fellBack = config.apiKeySource === "env" && source !== "env";
+  const firstKey =
+    setupSource && setupSource !== "env" ? `the key from ${describeKeySource(setupSource)}` : "MEMBRAL_API_KEY";
   const head = fellBack
-    ? `the server at ${config.apiUrl} rejected MEMBRAL_API_KEY and then API key ${maskApiKey(key)} from ${describeKeySource(source)}.`
-    : `the server at ${config.apiUrl} rejected API key ${maskApiKey(key)} from ${describeKeySource(source)}.`;
+    ? `the server at ${config.apiUrl} rejected ${firstKey} and then API key ${maskApiKey(key)} from ${describeKeySource(source)}.`
+    : `the server at ${config.apiUrl} rejected API key ${maskApiKey(key)} from ${describeKeySource(origin)}.`;
   const fix =
-    source === "env"
+    origin === "env"
       ? "Run `unset MEMBRAL_API_KEY`, then `membral status` to check the key it falls back to."
-      : source === "flag"
+      : origin === "flag"
         ? "Check the --api-key value, or omit it to use the key from `membral login`."
         : "Run `membral status` to see the active profile, then `membral use <profile>` or `membral login` to fix it.";
   return [head, fix, loopbackHint(config.apiUrl)].filter(Boolean).join(" ");
@@ -182,13 +195,15 @@ export function createUploadClient(
  * (credentials.ts resolveKeyFallback) can decide whether to run.
  */
 export function resolveUploadConfig(flags: UploadFlags): UploadConfig {
-  return resolveCredentials({
+  const resolved = resolveCredentials({
     flagKey: flags.apiKey,
     flagUrl: flags.apiUrl,
     envKey: process.env.MEMBRAL_API_KEY,
     envUrl: process.env.MEMBRAL_API_URL,
     defaultUrl: DEFAULT_API_URL,
   });
+  const setupKeySource = SETUP_KEY_SOURCES.find((source) => source === process.env[SETUP_KEY_ENV]);
+  return resolved.apiKeySource === "env" && setupKeySource ? { ...resolved, setupKeySource } : resolved;
 }
 
 /**

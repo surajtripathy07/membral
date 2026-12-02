@@ -23,7 +23,7 @@ import {
   type SessionRef,
   type SessionSummary,
 } from "@membral/core";
-import { discoverOpencodeSessions } from "./opencode-export.js";
+import { discoverOpencodeSessions, OPENCODE_NODE_NEEDED } from "./opencode-export.js";
 import { readSubAgentFiles } from "./subagents.js";
 
 export const DEFAULT_CLAUDE_ROOT = (): string => join(homedir(), ".claude", "projects");
@@ -106,19 +106,29 @@ function countable(session: RawCodeSession): boolean {
   return Boolean(session.startedAt) && session.turns.length > 0 && !isMembralHeadlessRunDir(session.repo.path);
 }
 
+/**
+ * A parent's subAgentCount counts only the sub-agent rows pushed after it, so it never counts one the stats can't see.
+ * Fork sidecars (`isFork`) inherit the parent's context and are not sub-agents, as in core and the cloud's stats.
+ */
 async function readClaudeCode(root: string, warn: (m: string) => void, out: ReadSummariesResult): Promise<void> {
   let refs: SessionRef[];
   try {
     refs = await claudeCodeParser.detect(root);
   } catch {
-    return; // no Claude Code on this machine
+    return;
   }
+  let unpaired = 0;
   for (const ref of refs) {
     let parent: RawCodeSession;
     let extras: ParseExtras | undefined;
+    let parentUnpaired = 0;
     try {
       const raw = await readFile(ref.path, "utf8");
-      const subAgents = ref.subAgentsDir ? await readSubAgentFiles(ref.subAgentsDir) : [];
+      const subAgents = ref.subAgentsDir
+        ? await readSubAgentFiles(ref.subAgentsDir, (n) => {
+            parentUnpaired += n;
+          })
+        : [];
       extras = subAgents.length > 0 ? { subAgents } : undefined;
       parent = claudeCodeParser.parse(ref, raw, extras);
     } catch {
@@ -126,7 +136,7 @@ async function readClaudeCode(root: string, warn: (m: string) => void, out: Read
       continue;
     }
     if (!countable(parent)) continue;
-    // Counted from the sub-agent rows pushed below, so a parent never counts a sub-agent the stats can't see.
+    unpaired += parentUnpaired;
     const top = summarizeSession(parent, { isSubAgent: false, subAgentCount: 0 });
     out.sessions.push(top);
     let children: RawCodeSession[] = [];
@@ -136,7 +146,7 @@ async function readClaudeCode(root: string, warn: (m: string) => void, out: Read
       out.skipped++;
     }
     for (const child of children) {
-      if (!child.startedAt) continue;
+      if (!child.startedAt || child.subAgent?.isFork === true) continue;
       top.subAgentCount++;
       out.sessions.push(
         summarizeSession(child, { isSubAgent: true, parentId: parent.sourceSessionId, subAgentCount: 0 }),
@@ -144,16 +154,26 @@ async function readClaudeCode(root: string, warn: (m: string) => void, out: Read
     }
   }
   if (out.skipped > 0) warn(`skipped ${out.skipped} Claude Code transcript(s) that could not be read`);
+  if (unpaired > 0) warn(`skipped ${unpaired} Claude Code sub-agent transcript(s) with no metadata file`);
 }
 
+/**
+ * discoverOpencodeSessions never throws, and yields each child right after its parent. A child (a
+ * nested spawn too) counts under the top-level summary it descends from, and only under one kept.
+ */
 async function readOpencode(root: string, warn: (m: string) => void, out: ReadSummariesResult): Promise<void> {
-  // discoverOpencodeSessions never throws; its warnings name the database path only.
-  const handle = await discoverOpencodeSessions(root);
-  if (handle.sqliteUnavailable || handle.unreadable) {
-    if (handle.unreadable) warn("skipped opencode: its database could not be read");
+  let problems = 0;
+  const handle = await discoverOpencodeSessions(root, () => {
+    problems++;
+  });
+  if (handle.sqliteUnavailable) {
+    warn(`skipped opencode: reading its sessions needs Node ${OPENCODE_NODE_NEEDED}`);
     return;
   }
-  // Session id → the top-level summary it counts under (a nested spawn counts under the top one).
+  if (handle.unreadable) {
+    warn("skipped opencode: its database could not be read");
+    return;
+  }
   const topOf = new Map<string, SessionSummary>();
   let skipped = 0;
   for await (const { ref, raw } of handle.sessions) {
@@ -165,7 +185,6 @@ async function readOpencode(root: string, warn: (m: string) => void, out: ReadSu
       continue;
     }
     if (session.parentSessionId) {
-      // A child is yielded right after its parent; it counts only under a parent we kept.
       const top = topOf.get(session.parentSessionId);
       if (!top || !session.startedAt) continue;
       top.subAgentCount++;
@@ -178,7 +197,9 @@ async function readOpencode(root: string, warn: (m: string) => void, out: ReadSu
     topOf.set(summary.id, summary);
     out.sessions.push(summary);
   }
+  out.skipped += skipped;
   if (skipped > 0) warn(`skipped ${skipped} opencode session(s) that could not be read`);
+  if (problems > 0) warn(`opencode gave ${problems} warning(s) reading its store; some sessions may be missing`);
 }
 
 /** Reads every Claude Code and opencode session on this machine as counters. Never throws for a missing harness. */

@@ -7,7 +7,6 @@
 // The import chain stays local on purpose: args, help, the profile reader
 // (fs + the session parsers) and the page renderer. Nothing here reads
 // credentials or builds an API client; a test walks the graph to keep it so.
-import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +20,7 @@ import {
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
 import { HELP } from "../help.js";
+import { openInBrowser } from "../open-browser.js";
 import { REPO_URL, renderProfilePage } from "../profile-page.js";
 import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
 import { renderShareCards } from "../share-card.js";
@@ -126,6 +126,8 @@ export interface WindowedSessions {
  * Keeps top-level sessions inside the window, and the sub-agents of the ones kept. Each kept
  * parent's `subAgentCount` is recounted from the sub-agent rows kept with it, so the child rows
  * stay the one source of truth: a sub-agent left out of the window is left out of every count.
+ * A sub-agent also has to start before the window ends: a week-old session resumed today must not
+ * bring today's date into the page through its new sub-agents.
  */
 function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, toMs: number | undefined) {
   const kept = new Set<string>();
@@ -135,8 +137,6 @@ function keepWindow(all: readonly SessionSummary[], fromMs: number | undefined, 
     if (Number.isNaN(at) || (fromMs !== undefined && at < fromMs) || (toMs !== undefined && at >= toMs)) continue;
     kept.add(s.id);
   }
-  // A sub-agent also has to start before the window ends: a week-old session resumed today must not
-  // bring today's date into the page through its new sub-agents.
   const children = all.filter(
     (s) => s.isSubAgent && s.parentId !== undefined && kept.has(s.parentId) && !startsAtOrAfter(s, toMs),
   );
@@ -180,19 +180,25 @@ export function startOfYearMs(year: number, timeZone: string): number {
   return at;
 }
 
-/** Applies --days or --year, and the recent-week rule. */
+/**
+ * Applies --days or --year, and the recent-week rule. --days counts back from where the left-out week starts;
+ * when the fallback puts that week back, it is added on top, so falling back never drops older sessions. Only
+ * --include-recent counts --days back from now.
+ */
 export function windowSessions(
   all: readonly SessionSummary[],
   opts: { nowMs: number; days?: number; year?: { fromMs: number; toMs: number }; includeRecent: boolean },
 ): WindowedSessions {
-  const fromMs = opts.year?.fromMs ?? (opts.days === undefined ? undefined : opts.nowMs - opts.days * DAY_MS);
+  const fromMs = (endMs: number) =>
+    opts.year?.fromMs ?? (opts.days === undefined ? undefined : endMs - opts.days * DAY_MS);
   const endMs = opts.year?.toMs;
   const cutMs = opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
   if (endMs !== undefined && endMs <= cutMs) {
-    return { ...keepWindow(all, fromMs, endMs), recentDaysLeftOut: 0, recentFallback: false };
+    return { ...keepWindow(all, fromMs(endMs), endMs), recentDaysLeftOut: 0, recentFallback: false };
   }
+  let fellBack = false;
   if (!opts.includeRecent) {
-    const older = keepWindow(all, fromMs, cutMs);
+    const older = keepWindow(all, fromMs(cutMs), cutMs);
     if (older.topLevel >= MIN_TOP_LEVEL_SESSIONS) {
       const left =
         endMs === undefined
@@ -200,37 +206,19 @@ export function windowSessions(
           : Math.min(RECENT_DAYS_LEFT_OUT, Math.ceil((endMs - cutMs) / DAY_MS));
       return { ...older, recentDaysLeftOut: left, recentFallback: false };
     }
+    fellBack = true;
   }
-  const every = keepWindow(all, fromMs, endMs);
-  return { ...every, recentDaysLeftOut: 0, recentFallback: !opts.includeRecent };
+  const every = keepWindow(all, fromMs(fellBack ? cutMs : opts.nowMs), endMs);
+  return {
+    ...every,
+    recentDaysLeftOut: 0,
+    recentFallback: fellBack && every.sessions.some((s) => !s.isSubAgent && startsAtOrAfter(s, cutMs)),
+  };
 }
 
 function todayIn(timeZone: string, now: Date): string {
   // en-CA formats as YYYY-MM-DD.
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-}
-
-/**
- * The command that opens `path` in the default browser on `platform`. The path is always one plain
- * argument and nothing runs through a shell: on Windows that rules out `cmd /c start`, which would
- * parse cmd metacharacters in a path built from HOME or --out, so explorer.exe opens it instead.
- */
-export function browserOpener(path: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
-  if (platform === "darwin") return ["open", [path]];
-  if (platform === "win32") return ["explorer.exe", [path]];
-  return ["xdg-open", [path]];
-}
-
-/** Opens a file in the default browser, detached and with no shell; best-effort. */
-export function openInBrowser(path: string, run: typeof spawn = spawn): void {
-  const [cmd, args] = browserOpener(path);
-  try {
-    const child = run(cmd, args, { detached: true, stdio: "ignore", shell: false });
-    child.on("error", () => {});
-    child.unref();
-  } catch {
-    // no browser opener on this machine — the printed path is enough
-  }
 }
 
 /** Said on stderr, with or without --json, when the recent week had to be put back in. */
@@ -262,6 +250,7 @@ export function summaryLines(
   return lines;
 }
 
+/** Runs `membral profile`. A --root without --opencode-root reads no opencode store, so a test root never reaches this machine's. */
 export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promise<number> {
   const log = deps.log ?? ((l: string) => console.log(l));
   const error = deps.error ?? ((l: string) => console.error(l));
@@ -275,7 +264,6 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   const read = deps.read ?? readSessionSummaries;
   const result = await read({
     claudeRoot: opts.root,
-    // A test --root never falls through to this machine's real opencode store.
     opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
     warn: (m) => error(`  ! ${m}`),
   });
@@ -326,7 +314,6 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     rmSync(storyPath, { force: true });
   }
 
-  // On stderr, so it reaches the person with --json too and stdout stays pure JSON.
   if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);

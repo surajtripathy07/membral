@@ -1162,6 +1162,7 @@ describe("setup", () => {
       expect(spawnFirstImportMock).toHaveBeenCalledWith({
         apiUrl: "https://membral.me",
         apiKey: "lls_key",
+        apiKeySource: "credentials",
         sources: ["claude-code", "opencode"],
         invocation: { argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] },
       });
@@ -1171,6 +1172,21 @@ describe("setup", () => {
       );
       expect(out).toContain("First import: running in the background (log: /home/test/.membral/logs/first-import.log)");
       expect(out).not.toContain("Found on this machine");
+    });
+
+    it("hands the import where the key came from, so a key from --api-key or the shell keeps its own advice", async () => {
+      for (const apiKeySource of ["flag", "env"] as const) {
+        spawnFirstImportMock.mockClear();
+        resolveValidatedCredentialsMock.mockResolvedValue({
+          apiUrl: "https://membral.me",
+          apiUrlSource: "credentials",
+          apiKey: "lls_key",
+          apiKeySource,
+          validation: { status: "valid" },
+        });
+        await setup({ yes: true });
+        expect(spawnFirstImportMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeySource }));
+      }
     });
 
     it("starts it only after capture is installed", async () => {

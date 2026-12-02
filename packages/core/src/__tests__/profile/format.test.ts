@@ -40,6 +40,17 @@ describe("profile formatters", () => {
     expect(percent(0.6234)).toBe("62%");
   });
 
+  it("moves up a unit when the rounded value reaches 1000", () => {
+    expect(compactNumber(999_999)).toBe("1M");
+    expect(compactNumber(999_499)).toBe("999K");
+    expect(compactNumber(999_999_999)).toBe("1B");
+    expect(compactNumber(999_400_000)).toBe("999M");
+    expect(wordNumber(999_700_000)).toBe("1 billion");
+    expect(wordNumber(999_400_000)).toBe("999 million");
+    expect(wordNumber(999_999_999_999)).toBe("1 trillion");
+    expect(wordNumber(999_400_000_000)).toBe("999 billion");
+  });
+
   it("names agents and model tiers", () => {
     expect(agentName("claude-code")).toBe("Claude Code");
     expect(agentName("opencode")).toBe("opencode");

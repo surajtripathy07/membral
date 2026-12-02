@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `membral profile --days <n>` now counts back from the start of the left-out last 7 days, so the page covers n days of history. When too few sessions remain and the recent week is put back, it is added to that window and nothing older is dropped. With `--include-recent` it still counts back from today.
+- The profile page's numbers round up cleanly (999,999 tokens shows as 1M, not 1000K), the Polyglot badge counts every coding language rather than only the top five shown, and forked Claude Code conversations are no longer counted as sub-agents.
+- `membral profile` says when it skipped sub-agent transcripts with no metadata file, opencode sessions, or opencode's store on a Node version without unflagged `node:sqlite` (it needs Node 22.13+ or 23.4+, which the import and harness messages now say too).
+- A long first import or sweep keeps its import lock, so a second run no longer takes it over halfway. A process that stops making progress lets the lock go after an hour.
+- When the background first import's API key is rejected, the advice matches where setup got the key: `membral login` for a stored key, `unset MEMBRAL_API_KEY` for an exported one.
+- The daily reconcile only looks at budget-skipped sessions within the backfill max age, skips sub-agent sessions in the query itself, and counts only the sessions it actually queued again.
+
 ## [0.4.1] - 2026-12-01
 
 ### Added

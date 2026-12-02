@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { redactPii, redactSecrets } from "@membral/core";
 import { createUploadClient, resolveUploadConfig, type UploadFlags } from "./code-session-upload.js";
 import type { ApiClient, ApiResult } from "./lib/api-client.js";
-import { withoutSqliteExperimentalWarning } from "./opencode-export.js";
+import { OPENCODE_NODE_NEEDED, withoutSqliteExperimentalWarning } from "./opencode-export.js";
 
 export const CLAUDE_MEM_BATCH_SIZE = 100;
 /** The server rejects a request spanning more distinct sessions than this. */
@@ -89,7 +89,9 @@ export async function readClaudeMemDb(dbPath: string): Promise<ClaudeMemReadResu
   try {
     ({ DatabaseSync } = await withoutSqliteExperimentalWarning(() => import("node:sqlite")));
   } catch {
-    throw new ClaudeMemReadError("membral import claude-mem needs Node >= 22.5 (node:sqlite is unavailable here).");
+    throw new ClaudeMemReadError(
+      `membral import claude-mem needs Node ${OPENCODE_NODE_NEEDED} (node:sqlite is unavailable here).`,
+    );
   }
   let db: InstanceType<SqliteModule["DatabaseSync"]>;
   try {
