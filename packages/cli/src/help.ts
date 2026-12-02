@@ -515,8 +515,8 @@ Flags
   --include-recent   Always include the last 7 days
   --no-open          Don't open the page in your browser. It opens by
                      itself when you run this at a terminal, but not with
-                     --json, when output is piped, in CI or over SSH;
-                     --open opens it anyway
+                     --json, when output is piped, in CI or over SSH
+                     without a display; --open opens it anyway
   --no-copy          Don't put card.png on the clipboard. It goes there
                      at a terminal on this machine, when a clipboard tool
                      is there (wl-copy or xclip on Linux), but not with

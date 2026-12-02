@@ -19,7 +19,7 @@ import {
   type SessionSummary,
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
-import { copyImageToClipboard, shouldCopyImage } from "../clipboard.js";
+import { copyImageToClipboard, type ScreenContext, shouldCopyImage } from "../clipboard.js";
 import { HELP } from "../help.js";
 import { openInBrowser } from "../open-browser.js";
 import { REPO_URL, renderProfilePage, shareLinks, shareText, typeUrl } from "../profile-page.js";
@@ -58,11 +58,7 @@ export interface ProfileDeps {
 }
 
 /** What `shouldOpenPage` reads to tell whether someone is at a screen that can show the page. */
-export interface OpenContext {
-  stdoutIsTTY: boolean;
-  env: Record<string, string | undefined>;
-  platform: NodeJS.Platform;
-}
+export type OpenContext = ScreenContext;
 
 export interface ProfileOptions {
   out: string;
@@ -275,22 +271,25 @@ export function recentFallbackNotice(): string {
   return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
 }
 
-/**
- * The friendly lines printed after the page is written; `images` when the share images were written too, `opening`
- * when the page is being opened in the browser.
- */
-/** What else the summary reports: the page opening, the card on the clipboard, and where to post it. */
+/** What else the summary reports: the page opening in the browser, and where to post it. */
 export interface SummaryExtras {
   opening?: boolean;
-  copied?: boolean;
   share?: { site: string; href: string }[];
 }
 
+/** Printed right after the images line once card.png is on the clipboard. */
+export const CLIPBOARD_LINE = "card.png is on your clipboard too: paste it straight into your post.";
+
+/**
+ * The friendly lines printed after the page is written; `images` when the share images were written too. The
+ * clipboard line is not here: it is printed after the images line once the copy has finished, so the rest shows
+ * at once even when a clipboard tool is slow.
+ */
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
   images?: { card: string; story: string },
-  { opening = false, copied = false, share = [] }: SummaryExtras = {},
+  { opening = false, share = [] }: SummaryExtras = {},
 ): string[] {
   const lines: string[] = [];
   const c = doc.classification;
@@ -308,7 +307,6 @@ export function summaryLines(
       : `Your page: ${htmlPath} (with profile.json next to it)`,
   );
   if (images) lines.push(`Images to post: ${images.card} (1200x630) and ${images.story} (1080x1920, for stories)`);
-  if (images && copied) lines.push("card.png is on your clipboard too: paste it straight into your post.");
   for (const l of share) lines.push(`Post it on ${l.site}: ${l.href}`);
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
@@ -430,15 +428,20 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    const copied =
+    const copying =
       images !== undefined && shouldCopyImage(opts, ctx)
-        ? await (deps.copyImage ?? copyImageToClipboard)(images.card, ctx)
-        : false;
+        ? (deps.copyImage ?? copyImageToClipboard)(images.card, ctx)
+        : Promise.resolve(false);
     const text = shareText(doc);
     const code = doc.classification.status === "classified" ? doc.classification.code : undefined;
     const share =
       text && code ? shareLinks(text, typeUrl(code)).filter((l) => l.site === "LinkedIn" || l.site === "X") : [];
-    for (const line of summaryLines(doc, htmlPath, images, { opening: open, copied, share })) log(line);
+    const lines = summaryLines(doc, htmlPath, images, { opening: open, share });
+    // Everything up to the images prints at once; the clipboard line follows them once the copy is done.
+    const at = lines.findIndex((l) => l.startsWith("Images to post")) + 1 || lines.length;
+    for (const line of lines.slice(0, at)) log(line);
+    if (await copying) log(CLIPBOARD_LINE);
+    for (const line of lines.slice(at)) log(line);
   }
   if (open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;

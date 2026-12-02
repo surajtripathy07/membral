@@ -6,6 +6,7 @@ import { computeProfileStats, earnedBadges, type SessionSummary } from "@membral
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlags } from "../args.js";
 import {
+  CLIPBOARD_LINE,
   MTIME_SLACK_MS,
   parseProfileOptions,
   RECENT_DAYS_LEFT_OUT,
@@ -519,7 +520,9 @@ describe("runProfile", () => {
     };
     expect(await run([], { open: () => {}, openContext: tty, copyImage })).toBe(0);
     expect(copied).toEqual([join(out, "card.png")]);
-    expect(logs).toContain("card.png is on your clipboard too: paste it straight into your post.");
+    // the clipboard line comes right after the images line
+    const images = logs.findIndex((l) => l.startsWith("Images to post"));
+    expect(logs[images + 1]).toBe(CLIPBOARD_LINE);
     const x = logs.find((l) => l.startsWith("Post it on X: "));
     const url = new URL(x?.slice("Post it on X: ".length) ?? "");
     expect(url.origin + url.pathname).toBe("https://x.com/intent/tweet");
@@ -691,7 +694,7 @@ describe("summaryLines", () => {
     expect(summaryLines(doc, "/p/index.html").some((l) => l.startsWith("Images to post"))).toBe(false);
   });
 
-  it("adds the clipboard line and the share links after the images, and keeps the star last", () => {
+  it("adds the share links after the images, and keeps the star last", () => {
     const doc = {
       classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
     } as unknown as Parameters<typeof summaryLines>[0];
@@ -700,16 +703,14 @@ describe("summaryLines", () => {
       { site: "X", href: "https://x.com/intent/tweet?text=a&url=b" },
     ];
     const images = { card: "/p/card.png", story: "/p/story.png" };
-    const lines = summaryLines(doc, "/p/index.html", images, { copied: true, share });
-    expect(lines.slice(2, 6)).toEqual([
+    const lines = summaryLines(doc, "/p/index.html", images, { share });
+    expect(lines.slice(2, 5)).toEqual([
       "Images to post: /p/card.png (1200x630) and /p/story.png (1080x1920, for stories)",
-      "card.png is on your clipboard too: paste it straight into your post.",
       "Post it on LinkedIn: https://www.linkedin.com/feed/?shareActive=true&text=a",
       "Post it on X: https://x.com/intent/tweet?text=a&url=b",
     ]);
     expect(lines.at(-1)).toMatch(/^Membral is open source\./);
-    // no images, no clipboard line, whatever was copied
-    expect(summaryLines(doc, "/p/index.html", undefined, { copied: true }).join("\n")).not.toContain("clipboard");
+    expect(lines.join("\n")).not.toContain("clipboard");
   });
 });
 

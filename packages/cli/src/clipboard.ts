@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-/** What `shouldCopyImage` reads: the same signals that decide whether the page opens by itself. */
-export interface ClipboardContext {
+/** Whether someone is at this machine's own screen: what decides opening the page and copying the card. */
+export interface ScreenContext {
   stdoutIsTTY: boolean;
   env: Record<string, string | undefined>;
   platform: NodeJS.Platform;
@@ -23,7 +23,7 @@ export interface ClipboardCommand {
  * screen: not with --json, not when stdout is piped or redirected, not in CI, never over SSH (the clipboard would be
  * the remote machine's, or a forwarded one the person did not ask to fill), and on Linux only with a display.
  */
-export function shouldCopyImage(opts: { copy?: boolean; json?: boolean }, ctx: ClipboardContext): boolean {
+export function shouldCopyImage(opts: { copy?: boolean; json?: boolean }, ctx: ScreenContext): boolean {
   if (opts.copy === false || opts.json || !ctx.stdoutIsTTY) return false;
   const env = ctx.env;
   if (env.CI || env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) return false;
@@ -81,15 +81,22 @@ export function clipboardImageCommands(
 /** Runs one command; resolves true only when it starts and exits 0 within the time limit. Never throws. */
 export type ClipboardRunner = (c: ClipboardCommand, input: Buffer | undefined) => Promise<boolean>;
 
-const TIME_LIMIT_MS = 5000;
+/** How long one clipboard program gets; a cold PowerShell start can take a few seconds. */
+export const TIME_LIMIT_MS = 8000;
 
 /**
  * Spawns with no shell and no output, feeding stdin when asked. Waits for "exit", not "close": xclip and wl-copy
  * leave a child behind to serve the clipboard, and that child holds no pipe of ours because stdout and stderr are
  * ignored, so "exit" comes as soon as the copy is handed over.
  */
-export const spawnClipboard: ClipboardRunner = (c, input) =>
-  new Promise((resolve) => {
+export const spawnClipboard: ClipboardRunner = (c, input) => spawnWithin(c, input, TIME_LIMIT_MS);
+
+/**
+ * `spawnClipboard` with its time limit given. Past the limit the program is killed (SIGKILL), its stdin closed and
+ * it is let go, so one that hangs can't keep membral from exiting.
+ */
+export function spawnWithin(c: ClipboardCommand, input: Buffer | undefined, limitMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
     let done = false;
     const finish = (ok: boolean) => {
       if (done) return;
@@ -106,9 +113,11 @@ export const spawnClipboard: ClipboardRunner = (c, input) =>
         windowsHide: true,
       });
       timer = setTimeout(() => {
-        child.kill();
+        child.stdin?.destroy();
+        child.kill("SIGKILL");
+        child.unref();
         finish(false);
-      }, TIME_LIMIT_MS);
+      }, limitMs);
       timer.unref();
       child.on("error", () => finish(false));
       child.on("exit", (code) => finish(code === 0));
@@ -120,6 +129,7 @@ export const spawnClipboard: ClipboardRunner = (c, input) =>
       finish(false);
     }
   });
+}
 
 /**
  * Puts the PNG at `file` on the clipboard, trying each command for the platform until one works. True when one did;
@@ -127,7 +137,7 @@ export const spawnClipboard: ClipboardRunner = (c, input) =>
  */
 export async function copyImageToClipboard(
   file: string,
-  ctx: Pick<ClipboardContext, "platform" | "env">,
+  ctx: Pick<ScreenContext, "platform" | "env">,
   run: ClipboardRunner = spawnClipboard,
 ): Promise<boolean> {
   const commands = clipboardImageCommands(file, ctx.platform, ctx.env);

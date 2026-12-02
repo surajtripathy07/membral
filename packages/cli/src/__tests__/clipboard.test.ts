@@ -8,6 +8,7 @@ import {
   copyImageToClipboard,
   shouldCopyImage,
   spawnClipboard,
+  spawnWithin,
 } from "../clipboard.js";
 
 describe("shouldCopyImage", () => {
@@ -118,4 +119,23 @@ describe("spawnClipboard", () => {
     expect(await spawnClipboard({ cmd: process.execPath, args: ["-e", "process.exit(3)"] }, undefined)).toBe(false);
     expect(await spawnClipboard({ cmd: "membral-no-such-clipboard-tool", args: [] }, undefined)).toBe(false);
   });
+
+  it("is false past its time limit, and kills the program so it can't hold membral open", async () => {
+    const started = Date.now();
+    const hang = {
+      cmd: process.execPath,
+      args: ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"],
+    };
+    expect(await spawnWithin(hang, Buffer.from("x"), 300)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "is true as soon as a program that leaves a child behind exits, as xclip and wl-copy do",
+    async () => {
+      const started = Date.now();
+      expect(await spawnClipboard({ cmd: "sh", args: ["-c", "sleep 30 & exit 0"] }, Buffer.from("x"))).toBe(true);
+      expect(Date.now() - started).toBeLessThan(3000);
+    },
+  );
 });
