@@ -56,6 +56,12 @@ describe("/types/[code] pages", () => {
       expect(html).toContain(`href="${typePath(next.code)}" rel="next"`);
       expect(html).toContain('href="/types"');
       expect(html).toContain('<a href="https://github.com/surajtripathy07/membral">Star it on GitHub</a>');
+      // someone who came from a shared link is asked for their own type, with the command, near the top
+      const invite = html.indexOf(`<strong>${TYPE_PAGE.inviteLead.replaceAll("'", "&#x27;")}</strong>`);
+      expect(invite).toBeGreaterThan(-1);
+      expect(invite).toBeLessThan(html.indexOf('id="letters-h"'));
+      expect(html.slice(invite)).toMatch(/<code>npx membral profile<\/code> <a href="#find-h">/);
+      expect(html).toContain('id="find-h"');
       for (const l of lettersOf(t.code)) {
         expect(html).toContain(l.side.name);
         expect(html).toContain(`href="${typePath(l.flip.code)}"`);

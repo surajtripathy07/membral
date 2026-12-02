@@ -19,10 +19,17 @@ import {
   type SessionSummary,
 } from "@membral/core";
 import { type Flags, parseFlags, stringFlag } from "../args.js";
+import { copyImageToClipboard, type ScreenContext, shouldCopyImage } from "../clipboard.js";
 import { HELP } from "../help.js";
 import { openInBrowser } from "../open-browser.js";
-import { REPO_URL, renderProfilePage } from "../profile-page.js";
-import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
+import { REPO_URL, renderProfilePage, shareLinks, shareText, typeUrl } from "../profile-page.js";
+import { ProfileProgress, type ProgressOut } from "../profile-progress.js";
+import {
+  DEFAULT_CLAUDE_ROOT,
+  type ReadSummariesOptions,
+  type ReadSummariesResult,
+  readSessionSummaries,
+} from "../profile-reader.js";
 import { renderShareCards } from "../share-card.js";
 import type { Command } from "./types.js";
 
@@ -42,7 +49,16 @@ export interface ProfileDeps {
   error?: (line: string) => void;
   /** Where --json writes; stdout by default. */
   print?: (text: string) => void;
+  /** Where progress lines go; stderr by default, rewritten in place when it is a terminal. */
+  progress?: ProgressOut;
+  /** What decides whether the page opens by itself and the card goes on the clipboard; this process's by default. */
+  openContext?: OpenContext;
+  /** Puts the PNG at a path on the clipboard; true when it did. The real clipboard by default. */
+  copyImage?: (path: string, ctx: OpenContext) => Promise<boolean>;
 }
+
+/** What `shouldOpenPage` reads to tell whether someone is at a screen that can show the page. */
+export type OpenContext = ScreenContext;
 
 export interface ProfileOptions {
   out: string;
@@ -53,7 +69,10 @@ export interface ProfileOptions {
   /** A calendar year in timeZone: the page becomes "my <year> with AI agents". */
   year?: number;
   includeRecent: boolean;
-  open: boolean;
+  /** --open (true), --no-open (false), or neither (undefined): open when someone is at a screen to see it. */
+  open?: boolean;
+  /** --no-copy (false) keeps card.png off the clipboard; otherwise it goes there when someone is at this screen. */
+  copy?: boolean;
   json: boolean;
   /** Hidden, for tests and fixtures: read Claude Code logs from here (and skip opencode unless --opencode-root). */
   root?: string;
@@ -98,6 +117,8 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
     return { error: "--year must be a four-digit year, e.g. 2026" };
   }
   if (yearFlag !== undefined && days !== undefined) return { error: "--year and --days can't be used together" };
+  if (flags.open !== undefined && flags["no-open"] !== undefined)
+    return { error: "--open and --no-open can't be used together" };
   return {
     out: resolve(stringFlag(flags, "out") ?? defaultProfileDir()),
     name,
@@ -106,7 +127,8 @@ export function parseProfileOptions(flags: Flags): ProfileOptions | { error: str
     days,
     year: yearFlag === undefined ? undefined : Number(yearFlag),
     includeRecent: flags["include-recent"] === true,
-    open: flags.open === true,
+    open: flags.open === true ? true : flags["no-open"] === true ? false : undefined,
+    copy: flags["no-copy"] === true ? false : undefined,
     json: flags.json === true,
     root: stringFlag(flags, "root"),
     opencodeRoot: stringFlag(flags, "opencode-root"),
@@ -216,6 +238,29 @@ export function windowSessions(
   };
 }
 
+/**
+ * The earliest instant windowSessions can keep a top-level session from, or undefined when it can keep
+ * any. Every branch there starts --days back from the cut (or from now with --include-recent), or at
+ * the start of --year.
+ */
+export function windowStartBoundMs(opts: {
+  nowMs: number;
+  days?: number;
+  year?: { fromMs: number; toMs: number };
+  includeRecent: boolean;
+}): number | undefined {
+  if (opts.year) return opts.year.fromMs;
+  if (opts.days === undefined) return undefined;
+  const endMs = opts.includeRecent ? opts.nowMs : opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
+  return endMs - opts.days * DAY_MS;
+}
+
+/**
+ * Slack between a session's first event timestamp and its file's modification time, for clocks that
+ * disagree; a file is left unread only when it was last written this long before the window opens.
+ */
+export const MTIME_SLACK_MS = DAY_MS;
+
 function todayIn(timeZone: string, now: Date): string {
   // en-CA formats as YYYY-MM-DD.
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
@@ -226,11 +271,25 @@ export function recentFallbackNotice(): string {
   return `Fewer than ${MIN_TOP_LEVEL_SESSIONS} sessions before the last ${RECENT_DAYS_LEFT_OUT} days, so the page includes them too.`;
 }
 
-/** The friendly lines printed after the page is written; `images` when the share images were written too. */
+/** What else the summary reports: the page opening in the browser, and where to post it. */
+export interface SummaryExtras {
+  opening?: boolean;
+  share?: { site: string; href: string }[];
+}
+
+/** Printed right after the images line once card.png is on the clipboard. */
+export const CLIPBOARD_LINE = "card.png is on your clipboard too: paste it straight into your post.";
+
+/**
+ * The friendly lines printed after the page is written; `images` when the share images were written too. The
+ * clipboard line is not here: it is printed after the images line once the copy has finished, so the rest shows
+ * at once even when a clipboard tool is slow.
+ */
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
   images?: { card: string; story: string },
+  { opening = false, share = [] }: SummaryExtras = {},
 ): string[] {
   const lines: string[] = [];
   const c = doc.classification;
@@ -242,12 +301,35 @@ export function summaryLines(
       `Not enough sessions yet for an AI type (${c.topLevelSessions} of ${c.needed}); the page shows your counts so far.`,
     );
   }
-  lines.push(`Your page: ${htmlPath} (with profile.json next to it)`);
+  lines.push(
+    opening
+      ? `Your page, opening in your browser now: ${htmlPath} (with profile.json next to it)`
+      : `Your page: ${htmlPath} (with profile.json next to it)`,
+  );
   if (images) lines.push(`Images to post: ${images.card} (1200x630) and ${images.story} (1080x1920, for stories)`);
+  for (const l of share) lines.push(`Post it on ${l.site}: ${l.href}`);
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
   lines.push(`Membral is open source. If you liked this, a star helps: ${REPO_URL}`);
   return lines;
+}
+
+/**
+ * Whether to open the page in the browser. --open and --no-open decide; otherwise it opens only when a person is
+ * likely at a screen to see it: not with --json (its output is for a program), not when stdout is piped or
+ * redirected, not in CI, and not over SSH or on a Linux machine with no display, where a browser would open on
+ * another screen or not at all.
+ */
+export function shouldOpenPage(opts: Pick<ProfileOptions, "open" | "json">, ctx: OpenContext): boolean {
+  if (opts.open !== undefined) return opts.open;
+  if (opts.json || !ctx.stdoutIsTTY) return false;
+  const env = ctx.env;
+  if (env.CI) return false;
+  const display = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+  if (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY)
+    return ctx.platform !== "darwin" && ctx.platform !== "win32" && display;
+  if (ctx.platform !== "darwin" && ctx.platform !== "win32") return display;
+  return true;
 }
 
 /** Runs `membral profile`. A --root without --opencode-root reads no opencode store, so a test root never reaches this machine's. */
@@ -262,15 +344,37 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   const opts = parsed;
   const now = (deps.now ?? (() => new Date()))();
   const read = deps.read ?? readSessionSummaries;
-  const result = await read({
-    claudeRoot: opts.root,
-    opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
-    warn: (m) => error(`  ! ${m}`),
-  });
   const year =
     opts.year === undefined
       ? undefined
       : { fromMs: startOfYearMs(opts.year, opts.timeZone), toMs: startOfYearMs(opts.year + 1, opts.timeZone) };
+  const boundMs = windowStartBoundMs({
+    nowMs: now.getTime(),
+    days: opts.days,
+    year,
+    includeRecent: opts.includeRecent,
+  });
+  const progress = new ProfileProgress(
+    deps.progress ?? {
+      isTTY: process.stderr.isTTY === true,
+      get columns() {
+        return process.stderr.columns;
+      },
+      write: (chunk) => process.stderr.write(chunk),
+    },
+  );
+  const claudeRoot = opts.root ?? DEFAULT_CLAUDE_ROOT();
+  progress.looking(claudeRoot);
+  const result = await read({
+    claudeRoot,
+    opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
+    warn: (m) => {
+      progress.endLine();
+      error(`  ! ${m}`);
+    },
+    writtenSinceMs: boundMs === undefined ? undefined : boundMs - MTIME_SLACK_MS,
+    progress,
+  });
   const windowed = windowSessions(result.sessions, {
     nowMs: now.getTime(),
     days: opts.days,
@@ -300,9 +404,9 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   const json = `${JSON.stringify(doc, null, 2)}\n`;
   const htmlPath = join(opts.out, "index.html");
   mkdirSync(opts.out, { recursive: true });
-  writeFileSync(htmlPath, renderProfilePage(doc));
-  writeFileSync(join(opts.out, "profile.json"), json);
   const cards = renderShareCards(doc);
+  writeFileSync(htmlPath, renderProfilePage(doc, cards));
+  writeFileSync(join(opts.out, "profile.json"), json);
   const cardPath = join(opts.out, "card.png");
   const storyPath = join(opts.out, "story.png");
   const images = cards ? { card: cardPath, story: storyPath } : undefined;
@@ -314,13 +418,32 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
     rmSync(storyPath, { force: true });
   }
 
+  const ctx: OpenContext = deps.openContext ?? {
+    stdoutIsTTY: process.stdout.isTTY === true,
+    env: process.env,
+    platform: process.platform,
+  };
+  const open = shouldOpenPage(opts, ctx);
   if (windowed.recentFallback) error(recentFallbackNotice());
   if (opts.json) {
     (deps.print ?? ((t: string) => process.stdout.write(t)))(json);
   } else {
-    for (const line of summaryLines(doc, htmlPath, images)) log(line);
+    const copying =
+      images !== undefined && shouldCopyImage(opts, ctx)
+        ? (deps.copyImage ?? copyImageToClipboard)(images.card, ctx)
+        : Promise.resolve(false);
+    const text = shareText(doc);
+    const code = doc.classification.status === "classified" ? doc.classification.code : undefined;
+    const share =
+      text && code ? shareLinks(text, typeUrl(code)).filter((l) => l.site === "LinkedIn" || l.site === "X") : [];
+    const lines = summaryLines(doc, htmlPath, images, { opening: open, share });
+    // Everything up to the images prints at once; the clipboard line follows them once the copy is done.
+    const at = lines.findIndex((l) => l.startsWith("Images to post")) + 1 || lines.length;
+    for (const line of lines.slice(0, at)) log(line);
+    if (await copying) log(CLIPBOARD_LINE);
+    for (const line of lines.slice(at)) log(line);
   }
-  if (opts.open) (deps.open ?? openInBrowser)(htmlPath);
+  if (open) (deps.open ?? openInBrowser)(htmlPath);
   return 0;
 }
 

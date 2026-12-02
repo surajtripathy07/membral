@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,15 +6,20 @@ import { computeProfileStats, earnedBadges, type SessionSummary } from "@membral
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlags } from "../args.js";
 import {
+  CLIPBOARD_LINE,
+  MTIME_SLACK_MS,
   parseProfileOptions,
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
   runProfile,
+  shouldOpenPage,
   startOfYearMs,
   summaryLines,
   windowSessions,
+  windowStartBoundMs,
 } from "../commands/profile.js";
 import { browserOpener, openInBrowser } from "../open-browser.js";
+import { readSessionSummaries } from "../profile-reader.js";
 import { FIXTURE_SECRETS, writeDailySessions } from "./fixtures/profile-logs.js";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
@@ -47,7 +52,8 @@ describe("parseProfileOptions", () => {
     expect(opts.timeZone).toBeTruthy();
     expect(opts.days).toBeUndefined();
     expect(opts.includeRecent).toBe(false);
-    expect(opts.json || opts.open).toBe(false);
+    expect(opts.json).toBe(false);
+    expect(opts.open).toBeUndefined();
     expect(opts.name).toBeUndefined();
     expect(opts.handle).toBeUndefined();
   });
@@ -99,6 +105,15 @@ describe("parseProfileOptions", () => {
 });
 
 describe("--year", () => {
+  it("reads --no-open, and refuses it together with --open", () => {
+    const parse = (argv: string[]) => parseProfileOptions(parseFlags(argv));
+    expect(parse(["--no-open"])).toMatchObject({ open: false });
+    expect(parse(["--no-copy"])).toMatchObject({ copy: false });
+    expect(parse([])).toMatchObject({ copy: undefined });
+    expect(parse(["--open"])).toMatchObject({ open: true });
+    expect(parse(["--open", "--no-open"])).toEqual({ error: "--open and --no-open can't be used together" });
+  });
+
   it("reads a four-digit year", () => {
     const opts = parseProfileOptions(parseFlags(["--year", "2026"]));
     expect("error" in opts ? opts.error : opts.year).toBe(2026);
@@ -280,11 +295,40 @@ describe("windowSessions", () => {
   });
 });
 
+describe("windowStartBoundMs", () => {
+  it("is never later than a top-level session windowSessions keeps", () => {
+    let seed = 11;
+    const r = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const year = { fromMs: startOfYearMs(2026, "UTC"), toMs: startOfYearMs(2027, "UTC") };
+    const lastYear = { fromMs: startOfYearMs(2025, "UTC"), toMs: startOfYearMs(2026, "UTC") };
+    for (let run = 0; run < 400; run++) {
+      const all = Array.from({ length: Math.floor(r() * 30) }, () => summary(r() * 500));
+      const opts = {
+        nowMs: NOW.getTime(),
+        includeRecent: r() < 0.5,
+        ...(r() < 0.3 ? { year: r() < 0.5 ? year : lastYear } : r() < 0.7 ? { days: 1 + Math.floor(r() * 120) } : {}),
+      };
+      const bound = windowStartBoundMs(opts);
+      const kept = windowSessions(all, opts).sessions.filter((s) => !s.isSubAgent);
+      if (bound === undefined) continue;
+      for (const s of kept) expect(Date.parse(s.startedAt)).toBeGreaterThanOrEqual(bound);
+    }
+  });
+
+  it("is open-ended with no --days or --year", () => {
+    expect(windowStartBoundMs({ nowMs: NOW.getTime(), includeRecent: false })).toBeUndefined();
+  });
+});
+
 describe("runProfile", () => {
   let root: string;
   let out: string;
   let logs: string[];
   let errors: string[];
+  let progress: string[];
   const fetchSpy = vi.fn(async () => {
     throw new Error("network is not allowed in membral profile");
   });
@@ -295,6 +339,7 @@ describe("runProfile", () => {
     out = mkdtempSync(join(tmpdir(), "membral-profile-out-"));
     logs = [];
     errors = [];
+    progress = [];
     fetchSpy.mockClear();
     globalThis.fetch = fetchSpy as unknown as typeof fetch;
   });
@@ -309,6 +354,8 @@ describe("runProfile", () => {
       now: () => NOW,
       log: (l) => logs.push(l),
       error: (l) => errors.push(l),
+      progress: { isTTY: false, write: (c) => progress.push(c) },
+      openContext: { stdoutIsTTY: false, env: {}, platform: "darwin" },
       ...deps,
     });
 
@@ -334,7 +381,13 @@ describe("runProfile", () => {
     expect(logs.at(-1)).toBe(
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     );
-    expect(logs.length).toBeLessThanOrEqual(6);
+    expect(logs.length).toBeLessThanOrEqual(9);
+    // Not at a terminal, so the card stays off the clipboard; the share links print either way.
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+    expect(logs.filter((l) => l.startsWith("Post it on ")).map((l) => l.split(":")[0])).toEqual([
+      "Post it on LinkedIn",
+      "Post it on X",
+    ]);
     for (const [file, width, height] of [
       ["card.png", 1200, 630],
       ["story.png", 1080, 1920],
@@ -442,6 +495,68 @@ describe("runProfile", () => {
     expect(logs).toEqual([]);
   });
 
+  it("opens the page by itself at a terminal and says so, but not with --json or --no-open", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    const opened: string[] = [];
+    expect(await run([], { open: (p) => opened.push(p), openContext: tty })).toBe(0);
+    expect(opened).toEqual([join(out, "index.html")]);
+    expect(logs).toContain(
+      `Your page, opening in your browser now: ${join(out, "index.html")} (with profile.json next to it)`,
+    );
+    expect(logs.some((l) => l.includes(join(out, "card.png")))).toBe(true);
+    await run(["--json"], { open: (p) => opened.push(p), openContext: tty, print: () => {} });
+    await run(["--no-open"], { open: (p) => opened.push(p), openContext: tty });
+    expect(opened).toHaveLength(1);
+  });
+
+  it("puts card.png on the clipboard at a terminal and says so, but not with --no-copy, --json or when piped", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    const copied: string[] = [];
+    const copyImage = async (p: string) => {
+      copied.push(p);
+      return true;
+    };
+    expect(await run([], { open: () => {}, openContext: tty, copyImage })).toBe(0);
+    expect(copied).toEqual([join(out, "card.png")]);
+    // the clipboard line comes right after the images line
+    const images = logs.findIndex((l) => l.startsWith("Images to post"));
+    expect(logs[images + 1]).toBe(CLIPBOARD_LINE);
+    const x = logs.find((l) => l.startsWith("Post it on X: "));
+    const url = new URL(x?.slice("Post it on X: ".length) ?? "");
+    expect(url.origin + url.pathname).toBe("https://x.com/intent/tweet");
+    expect(url.searchParams.get("text")).toMatch(
+      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens so far\. What's yours\? npx membral profile$/,
+    );
+    expect(url.searchParams.get("url")).toMatch(/^https:\/\/membral\.me\/types\/[ohbtdlsr]{4}$/);
+    expect(logs.at(-1)).toMatch(/^Membral is open source\./);
+
+    logs = [];
+    await run(["--no-copy"], { open: () => {}, openContext: tty, copyImage });
+    await run(["--json"], { open: () => {}, openContext: tty, copyImage, print: () => {} });
+    await run([], { open: () => {}, openContext: { ...tty, stdoutIsTTY: false }, copyImage });
+    expect(copied).toHaveLength(1);
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+  });
+
+  it("says nothing about the clipboard when the copy fails", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    const tty = { stdoutIsTTY: true, env: {}, platform: "darwin" as const };
+    expect(await run([], { open: () => {}, openContext: tty, copyImage: async () => false })).toBe(0);
+    expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("puts the share images in the page it writes, the same bytes as card.png and story.png", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    expect(await run([])).toBe(0);
+    const html = readFileSync(join(out, "index.html"), "utf8");
+    for (const file of ["card.png", "story.png"]) {
+      expect(html).toContain(`data:image/png;base64,${readFileSync(join(out, file)).toString("base64")}`);
+    }
+  });
+
   it("--open opens the written page; --days trims history", async () => {
     writeDailySessions(root, NOW, 11, 10);
     writeDailySessions(root, NOW, 3, 200);
@@ -473,6 +588,93 @@ describe("runProfile", () => {
     await run([], { read });
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ claudeRoot: root, opencodeRoot: null }));
   });
+
+  it("says what it reads on the progress stream, never on stdout, and --json stdout stays pure JSON", async () => {
+    writeDailySessions(root, NOW, 14, 10, { subAgents: 1 });
+    let printed = "";
+    const code = await run(["--json"], { print: (t) => (printed += t) });
+    expect(code).toBe(0);
+    expect(JSON.parse(printed).version).toBe(1);
+    expect(logs).toEqual([]);
+    expect(errors).toEqual([]);
+    const text = progress.join("");
+    expect(text).toContain(`Looking for Claude Code logs in ${root}…`);
+    expect(text).toMatch(/Found 14 Claude Code sessions \(\d+ KB\) to read\./);
+    expect(text).toContain("Reading Claude Code logs: 100% · 14 of 14 sessions");
+    expect(text).toMatch(/Counted 14 sessions and 14 sub-agents from Claude Code in \d+s\./);
+  });
+
+  it("leaves logs last written a day or more before --days opens unread", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    let writtenSinceMs: number | undefined;
+    const code = await run(["--days", "20"], {
+      read: async (o) => {
+        writtenSinceMs = o.writtenSinceMs;
+        return { sessions: [summary(12)], skipped: 0, sources: ["claude-code"] };
+      },
+    });
+    expect(code).toBe(0);
+    const windowOpens = NOW.getTime() - (RECENT_DAYS_LEFT_OUT + 20) * DAY;
+    expect(writtenSinceMs).toBe(windowOpens - MTIME_SLACK_MS);
+    await run([], {
+      read: async (o) => {
+        writtenSinceMs = o.writtenSinceMs;
+        return { sessions: [summary(12)], skipped: 0, sources: ["claude-code"] };
+      },
+    });
+    expect(writtenSinceMs).toBeUndefined();
+  });
+
+  it("gives the same profile.json when logs carry their real write times as when none is skipped", async () => {
+    writeDailySessions(root, NOW, 30, 1, { subAgents: 1 });
+    // Give every log the mtime of its last event, as Claude Code leaves it, so the date skip has
+    // something to skip: the oldest sessions end well before --days 10 opens.
+    const stamp = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) stamp(p);
+        else if (e.name.endsWith(".jsonl")) {
+          const last = readFileSync(p, "utf8").trim().split("\n").at(-1) ?? "{}";
+          const at = new Date(JSON.parse(last).timestamp ?? NOW);
+          utimesSync(p, at, at);
+        }
+      }
+    };
+    stamp(root);
+    const leftOut: number[] = [];
+    await run(["--days", "10", "--json"], {
+      print: () => {},
+      read: (o) =>
+        readSessionSummaries({
+          ...o,
+          progress: { ...o.progress, claudeFound: (f) => leftOut.push(f.leftOutByDate) },
+        }),
+    });
+    const skipped = readFileSync(join(out, "profile.json"), "utf8");
+    await run(["--days", "10", "--json"], {
+      print: () => {},
+      read: (o) => readSessionSummaries({ ...o, writtenSinceMs: undefined }),
+    });
+    const unskipped = readFileSync(join(out, "profile.json"), "utf8");
+    expect(leftOut[0]).toBeGreaterThan(0);
+    expect(skipped).toBe(unskipped);
+  });
+
+  it("ends the in-place progress line before printing a reader warning", async () => {
+    const chunks: string[] = [];
+    await run([], {
+      progress: { isTTY: true, write: (c) => chunks.push(c) },
+      error: (l) => chunks.push(`ERR:${l}`),
+      read: async (o) => {
+        o.progress?.claudeFound?.({ sessions: 2, bytes: 10, leftOutByDate: 0 });
+        o.progress?.claudeRead?.({ sessions: 1, bytes: 5 });
+        o.warn?.("skipped 1 Claude Code transcript(s) that could not be read");
+        return { sessions: [], skipped: 1, sources: [] };
+      },
+    });
+    const at = chunks.findIndex((c) => c.startsWith("ERR:  ! skipped 1"));
+    expect(chunks[at - 1]).toBe("\n");
+  });
 });
 
 describe("summaryLines", () => {
@@ -490,6 +692,62 @@ describe("summaryLines", () => {
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     ]);
     expect(summaryLines(doc, "/p/index.html").some((l) => l.startsWith("Images to post"))).toBe(false);
+  });
+
+  it("adds the share links after the images, and keeps the star last", () => {
+    const doc = {
+      classification: { status: "classified", code: "HTLR", name: "The Explorer", axes: [] },
+    } as unknown as Parameters<typeof summaryLines>[0];
+    const share = [
+      { site: "LinkedIn", href: "https://www.linkedin.com/feed/?shareActive=true&text=a" },
+      { site: "X", href: "https://x.com/intent/tweet?text=a&url=b" },
+    ];
+    const images = { card: "/p/card.png", story: "/p/story.png" };
+    const lines = summaryLines(doc, "/p/index.html", images, { share });
+    expect(lines.slice(2, 5)).toEqual([
+      "Images to post: /p/card.png (1200x630) and /p/story.png (1080x1920, for stories)",
+      "Post it on LinkedIn: https://www.linkedin.com/feed/?shareActive=true&text=a",
+      "Post it on X: https://x.com/intent/tweet?text=a&url=b",
+    ]);
+    expect(lines.at(-1)).toMatch(/^Membral is open source\./);
+    expect(lines.join("\n")).not.toContain("clipboard");
+  });
+});
+
+describe("shouldOpenPage", () => {
+  const at = (over: Partial<Parameters<typeof shouldOpenPage>[1]> = {}) => ({
+    stdoutIsTTY: true,
+    env: {},
+    platform: "darwin" as NodeJS.Platform,
+    ...over,
+  });
+  const auto = { open: undefined, json: false };
+
+  it("opens by itself at a terminal on a Mac, on Windows and on a Linux desktop", () => {
+    expect(shouldOpenPage(auto, at())).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "win32" }))).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { DISPLAY: ":0" } }))).toBe(true);
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { WAYLAND_DISPLAY: "wayland-0" } }))).toBe(true);
+  });
+
+  it("stays shut with --json, when piped, in CI, over SSH and on a Linux machine with no display", () => {
+    expect(shouldOpenPage({ open: undefined, json: true }, at())).toBe(false);
+    expect(shouldOpenPage(auto, at({ stdoutIsTTY: false }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ env: { CI: "true" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ env: { SSH_CONNECTION: "1.2.3.4 5 6.7.8.9 22" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ platform: "win32", env: { SSH_TTY: "/dev/pts/1" } }))).toBe(false);
+    expect(shouldOpenPage(auto, at({ platform: "linux" }))).toBe(false);
+  });
+
+  it("opens over SSH on Linux only with a forwarded display", () => {
+    expect(shouldOpenPage(auto, at({ platform: "linux", env: { SSH_CLIENT: "x", DISPLAY: "localhost:10.0" } }))).toBe(
+      true,
+    );
+  });
+
+  it("does what --open and --no-open say, whatever else holds", () => {
+    expect(shouldOpenPage({ open: true, json: true }, at({ stdoutIsTTY: false, env: { CI: "1" } }))).toBe(true);
+    expect(shouldOpenPage({ open: false, json: false }, at())).toBe(false);
   });
 });
 

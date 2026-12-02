@@ -32,6 +32,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -185,8 +186,23 @@ function readAttempt(file) {
   }
 }
 
+/**
+ * Writes the record whole or not at all: to a temp file, then renamed over the old one, so a session starting at the
+ * same moment never reads half a record (which would read as no failures and no recent attempt). Falls back to a
+ * plain write where the rename is refused, as Windows can while another process has the file open.
+ */
 function writeAttempt(file, rec) {
-  writeFileSync(file, `${JSON.stringify(rec)}\n`);
+  const text = `${JSON.stringify(rec)}\n`;
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+  } catch {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    writeFileSync(file, text);
+  }
 }
 
 /** Keeps import.log bounded: past LOG_MAX_BYTES, keep only its last LOG_KEEP_BYTES. */

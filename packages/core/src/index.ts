@@ -84,7 +84,14 @@ export type { Tokenmaxxing, TokenTier, TokenTierId } from "./profile/tokenmaxxin
 export { readTokenmaxxing, TOKEN_TIERS, tokenScalePosition, tokenTier } from "./profile/tokenmaxxing.js";
 export type { AiAxis, AiType, AiTypeCode, AxisId, AxisSide } from "./profile/types-catalog.js";
 export { AI_AXES, AI_TYPE_CODES, AI_TYPES, getAiType } from "./profile/types-catalog.js";
-export { claudeCodeParser, SessionRootUnreadableError, subAgentSessionId } from "./sessions/claude-code.js";
+export {
+  claudeCodeParser,
+  parseSubAgentFile,
+  SessionRootUnreadableError,
+  subAgentSessionId,
+} from "./sessions/claude-code.js";
+export type { TranscriptCounts } from "./sessions/claude-code-counts.js";
+export { ClaudeCodeTranscriptCounter } from "./sessions/claude-code-counts.js";
 export { CODEX_SESSIONS_DIR, CODEX_SOURCE, codexParser, codexThreadIdFromFileName } from "./sessions/codex.js";
 export { COPILOT_CLI_SOURCE, COPILOT_EVENTS_FILE, copilotCliParser } from "./sessions/copilot-cli.js";
 export type {

@@ -155,6 +155,23 @@
   color: var(--l-ink);
 }
 
+/* the invite under the tiles, for someone who came from a shared link */
+.invite {
+  max-width: 34em;
+  margin: 18px 0 0;
+  color: var(--l-ink2);
+}
+
+.invite strong {
+  color: var(--l-ink);
+}
+
+.invite code {
+  font-family: var(--l-mono);
+  color: var(--l-ink);
+  white-space: nowrap;
+}
+
 /* two by two on a phone, one row of four from 560px; each tile draws its right and bottom hairline */
 .tiles {
   display: grid;

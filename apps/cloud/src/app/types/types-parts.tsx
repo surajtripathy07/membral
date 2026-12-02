@@ -143,6 +143,10 @@ export function TypeHero({ t }: { t: AiType }) {
           </li>
         ))}
       </ol>
+      <p className={s.invite}>
+        <strong>{TYPE_PAGE.inviteLead}</strong> {TYPE_PAGE.inviteBody} <code>{PROFILE_COMMAND}</code>{" "}
+        <a href="#find-h">{TYPE_PAGE.inviteLink}</a>
+      </p>
     </header>
   );
 }

@@ -1,7 +1,9 @@
 // Renders a ProfileDocument (profile.json) as one self-contained HTML page:
 // the public AI profile, set like membral.me (paper and ink, one oxblood
 // accent). Inline CSS, inline SVG, no scripts, no web fonts, no requests:
-// the file opens offline and can be hosted anywhere as is.
+// the file opens offline and can be hosted anywhere as is. The share images,
+// when there are any, are embedded as data URIs for the same reason; the share
+// buttons are plain links that only leave the page when clicked.
 //
 // Every dynamic string goes through esc(). The page reads only the document,
 // which holds counts, shares and the optional name and handle the person typed.
@@ -138,8 +140,19 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .badge svg{width:48px;height:48px}
 .badge b{font-size:18px;display:block;line-height:1.2}
 .badge span{color:var(--mute);font-size:14px}
+.share{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.295fr);gap:18px;align-items:start;margin-top:16px}
+.share figure{margin:0;display:grid;gap:8px}
+.share img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:4px}
+.share figcaption{font-size:13px;color:var(--mute)}
+.share figcaption a{font-weight:600}
+.sharehead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;justify-content:space-between}
+.sharehead h2{display:flex;align-items:center;gap:10px}
+.sharehead svg{width:22px;height:22px;flex:none;color:var(--acc)}
+.to{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.to a{display:inline-block;padding:7px 14px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--ink);font-weight:600;font-size:15px;text-decoration:none}
+.to a:hover{border-color:var(--acc);color:var(--acc)}
 .cta{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:24px}
-@media (max-width:760px){.two,.type{grid-template-columns:minmax(0,1fr)}.types{grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.share{grid-template-columns:minmax(0,1fr)}.share .story{max-width:260px}.two,.type{grid-template-columns:minmax(0,1fr)}.types{grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){.avatar{width:56px;height:56px;font-size:24px}
 .grid{grid-template-columns:2.2em repeat(16,minmax(0,1fr));gap:2px}.grid .h:nth-child(even){visibility:hidden}.grid .r,.grid .h{font-size:11px}
 .row{grid-template-columns:6em minmax(0,1fr) 3em}.months .odd{visibility:hidden}.tscale{grid-template-columns:minmax(0,1fr);margin-top:12px}.pin{display:none}}
@@ -482,6 +495,69 @@ function renderBadges(badges: Badge[]): string {
 </div></section>`;
 }
 
+/** The PNG bytes of the two share images, as `renderShareCards` makes them. */
+export interface PageImages {
+  card: Uint8Array;
+  story: Uint8Array;
+}
+
+function pngDataUri(png: Uint8Array): string {
+  return `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+}
+
+const SHARE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`;
+
+/**
+ * The words a share post opens with: the type, the sessions and tokens behind it, and the command for the next
+ * person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
+ */
+export function shareText(doc: ProfileDocument): string | undefined {
+  const type = typeOf(doc);
+  if (!type) return undefined;
+  const t = doc.stats.totals;
+  const name = type.name.replace(/^The /, "the ");
+  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens ${soFar(doc)}. What's yours? npx membral profile`;
+}
+
+/**
+ * Where each share button goes: the site's own compose or share page with the words and the membral.me link for
+ * the type filled in. The link's preview is the type page's own 1200 by 630 card, so a post shows a picture with
+ * no upload. LinkedIn's documented share page takes only a link, so its button opens the feed's composer with the
+ * words and link as text; Facebook's takes only the link. A share link can't carry a file from this page, so the
+ * person's own card is downloaded and attached by hand if they want it.
+ */
+export function shareLinks(text: string, url: string): { site: string; href: string }[] {
+  const q = encodeURIComponent;
+  const withUrl = q(`${text} ${url}`);
+  return [
+    { site: "LinkedIn", href: `https://www.linkedin.com/feed/?shareActive=true&text=${withUrl}` },
+    { site: "X", href: `https://x.com/intent/tweet?text=${q(text)}&url=${q(url)}` },
+    { site: "Bluesky", href: `https://bsky.app/intent/compose?text=${withUrl}` },
+    { site: "Threads", href: `https://www.threads.net/intent/post?text=${withUrl}` },
+    { site: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${q(url)}` },
+  ];
+}
+
+/** The two images near the top, each with a download link, and buttons that open each site to post them. */
+function renderShare(doc: ProfileDocument, images: PageImages | undefined): string {
+  const type = typeOf(doc);
+  if (!images || !type) return "";
+  const card = pngDataUri(images.card);
+  const story = pngDataUri(images.story);
+  const links = shareLinks(shareText(doc) ?? "", typeUrl(type.code))
+    .map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.site)}</a>`)
+    .join("");
+  const alt = `${type.code}, ${type.name}: my AI type card`;
+  return `<section class="band tight"><div class="wrap">
+  <div class="sharehead"><h2>${SHARE_ICON}Share it</h2><p class="note">Each button opens the site with your type, your numbers and a link filled in, and the link shows your type's card. To post your own card instead, download it and attach it.</p></div>
+  <div class="to">${links}</div>
+  <div class="share">
+    <figure><img src="${card}" width="1200" height="630" alt="${esc(alt)}"><figcaption><a href="${card}" download="membral-card.png">Download card.png</a> · 1200 by 630, for posts and link previews</figcaption></figure>
+    <figure class="story"><img src="${story}" width="1080" height="1920" alt="${esc(`${alt}, tall, for stories`)}"><figcaption><a href="${story}" download="membral-story.png">Download story.png</a> · for stories</figcaption></figure>
+  </div>
+</div></section>`;
+}
+
 function renderHead(doc: ProfileDocument): string {
   const type = typeOf(doc);
   const pageTitle = type ? `${title(doc)}: ${type.code} · ${type.name}` : title(doc);
@@ -504,8 +580,8 @@ function renderHead(doc: ProfileDocument): string {
 <style>${CSS}</style>`;
 }
 
-/** The whole page, one string. */
-export function renderProfilePage(doc: ProfileDocument): string {
+/** The whole page, one string; `images` puts the share images on it, with links to post them. */
+export function renderProfilePage(doc: ProfileDocument, images?: PageImages): string {
   const s = doc.stats;
   const range =
     s.firstDay && s.lastDay
@@ -522,6 +598,8 @@ ${renderHead(doc)}
   ${renderFigures(s)}
   ${renderHeatmap(s)}
 </div></section>
+
+${renderShare(doc, images)}
 
 <section class="band tight"><div class="wrap">
   ${renderType(doc)}

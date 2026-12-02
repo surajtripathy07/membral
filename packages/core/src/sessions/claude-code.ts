@@ -28,7 +28,7 @@ import type {
   SubAgentFile,
 } from "./types.js";
 
-const META_PREFIXES = [
+export const META_PREFIXES = [
   "<command-name>",
   "<command-message>",
   "<local-command-stdout>",
@@ -36,8 +36,8 @@ const META_PREFIXES = [
   "<system-reminder>",
 ];
 // A user-role message the owner did not write: shell output echoed into the chat, or a harness caveat.
-const SHELL_OUTPUT = /^\s*<(?:bash-stdout|bash-stderr|local-command-stderr)>/;
-const COMMAND_CAVEAT = /^\s*<local-command-caveat>/;
+export const SHELL_OUTPUT = /^\s*<(?:bash-stdout|bash-stderr|local-command-stderr)>/;
+export const COMMAND_CAVEAT = /^\s*<local-command-caveat>/;
 /**
  * Claude Code wraps a long paste inline in the prompt string:
  * `<pasted_content id="c71c">…</pasted_content id="c71c">`. The span is text
@@ -93,14 +93,14 @@ export function stripHarnessContext(content: string): string {
   return out === content ? content : out.trim() === "" ? "" : out;
 }
 // Claude Code's compaction summary opens with this line (older transcripts lack `isCompactSummary`).
-const CONTINUATION_SUMMARY = /^This session is being continued from a previous conversation/;
+export const CONTINUATION_SUMMARY = /^This session is being continued from a previous conversation/;
 // A slash-command message starts with either tag — both orders appear in real transcripts.
-const SLASH_MESSAGE = /^<command-(?:name|message)>/;
+export const SLASH_MESSAGE = /^<command-(?:name|message)>/;
 
 // tool_use.input.file_path is only meaningful for these file-touching tools.
 // MultiEdit/NotebookEdit are kept defensively per ADR 0026 D1 even though
 // they occur 0 times in the validated corpus.
-const FILE_PATH_TOOLS = new Set(["Edit", "Write", "Read", "NotebookEdit", "MultiEdit"]);
+export const FILE_PATH_TOOLS = new Set(["Edit", "Write", "Read", "NotebookEdit", "MultiEdit"]);
 
 // Text the session itself wrote to a file: Write's `content`, Edit's
 // `new_string`, each MultiEdit edit's `new_string`. Kept on the tool_use
@@ -177,7 +177,7 @@ function writtenTextOf(toolName: string, input: Record<string, unknown> | undefi
 
 // The literal sentinel Claude Code emits for internal/synthetic messages —
 // never a real model, must be excluded from `models[]` (ADR 0026 §1.1).
-const SYNTHETIC_MODEL = "<synthetic>";
+export const SYNTHETIC_MODEL = "<synthetic>";
 
 // ADR 0026 D10 — tool-input digest is a privacy-relevant surface (shell
 // commands can carry secrets/paths/hostnames). Recommended default from the
@@ -208,7 +208,7 @@ interface CCUsage {
   cache_creation?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number };
 }
 
-interface CCContentBlock {
+export interface CCContentBlock {
   type: string;
   text?: string;
   thinking?: string;
@@ -242,7 +242,7 @@ interface CCToolUseResult {
   agentId?: string;
 }
 
-interface CCEvent {
+export interface CCEvent {
   type?: string;
   message?: CCMessage;
   cwd?: string;
@@ -259,7 +259,7 @@ interface CCEvent {
   toolUseResult?: CCToolUseResult;
 }
 
-function addUsage(acc: RawUsage | undefined, u: CCUsage | undefined): RawUsage | undefined {
+export function addUsage(acc: RawUsage | undefined, u: CCUsage | undefined): RawUsage | undefined {
   if (!u) return acc;
   const out: RawUsage = {
     inputTokens: (acc?.inputTokens ?? 0) + (u.input_tokens ?? 0),
@@ -313,7 +313,7 @@ function summarizeSubAgentTranscript(raw: string | Buffer): { model?: string; us
   return { model, usage };
 }
 
-function parseSubAgentFile(file: SubAgentFile): RawSubAgent {
+export function parseSubAgentFile(file: SubAgentFile): RawSubAgent {
   let meta: Record<string, unknown> = {};
   try {
     const metaText = typeof file.meta === "string" ? file.meta : file.meta.toString("utf8");

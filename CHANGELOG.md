@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-02
+
+### Added
+
+- `membral profile` opens the page in your browser when it is done. It does this only when you run it at a terminal: not with `--json`, when its output is piped, in CI, or over SSH without a display. `--no-open` skips it, and `--open` still opens it anywhere.
+- The profile page shows `card.png` and `story.png` near the top, embedded in the page itself, so they show even when the page is moved or hosted on its own. Each has a download link, and buttons open LinkedIn, X, Bluesky, Threads and Facebook with the words and your type's membral.me link filled in, for you to attach the image. They are plain links: the page still has no scripts and loads nothing from elsewhere.
+- Share posts carry your type, your sessions and tokens, and the command for the next person, for example "My AI type is OBDS, the Conductor: 1,240 sessions and 3.2B tokens so far. What's yours? npx membral profile". The link goes to your type's page on membral.me, whose preview is that type's 1200 by 630 card, so a post shows a picture with nothing uploaded. The LinkedIn button now opens the composer with these words in it.
+- After it builds the page, `membral profile` puts `card.png` on your clipboard (macOS, Windows, and Linux with `wl-copy` or `xclip`) and prints LinkedIn and X links with the words filled in. The clipboard copy happens only at a terminal on your own machine: not with `--json`, when piped, in CI or over SSH. `--no-copy` skips it.
+- Each AI type page on membral.me asks "What's your type?" near the top, with the one command to run.
+
+### Changed
+
+- `membral profile` says what it is doing while it reads your logs, on stderr: where it is looking, how many Claude Code sessions and how many gigabytes it found, a running percentage, and how long the read took. On a terminal the progress line updates in place; piped, it prints every 10% or 30 seconds. With `--json`, stdout is still only the JSON.
+- `membral profile` reads Claude Code logs about four times faster. Each transcript is streamed and counted rather than parsed whole, four are read at once, and with `--days` or `--year` it skips files last written more than a day before the window opens. A transcript over 512 MB is now counted instead of skipped.
+
+### Fixed
+
+- The plugin's record of its last import is now written whole, then renamed into place. Before, a second agent session starting at the moment it was written could read half a record, lose the count of failed first imports and start another import.
+
 ## [0.4.2] - 2026-12-02
 
 ### Fixed
