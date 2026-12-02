@@ -130,6 +130,8 @@ export interface ProfileStats {
   topLevelModelTiers: Share<ModelTier>[];
   /** Top five languages by files touched, then "Other" when anything is left. */
   languages: Share[];
+  /** Programming languages touched at all, counted before the top-five cut (NOT_CODE_LANGUAGES left out). */
+  codeLanguageCount: number;
   /** Harness shares over top-level sessions. */
   agents: Share[];
   /** Hour (0..23) with the most top-level sessions started. */
@@ -194,6 +196,17 @@ export const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
   toml: "TOML",
   tf: "Terraform",
 };
+
+/** Languages that are not programming languages: they never count toward codeLanguageCount. */
+export const NOT_CODE_LANGUAGES: ReadonlySet<string> = new Set([
+  "Markdown",
+  "JSON",
+  "YAML",
+  "TOML",
+  "HTML",
+  "CSS",
+  "Other",
+]);
 
 export function languageOf(extension: string): string | undefined {
   return LANGUAGE_BY_EXTENSION[extension.toLowerCase().replace(/^\./, "")];
@@ -323,11 +336,11 @@ export function overlapShare(sessions: readonly Pick<SessionSummary, "startedAt"
     .sort((a, b) => a.start - b.start);
   if (runs.length === 0) return 0;
   const overlapping = new Array<boolean>(runs.length).fill(false);
-  for (let i = 0; i < runs.length; i++) {
-    for (let j = i + 1; j < runs.length && runs[j].start < runs[i].end; j++) {
-      overlapping[i] = true;
-      overlapping[j] = true;
-    }
+  let latestEnd = runs[0].end;
+  for (let j = 1; j < runs.length; j++) {
+    if (runs[j].start < latestEnd) overlapping[j] = true;
+    if (runs[j].start < runs[j - 1].end) overlapping[j - 1] = true;
+    latestEnd = Math.max(latestEnd, runs[j].end);
   }
   return overlapping.filter(Boolean).length / runs.length;
 }
@@ -344,7 +357,7 @@ export function busiestFifthShare(perDay: readonly number[]): number {
 const TOP_LANGUAGES = 5;
 const DAY_100M = 100_000_000;
 
-function languageShares(sessions: readonly SessionSummary[]): Share[] {
+function languageShares(sessions: readonly SessionSummary[]): { languages: Share[]; codeLanguageCount: number } {
   const counts = new Map<string, number>();
   let other = 0;
   for (const s of sessions) {
@@ -356,10 +369,11 @@ function languageShares(sessions: readonly SessionSummary[]): Share[] {
   }
   const total = [...counts.values()].reduce((a, b) => a + b, 0) + other;
   const ranked = toShares(counts, total);
+  const codeLanguageCount = ranked.filter((l) => !NOT_CODE_LANGUAGES.has(l.key)).length;
   const top = ranked.slice(0, TOP_LANGUAGES);
   const rest = ranked.slice(TOP_LANGUAGES).reduce((a, b) => a + b.count, 0) + other;
   if (rest > 0) top.push({ key: "Other", count: rest, share: total > 0 ? rest / total : 0 });
-  return top;
+  return { languages: top, codeLanguageCount };
 }
 
 function emptyHeatmap(): number[][] {
@@ -436,10 +450,7 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
 
   const days = [...topLevelPerDay.keys()].sort();
   const months = [...monthTotals.keys()].sort();
-  const monthly =
-    months.length > 0
-      ? monthRange(months[0], months[months.length - 1]).map((m) => monthTotals.get(m) ?? monthPoint(m))
-      : [];
+  const monthly = months.length > 0 ? monthRange(months[0], months[months.length - 1]).map(monthPoint) : [];
   const bestMonth = monthly.reduce<MonthPoint | undefined>((b, m) => (!b || m.tokens > b.tokens ? m : b), undefined);
   const topCount = topLevel.length;
 
@@ -463,7 +474,7 @@ export function computeProfileStats(sessions: readonly SessionSummary[], timeZon
     monthly,
     modelTiers: toShares(tiers),
     topLevelModelTiers: toShares(topTiers),
-    languages: languageShares(sessions),
+    ...languageShares(sessions),
     agents: toShares(agents),
     peakHour: argMax(hours),
     busiestWeekday: argMax(weekdays),

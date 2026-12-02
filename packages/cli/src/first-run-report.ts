@@ -12,7 +12,8 @@ export interface FirstRunSummary {
 
 const DAY_MS = 86_400_000;
 
-function plural(n: number, word: string): string {
+/** 1 → "1 session", 2 → "2 sessions". */
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 

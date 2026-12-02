@@ -14,8 +14,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acquireImportLock, IMPORT_LOCK_STALE_MS } from "../import-lock.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  acquireImportLock,
+  IMPORT_LOCK_MAX_IDLE_MS,
+  IMPORT_LOCK_REFRESH_MS,
+  IMPORT_LOCK_STALE_MS,
+} from "../import-lock.js";
 
 describe("acquireImportLock", () => {
   let dir: string;
@@ -59,6 +64,72 @@ describe("acquireImportLock", () => {
     expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(new Date(t).toISOString());
     expect(acquireImportLock({ path, now: () => t })).toBeNull();
     lock?.release();
+  });
+
+  it("re-stamps itself while held, so a live holder past 15 minutes is not taken over", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let t = Date.parse("2026-11-30T10:00:00.000Z");
+      const lock = acquireImportLock({ path, now: () => t });
+      for (let i = 0; i < 20; i++) {
+        t += IMPORT_LOCK_REFRESH_MS;
+        vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+      }
+      expect(t - Date.parse("2026-11-30T10:00:00.000Z")).toBeGreaterThan(IMPORT_LOCK_STALE_MS);
+      expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(new Date(t).toISOString());
+      expect(acquireImportLock({ path, now: () => t })).toBeNull();
+      lock?.release();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps re-stamping for 3 hours while the holder reports progress every 30 minutes", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let t = Date.parse("2026-11-30T10:00:00.000Z");
+      const lock = acquireImportLock({ path, now: () => t });
+      for (let minute = 1; minute <= 180; minute++) {
+        t += IMPORT_LOCK_REFRESH_MS;
+        vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+        if (minute % 30 === 0) lock?.refresh?.();
+        expect(acquireImportLock({ path, now: () => t })).toBeNull();
+      }
+      lock?.release();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops re-stamping an hour after the last progress, so a stuck holder is taken over 15 minutes later", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const start = Date.parse("2026-11-30T10:00:00.000Z");
+      let t = start;
+      const lock = acquireImportLock({ path, now: () => t });
+      const advanceTo = (ms: number) => {
+        while (t < ms) {
+          t += IMPORT_LOCK_REFRESH_MS;
+          vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+        }
+      };
+      advanceTo(start + IMPORT_LOCK_MAX_IDLE_MS + 5 * IMPORT_LOCK_REFRESH_MS);
+      expect(JSON.parse(readFileSync(path, "utf8")).started_at).toBe(
+        new Date(start + IMPORT_LOCK_MAX_IDLE_MS).toISOString(),
+      );
+      advanceTo(start + IMPORT_LOCK_MAX_IDLE_MS + IMPORT_LOCK_STALE_MS);
+      expect(acquireImportLock({ path, now: () => t })).toBeNull();
+      advanceTo(start + IMPORT_LOCK_MAX_IDLE_MS + IMPORT_LOCK_STALE_MS + IMPORT_LOCK_REFRESH_MS);
+      const takeover = acquireImportLock({ path, now: () => t });
+      expect(takeover).not.toBeNull();
+      takeover?.release();
+      lock?.release();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refresh replaces the lock atomically (temp file + rename, never an in-place truncate)", () => {

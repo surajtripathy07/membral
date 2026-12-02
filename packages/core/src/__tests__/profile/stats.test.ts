@@ -58,6 +58,18 @@ describe("small helpers", () => {
     expect(overlapShare([{ startedAt: "nope" }])).toBe(0);
   });
 
+  it("overlapShare marks every later session a long-running one crosses", () => {
+    const runs = [
+      { startedAt: "2026-01-01T09:00:00Z", endedAt: "2026-01-03T09:00:00Z" },
+      { startedAt: "2026-01-01T10:00:00Z", endedAt: "2026-01-01T10:30:00Z" },
+      { startedAt: "2026-01-01T12:00:00Z", endedAt: "2026-01-01T12:30:00Z" },
+      { startedAt: "2026-01-02T08:00:00Z", endedAt: "2026-01-02T09:00:00Z" },
+      { startedAt: "2026-01-02T20:00:00Z" },
+      { startedAt: "2026-01-04T10:00:00Z", endedAt: "2026-01-04T11:00:00Z" },
+    ];
+    expect(overlapShare(runs)).toBe(5 / 6);
+  });
+
   it("busiestFifthShare takes the top 20% of days, at least one", () => {
     expect(busiestFifthShare([])).toBe(0);
     expect(busiestFifthShare([10, 1, 1, 1, 1, 1, 1, 1, 1, 2])).toBe(12 / 20);

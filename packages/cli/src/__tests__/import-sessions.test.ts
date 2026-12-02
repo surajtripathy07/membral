@@ -1062,7 +1062,7 @@ describe("importSessions", () => {
 
       expect(fetchMock).not.toHaveBeenCalled();
       expect(process.exitCode).toBe(1);
-      expect(output(errorSpy)).toContain("Node >= 22.5");
+      expect(output(errorSpy)).toContain("Node 22.13+ or 23.4+");
     });
   });
 

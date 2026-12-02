@@ -54,23 +54,42 @@ function trimmed(n: number): string {
   return fixed.replace(/\.0$/, "");
 }
 
+interface Unit {
+  min: number;
+  div: number;
+  suffix: string;
+}
+
+const COMPACT_UNITS: readonly Unit[] = [
+  { min: 1e12, div: 1e12, suffix: "T" },
+  { min: 1e9, div: 1e9, suffix: "B" },
+  { min: 1e6, div: 1e6, suffix: "M" },
+  { min: 1e4, div: 1e3, suffix: "K" },
+];
+
+const WORD_UNITS: readonly Unit[] = [
+  { min: 1e12, div: 1e12, suffix: " trillion" },
+  { min: 1e9, div: 1e9, suffix: " billion" },
+  { min: 1e6, div: 1e6, suffix: " million" },
+];
+
+/** Rounds in the unit `n` falls in, and moves up one unit when that rounds to 1000 (999_999 → "1M", not "1000K"). */
+function scaled(n: number, units: readonly Unit[]): string {
+  const i = units.findIndex((u) => Math.abs(n) >= u.min);
+  if (i === -1) return groupDigits(n);
+  const text = trimmed(n / units[i].div);
+  if (i > 0 && Math.abs(Number(text)) >= 1000) return `${trimmed(n / units[i - 1].div)}${units[i - 1].suffix}`;
+  return `${text}${units[i].suffix}`;
+}
+
 /** 3_060_000_000 → "3.1B"; 896_000_000 → "896M"; 12_400 → "12.4K". */
 export function compactNumber(n: number): string {
-  const abs = Math.abs(n);
-  if (abs >= 1e12) return `${trimmed(n / 1e12)}T`;
-  if (abs >= 1e9) return `${trimmed(n / 1e9)}B`;
-  if (abs >= 1e6) return `${trimmed(n / 1e6)}M`;
-  if (abs >= 1e4) return `${trimmed(n / 1e3)}K`;
-  return groupDigits(n);
+  return scaled(n, COMPACT_UNITS);
 }
 
 /** 3_060_000_000 → "3.1 billion"; 12_000_000 → "12 million". */
 export function wordNumber(n: number): string {
-  const abs = Math.abs(n);
-  if (abs >= 1e12) return `${trimmed(n / 1e12)} trillion`;
-  if (abs >= 1e9) return `${trimmed(n / 1e9)} billion`;
-  if (abs >= 1e6) return `${trimmed(n / 1e6)} million`;
-  return groupDigits(n);
+  return scaled(n, WORD_UNITS);
 }
 
 /** 0.6234 → "62%". */

@@ -90,20 +90,3 @@ export async function pollDeviceAuth(
   if (!result.ok) throw deviceAuthError(result);
   return result.data as DeviceAuthPollResponse;
 }
-
-/**
- * Best-effort browser open — macOS `open`, Linux `xdg-open`, no-op
- * everywhere else (including on failure: the printed URL is always the
- * fallback, so a failed spawn must never throw or block).
- */
-export function openBrowser(url: string, execFileFn: typeof import("node:child_process").execFile): void {
-  const cmd = process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : undefined;
-  if (!cmd) return;
-  try {
-    execFileFn(cmd, [url], () => {
-      // Intentionally ignored — the printed URL is always the fallback.
-    });
-  } catch {
-    // no-op
-  }
-}

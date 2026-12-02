@@ -27,6 +27,7 @@ const {
   DEFAULT_API_URL,
   describeKeyRejected,
   resolveUploadConfig,
+  SETUP_KEY_ENV,
   splitIntoBatches,
   parseRetryAfterMs,
   UploadAuthError,
@@ -74,6 +75,19 @@ describe("resolveUploadConfig", () => {
     const config = resolveUploadConfig({});
     expect(config.apiUrl).toBe("https://staging.example.com"); // trailing slash stripped
     expect(config.apiKey).toBe("lls_from_env");
+  });
+
+  it("marks where setup took an env key it handed over, and only an env key", () => {
+    process.env.MEMBRAL_API_KEY = "lls_from_setup";
+    expect(resolveUploadConfig({}).setupKeySource).toBeUndefined();
+    for (const source of ["credentials", "flag", "env"] as const) {
+      process.env[SETUP_KEY_ENV] = source;
+      expect(resolveUploadConfig({}).setupKeySource).toBe(source);
+    }
+    process.env[SETUP_KEY_ENV] = "1";
+    expect(resolveUploadConfig({}).setupKeySource).toBeUndefined();
+    process.env[SETUP_KEY_ENV] = "credentials";
+    expect(resolveUploadConfig({ apiKey: "lls_from_flag" }).setupKeySource).toBeUndefined();
   });
 
   it("prefers explicit flags over env vars", () => {
@@ -480,6 +494,29 @@ describe("describeKeyRejected", () => {
     expect(text).toContain("rejected API key lls_en…");
     expect(text).toContain("unset MEMBRAL_API_KEY");
     expect(text).not.toContain("lls_envkey_123");
+  });
+
+  it("a stored key setup handed to the first import: names credentials.json and gives the stored-key advice", () => {
+    const text = describeKeyRejected({ ...base, apiKeySource: "env", setupKeySource: "credentials" });
+    expect(text).toContain("rejected API key lls_en… from ~/.membral/credentials.json.");
+    expect(text).toContain("membral use <profile>");
+    expect(text).not.toContain("environment variable");
+    expect(text).not.toContain("unset MEMBRAL_API_KEY");
+  });
+
+  it("a key setup took from the shell and handed over: keeps the env-key advice", () => {
+    const text = describeKeyRejected({ ...base, apiKeySource: "env", setupKeySource: "env" });
+    expect(text).toContain("from the MEMBRAL_API_KEY environment variable");
+    expect(text).toContain("unset MEMBRAL_API_KEY");
+    expect(text).not.toContain("membral use <profile>");
+  });
+
+  it("a key setup took from the flag and handed over: keeps the flag advice", () => {
+    const text = describeKeyRejected({ ...base, apiKeySource: "env", setupKeySource: "flag" });
+    expect(text).toContain("from the --api-key flag");
+    expect(text).toContain("Check the --api-key value");
+    expect(text).not.toContain("unset MEMBRAL_API_KEY");
+    expect(text).not.toContain("membral use <profile>");
   });
 
   it("a credentials.json key: masks it and gives profile/login advice", () => {

@@ -20,7 +20,7 @@ import {
   writeFirstImportProgress,
 } from "../first-import.js";
 import type { HarnessProject } from "../harness-scan.js";
-import { IMPORT_LOCK_STALE_MS } from "../import-lock.js";
+import { IMPORT_LOCK_MAX_IDLE_MS, IMPORT_LOCK_REFRESH_MS, IMPORT_LOCK_STALE_MS } from "../import-lock.js";
 
 const BASE: FirstImportProgress = {
   total: 480,
@@ -128,6 +128,72 @@ describe("first-import progress file", () => {
     expect(readFirstImportProgress(path)?.waiting).toBeUndefined();
     progress.update({ total: 10, done: 0, failed: 0 });
     expect(readFirstImportProgress(path)?.waiting).toBeUndefined();
+    progress.finish();
+  });
+
+  it("re-stamps updatedAt while the run makes no progress, so 20 quiet minutes still read as running", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const path = join(dir, "first-import.json");
+      const start = Date.parse("2026-11-30T10:00:00.000Z");
+      let t = start;
+      const progress = createFirstImportProgress({ path, pid: 777, now: () => new Date(t) });
+      progress.update({ total: 50, done: 3, failed: 0 });
+      for (let i = 0; i < 20; i++) {
+        t += IMPORT_LOCK_REFRESH_MS;
+        vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+      }
+      expect(t - start).toBeGreaterThan(IMPORT_LOCK_STALE_MS);
+      const quiet = readFirstImportProgress(path);
+      expect(quiet).toMatchObject({ done: 3, updatedAt: new Date(t).toISOString() });
+      expect(firstImportRunning(quiet!, alive, t)).toBe(true);
+      expect(firstImportStatusLine(quiet, alive, t)).toBe("First import: 3 of 50 sessions, still running");
+      progress.finish();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps re-stamping for 3 hours while an update comes every 30 minutes", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const path = join(dir, "first-import.json");
+      let t = Date.parse("2026-11-30T10:00:00.000Z");
+      const progress = createFirstImportProgress({ path, pid: 777, now: () => new Date(t) });
+      for (let minute = 1; minute <= 180; minute++) {
+        t += IMPORT_LOCK_REFRESH_MS;
+        vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+        if (minute % 30 === 0) progress.update({ total: 50, done: minute / 30, failed: 0 });
+        expect(readFirstImportProgress(path)?.updatedAt).toBe(new Date(t).toISOString());
+      }
+      progress.finish();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops re-stamping an hour after the last update, so a stuck run reads as stopped", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const path = join(dir, "first-import.json");
+      const start = Date.parse("2026-11-30T10:00:00.000Z");
+      let t = start;
+      const progress = createFirstImportProgress({ path, pid: 777, now: () => new Date(t) });
+      progress.update({ total: 50, done: 3, failed: 0 });
+      for (let i = 0; i < 90; i++) {
+        t += IMPORT_LOCK_REFRESH_MS;
+        vi.advanceTimersByTime(IMPORT_LOCK_REFRESH_MS);
+      }
+      const stuck = readFirstImportProgress(path);
+      expect(stuck?.updatedAt).toBe(new Date(start + IMPORT_LOCK_MAX_IDLE_MS).toISOString());
+      expect(firstImportRunning(stuck!, alive, t)).toBe(false);
+      progress.finish();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finish(error) records the reason, and drops the waiting flag", () => {
@@ -255,6 +321,7 @@ describe("spawnFirstImport", () => {
     const r = spawnFirstImport({
       apiUrl: "https://codehub.example",
       apiKey: "lls_secret",
+      apiKeySource: "credentials",
       sources: ["codex", "claude-code"],
       invocation: { argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] },
       home,
@@ -282,6 +349,7 @@ describe("spawnFirstImport", () => {
     expect(options.stdio[0]).toBe("ignore");
     expect(typeof options.stdio[1]).toBe("number");
     expect(options.env.MEMBRAL_API_KEY).toBe("lls_secret");
+    expect(options.env.MEMBRAL_KEY_FROM_SETUP).toBe("credentials");
     expect(options.env.MEMBRAL_API_URL).toBe("https://codehub.example");
     expect(child.unref).toHaveBeenCalledTimes(1);
   });
@@ -291,6 +359,7 @@ describe("spawnFirstImport", () => {
     const r = spawnFirstImport({
       apiUrl: "https://codehub.example",
       apiKey: "lls_secret",
+      apiKeySource: "flag",
       sources: ["claude-code"],
       invocation: { argv: ["membral"] },
       home,

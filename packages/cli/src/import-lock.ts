@@ -3,7 +3,10 @@
 // opencode plugin's idle trigger racing the launchd sweep) upload the same
 // sessions twice and double the server-side extraction queue. The lock is a
 // file created with O_EXCL holding `{ pid, started_at }`; it is stale — and
-// taken over — after 15 minutes or once its pid is gone. A second run finds
+// taken over — 15 minutes after its last
+// re-stamp or once its pid is gone. A held lock re-stamps itself every minute
+// while its run has made progress within the last hour, so a run stuck on an
+// await that never settles is taken over 15 minutes after that. A second run finds
 // the lock held and exits 0 ("another import is running"): the holder is
 // importing the same window already. Setup's background first import is the
 // exception: it waits for the lock (first-import.ts's waitForImportLock).
@@ -22,6 +25,38 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const IMPORT_LOCK_STALE_MS = 15 * 60_000;
+/** How often a held lock re-stamps itself, well inside IMPORT_LOCK_STALE_MS. */
+export const IMPORT_LOCK_REFRESH_MS = 60_000;
+
+/** How long the timer keeps re-stamping with no progress: far past any 429 backoff or slow parse. */
+export const IMPORT_LOCK_MAX_IDLE_MS = 60 * 60_000;
+
+export interface Refresher {
+  /** Records progress, so the timer keeps re-stamping for another maxIdleMs. */
+  markActive(): void;
+  stop(): void;
+}
+
+/**
+ * Calls `fn` every IMPORT_LOCK_REFRESH_MS on an unref'd timer, so it never keeps the process alive,
+ * while the start or the last markActive is at most maxIdleMs old. A run that stops making progress
+ * stops re-stamping, and reads as stale IMPORT_LOCK_STALE_MS later.
+ */
+export function refreshEvery(fn: () => void, opts: { maxIdleMs?: number; now?: () => number } = {}): Refresher {
+  const maxIdleMs = opts.maxIdleMs ?? IMPORT_LOCK_MAX_IDLE_MS;
+  const now = opts.now ?? Date.now;
+  let lastActive = now();
+  const timer = setInterval(() => {
+    if (now() - lastActive <= maxIdleMs) fn();
+  }, IMPORT_LOCK_REFRESH_MS);
+  timer.unref();
+  return {
+    markActive: () => {
+      lastActive = now();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
 
 export function defaultImportLockPath(): string {
   return join(homedir(), ".membral", "import.lock");
@@ -64,8 +99,9 @@ export interface ImportLock {
   release(): void;
   /**
    * Re-stamps started_at so a run longer than IMPORT_LOCK_STALE_MS is not
-   * taken over while it is still uploading (setup's background first import
-   * calls it after every batch). Only rewrites a lock that is still ours.
+   * taken over while it is still uploading, and counts as progress for the
+   * lock's own refresh timer (refreshEvery). Imports call it after every
+   * batch. Only rewrites a lock that is still ours.
    */
   refresh?(): void;
 }
@@ -95,25 +131,13 @@ export function acquireImportLock(opts: AcquireImportLockOptions = {}): ImportLo
         closeSync(fd);
       }
       let released = false;
-      const release = () => {
-        if (released) return;
-        released = true;
-        process.removeListener("exit", release);
-        // Only remove the lock if it is still ours (a stale takeover may have replaced it).
-        if (readLock(path)?.pid === process.pid) {
-          try {
-            unlinkSync(path);
-          } catch {
-            // already gone
-          }
-        }
-      };
-      const refresh = () => {
+      /**
+       * Temp file + rename, never an in-place write: a writeFileSync truncates first, and a run
+       * reading the lock in that moment would see an empty (corrupt, so stale) lock and take it over.
+       */
+      const stamp = () => {
         if (released || readLock(path)?.pid !== process.pid) return;
         const fresh: LockBody = { pid: process.pid, started_at: new Date(now()).toISOString() };
-        // Temp file + rename, never an in-place write: a writeFileSync truncates
-        // first, and a run reading the lock in that moment would see an empty
-        // (corrupt, so stale) lock and take it over.
         const tmp = `${path}.tmp-${process.pid}`;
         try {
           writeFileSync(tmp, JSON.stringify(fresh), { mode: 0o600 });
@@ -126,6 +150,25 @@ export function acquireImportLock(opts: AcquireImportLockOptions = {}): ImportLo
             // nothing to clean up
           }
         }
+      };
+      const refresher = refreshEvery(stamp, { now });
+      const release = () => {
+        if (released) return;
+        released = true;
+        refresher.stop();
+        process.removeListener("exit", release);
+        // Only remove the lock if it is still ours (a stale takeover may have replaced it).
+        if (readLock(path)?.pid === process.pid) {
+          try {
+            unlinkSync(path);
+          } catch {
+            // already gone
+          }
+        }
+      };
+      const refresh = () => {
+        refresher.markActive();
+        stamp();
       };
       process.once("exit", release);
       return { release, refresh };

@@ -27,6 +27,7 @@ vi.mock("../import-lock.js", () => ({
     return { release: () => {}, refresh: () => refreshMock() };
   },
   pidAlive: () => true,
+  refreshEvery: () => ({ markActive: () => {}, stop: () => {} }),
   IMPORT_LOCK_STALE_MS: 15 * 60_000,
 }));
 vi.mock("../memory-kick.js", () => ({ kickMemoryExtraction: vi.fn(async () => ({ ok: true })) }));
@@ -191,11 +192,11 @@ describe("membral sessions --first-import", () => {
     expect(final?.error).toBeUndefined();
   });
 
-  it("a plain `membral sessions` writes no progress file and passes no onProgress", async () => {
-    importSessionsMock.mockResolvedValue({ ok: true, totalImported: 0, totalErrored: 0, totalSessions: 1 });
+  it("a plain `membral sessions` writes no progress file but still refreshes the lock per batch", async () => {
+    importSessionsMock.mockImplementation(okImport);
     await sessionsCommand.run(["--api-key", "lls_test", "--api-url", "https://codehub.example"]);
-    for (const c of importSessionsMock.mock.calls)
-      expect((c[0] as { onProgress?: unknown }).onProgress).toBeUndefined();
+    expect(importSessionsMock).toHaveBeenCalled();
+    expect(refreshMock).toHaveBeenCalledTimes(2 * importSessionsMock.mock.calls.length);
     expect(readFirstImportProgress(join(home, ".membral", "first-import.json"))).toBeNull();
   });
 });

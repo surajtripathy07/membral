@@ -307,6 +307,34 @@ describe("sweepCommand", () => {
     expect((importFn.mock.calls[0] as unknown as [{ missingHarnessOk: boolean }])[0].missingHarnessOk).toBe(true);
   });
 
+  it("re-stamps the import lock on every batch an import reports", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-09-25T12:00:00.000Z"));
+      const lockPath = join(dir, "import.lock");
+      const stamps: string[] = [];
+      const importFn = vi.fn(
+        async (o: { onProgress?: (p: { total: number; done: number; failed: number }) => void }) => {
+          vi.setSystemTime(Date.now() + 60_000);
+          o.onProgress?.({ total: 1, done: 1, failed: 0 });
+          stamps.push(JSON.parse(readFileSync(lockPath, "utf8")).started_at);
+          return { ok: true, totalImported: 1, totalErrored: 0, totalSessions: 1 };
+        },
+      );
+      await sweepCommand({
+        statePath,
+        now,
+        importFn: importFn as never,
+        heartbeatFn: vi.fn(),
+        kickFn: vi.fn(async () => ({ ok: true })),
+        branchStateFn: noRefCheck(),
+      });
+      expect(stamps).toEqual(EXPECTED_SOURCES.map((_, i) => new Date(Date.UTC(2026, 8, 25, 12, i + 1)).toISOString()));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("calls kickFn once at the end of a successful run", async () => {
     const importFn = vi.fn(async () => ({ ok: true, totalImported: 1, totalErrored: 0, totalSessions: 1 }));
     const kickFn = vi.fn(async () => ({ ok: true, kicked: true, pending: 2 }));

@@ -19,9 +19,12 @@ import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { SETUP_KEY_ENV } from "./code-session-upload.js";
 import type { CliInvocation } from "./configure.js";
+import type { CredentialSource } from "./credentials.js";
+import { plural } from "./first-run-report.js";
 import type { HarnessId, HarnessProject } from "./harness-scan.js";
-import { IMPORT_LOCK_STALE_MS, type ImportLock, pidAlive } from "./import-lock.js";
+import { IMPORT_LOCK_STALE_MS, type ImportLock, pidAlive, refreshEvery } from "./import-lock.js";
 
 export function defaultFirstImportProgressPath(home: string = homedir()): string {
   return join(home, ".membral", "first-import.json");
@@ -100,10 +103,6 @@ export function writeFirstImportProgress(path: string, progress: FirstImportProg
   }
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
 /**
  * True while the run that wrote `progress` is still going: not finished, its
  * pid alive, and the file written within IMPORT_LOCK_STALE_MS. The run writes
@@ -159,7 +158,10 @@ export interface SourceProgress {
 /**
  * Keeps ~/.membral/first-import.json current while `membral sessions
  * --first-import` walks each harness in turn. Harnesses are read one after
- * another, so the total grows as each one is parsed.
+ * another, so the total grows as each one is parsed. Until finish, updatedAt is
+ * also re-stamped on the import lock's refresh timer, so a slow parse or a long
+ * rate-limit backoff with no progress still reads as running; only for an hour
+ * after the start or the last update, so a stuck run reads as stopped.
  */
 export function createFirstImportProgress(
   opts: { path?: string; pid?: number; now?: () => Date; waiting?: boolean } = {},
@@ -192,16 +194,19 @@ export function createFirstImportProgress(
       pid,
     });
   write();
+  const refresher = refreshEvery(() => write(), { now: () => now().getTime() });
   return {
     poll() {
       write();
     },
     start() {
       waiting = false;
+      refresher.markActive();
       write();
     },
     update(source) {
       current = { ...source };
+      refresher.markActive();
       write();
     },
     endSource() {
@@ -211,6 +216,7 @@ export function createFirstImportProgress(
       current = { total: 0, done: 0, failed: 0 };
     },
     finish(error) {
+      refresher.stop();
       write(now().toISOString(), error);
     },
   };
@@ -264,13 +270,14 @@ export function orderSourcesByRecency(sources: readonly string[], scanned: reado
     latest.set(p.harness, Math.max(latest.get(p.harness) ?? Number.NEGATIVE_INFINITY, t));
   }
   const rank = (s: string) => latest.get(s) ?? Number.NEGATIVE_INFINITY;
-  // Array.prototype.sort is stable: equal ranks keep DEFAULT_IMPORT_SOURCES order.
   return [...sources].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a)));
 }
 
 export interface SpawnFirstImportOptions {
   apiUrl: string;
   apiKey: string;
+  /** Where setup took apiKey from; the run gets it as SETUP_KEY_ENV so a 401 names that source and its fix. */
+  apiKeySource: CredentialSource;
   /** Harness order for the run (orderSourcesByRecency). */
   sources: readonly string[];
   /** The `<node> <entry>` the hooks run (configure.ts's resolveCliInvocation). */
@@ -321,7 +328,12 @@ export function spawnFirstImport(opts: SpawnFirstImportOptions): SpawnFirstImpor
         detached: true,
         stdio: ["ignore", fd, fd],
         windowsHide: true,
-        env: { ...process.env, MEMBRAL_API_URL: opts.apiUrl, MEMBRAL_API_KEY: opts.apiKey },
+        env: {
+          ...process.env,
+          MEMBRAL_API_URL: opts.apiUrl,
+          MEMBRAL_API_KEY: opts.apiKey,
+          [SETUP_KEY_ENV]: opts.apiKeySource,
+        },
       },
     );
   } catch (err) {

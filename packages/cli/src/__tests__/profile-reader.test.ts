@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RawCodeSession } from "@membral/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { extensionOf, modelTierOf, readSessionSummaries, summarizeSession } from "../profile-reader.js";
-import { FIXTURE_SECRETS, fakeSession, writeFakeSession } from "./fixtures/profile-logs.js";
+import { FIXTURE_PROJECT_DIR, FIXTURE_SECRETS, fakeSession, writeFakeSession } from "./fixtures/profile-logs.js";
 
 describe("modelTierOf / extensionOf", () => {
   it("maps model ids to tiers by family name", () => {
@@ -122,6 +122,37 @@ describe("readSessionSummaries", () => {
     }
     const json = JSON.stringify(result.sessions.map(({ id: _id, parentId: _p, ...rest }) => rest));
     for (const secret of FIXTURE_SECRETS) expect(json).not.toContain(secret);
+  });
+
+  it("does not count fork sidecars as sub-agents", async () => {
+    writeFakeSession(root, fakeSession({ start: new Date("2026-03-02T09:00:00Z"), subAgents: 3, forks: 2 }));
+    writeFakeSession(root, fakeSession({ start: new Date("2026-03-03T09:00:00Z"), subAgents: 1, forks: 1 }));
+    const result = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null });
+    const parents = result.sessions.filter((s) => !s.isSubAgent);
+    const kids = result.sessions.filter((s) => s.isSubAgent);
+    expect(parents.map((p) => p.subAgentCount).sort()).toEqual([0, 1]);
+    expect(kids).toHaveLength(1);
+  });
+
+  it("says how many sub-agent transcripts had no metadata file", async () => {
+    const s = fakeSession({ start: new Date("2026-03-02T09:00:00Z"), subAgents: 1 });
+    writeFakeSession(root, s);
+    writeFileSync(join(root, FIXTURE_PROJECT_DIR, s.id, "subagents", "agent-orphan.jsonl"), "{}\n");
+    const warnings: string[] = [];
+    const result = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null, warn: (m) => warnings.push(m) });
+    expect(result.sessions.filter((x) => x.isSubAgent)).toHaveLength(1);
+    expect(warnings).toEqual(["skipped 1 Claude Code sub-agent transcript(s) with no metadata file"]);
+  });
+
+  it("does not count sub-agent transcripts with no metadata file under a parent it leaves out", async () => {
+    const s = fakeSession({ start: new Date("2026-03-02T09:00:00Z"), subAgents: 1 });
+    writeFakeSession(root, s);
+    writeFileSync(join(root, FIXTURE_PROJECT_DIR, s.id, "subagents", "agent-orphan.jsonl"), "{}\n");
+    writeFileSync(join(root, FIXTURE_PROJECT_DIR, `${s.id}.jsonl`), "not json\n");
+    const warnings: string[] = [];
+    const result = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null, warn: (m) => warnings.push(m) });
+    expect(result.sessions).toEqual([]);
+    expect(warnings.filter((w) => w.includes("sub-agent"))).toEqual([]);
   });
 
   it("returns nothing, without throwing, for a missing root", async () => {

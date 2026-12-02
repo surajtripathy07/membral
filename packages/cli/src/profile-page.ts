@@ -15,6 +15,8 @@ import {
   getAiType,
   groupDigits,
   hourLabel,
+  MIN_TOP_LEVEL_SESSIONS,
+  type MonthPoint,
   monthName,
   type ProfileDocument,
   type ProfileStats,
@@ -275,13 +277,13 @@ function renderFigures(stats: ProfileStats): string {
     .join("")}</div>`;
 }
 
+/** The handle shows as plain text, never a link: nothing is hosted under it. */
 function renderTop(doc: ProfileDocument): string {
   const type = typeOf(doc);
   const since =
     doc.stats.firstDay && doc.window.year === undefined
       ? `using AI agents since ${monthName(doc.stats.firstDay.slice(0, 7))}`
       : "";
-  // The handle as the person typed it, in plain text: nothing is hosted under it.
   const handle = doc.handle ? `@${doc.handle}` : "";
   const meta = [handle, since].filter(Boolean).join(" · ");
   const avatar = initials(doc.displayName);
@@ -336,7 +338,7 @@ function renderType(doc: ProfileDocument): string {
   const bigThree = three ? `<h2 style="margin-top:30px">My AI big three</h2><div class="three">${three}</div>` : "";
   if (c.status !== "classified" || !type) {
     const have = c.status === "not-enough-data" ? c.topLevelSessions : 0;
-    const need = c.status === "not-enough-data" ? c.needed : 10;
+    const need = c.status === "not-enough-data" ? c.needed : MIN_TOP_LEVEL_SESSIONS;
     return `<h2>My AI type: not enough sessions yet</h2>
   <p class="lede">${esc(`An AI type is read from at least ${need} sessions I started; ${soFar(doc)} there ${have === 1 ? "is 1" : `are ${have}`}. One of these sixteen, soon.`)}</p>
   ${renderTypeGrid(undefined)}
@@ -352,15 +354,20 @@ function renderType(doc: ProfileDocument): string {
   ${bigThree}`;
 }
 
+/** The month with the most sessions and sub-agents together; the first one on a tie. */
+function peakMonth(months: readonly MonthPoint[]): MonthPoint | undefined {
+  return months.reduce<MonthPoint | undefined>(
+    (b, m) => (!b || m.sessions + m.subAgents > b.sessions + b.subAgents ? m : b),
+    undefined,
+  );
+}
+
 /** "Agents went from helpers to a crew in September", or the busiest month. */
 export function growthHeading(stats: ProfileStats): string {
   const months = stats.monthly;
   const crew = months.findIndex((m) => m.subAgents > m.sessions && m.sessions > 0);
   if (crew > 0) return `Agents went from helpers to a crew in ${monthName(months[crew].month, false)}`;
-  const peak = months.reduce<(typeof months)[number] | undefined>(
-    (b, m) => (!b || m.sessions + m.subAgents > b.sessions + b.subAgents ? m : b),
-    undefined,
-  );
+  const peak = peakMonth(months);
   if (!peak) return "Sessions each month";
   return crew === 0 ? "A crew of agents from the first month" : `My busiest month was ${monthName(peak.month, false)}`;
 }
@@ -391,10 +398,7 @@ function renderGrowth(stats: ProfileStats): string {
       return `<span${(i / step) % 2 === 1 ? ' class="odd"' : ""}>${esc(text)}</span>`;
     })
     .join("");
-  const peak = months.reduce<(typeof months)[number] | undefined>(
-    (b, m) => (!b || m.sessions + m.subAgents > b.sessions + b.subAgents ? m : b),
-    undefined,
-  );
+  const peak = peakMonth(months);
   const peakNote = peak
     ? `Peak: ${groupDigits(peak.sessions + peak.subAgents)} in ${monthName(peak.month)}`
     : "No sessions yet";

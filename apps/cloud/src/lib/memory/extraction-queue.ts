@@ -352,7 +352,7 @@ export async function reconcileMemoryExtractionQueue(
 /**
  * A top-level session whose memory budget ran out in an earlier UTC month gets
  * a new month's budget: its skipped_budget row (last touched before this month
- * began) is queued again. Found from the queue itself, not from reconcile's
+ * began, and within the claim's max age) is queued again. Found from the queue itself, not from reconcile's
  * MEMORY_RECONCILE_DAYS lookback, so a session skipped early in a month is
  * still retried; only sessions inside the claim's max age
  * (MEMBRAL_MEMORY_BACKFILL_MAX_AGE_DAYS) are, since the claim would mark an
@@ -367,37 +367,35 @@ async function requeueEarlierMonthBudgetSkips(
   summary: ReconcileSummary,
 ): Promise<void> {
   const monthStart = startOfUtcMonthIso(now);
+  const maxAgeCutoffMs = now.getTime() - resolveMemoryBackfillMaxAgeDays(env) * 24 * 60 * 60 * 1000;
   const skipped = await selectAllRows<{ session_id: string; user_id: string }>((from, to) =>
     supabase
       .from(MEMORY_QUEUE_TABLE)
       .select("session_id, user_id")
       .eq("status", "skipped_budget")
+      .gte("updated_at", new Date(maxAgeCutoffMs).toISOString())
       .lt("updated_at", monthStart)
       .order("session_id")
       .range(from, to),
   );
   if (skipped.length === 0) return;
 
-  const maxAgeCutoffMs = now.getTime() - resolveMemoryBackfillMaxAgeDays(env) * 24 * 60 * 60 * 1000;
-  const sessions: Pick<
-    ReconcileSessionRow,
-    "id" | "user_id" | "ended_at" | "started_at" | "created_at" | "parent_source_session_id"
-  >[] = [];
+  const sessions: Pick<ReconcileSessionRow, "id" | "user_id" | "ended_at" | "started_at" | "created_at">[] = [];
   for (const idChunk of chunkArray(
     skipped.map((q) => q.session_id),
     RECONCILE_QUEUE_CHUNK_SIZE,
   )) {
     const { data, error } = await supabase
       .from("code_sessions")
-      .select("id, user_id, ended_at, started_at, created_at, parent_source_session_id")
-      .in("id", idChunk);
+      .select("id, user_id, ended_at, started_at, created_at")
+      .in("id", idChunk)
+      .is("parent_source_session_id", null);
     if (error) throw new Error(error.message);
     sessions.push(...((data ?? []) as typeof sessions));
   }
 
   const byUser = new Map<string, string[]>();
   for (const s of sessions) {
-    if (s.parent_source_session_id != null) continue;
     const recency = Date.parse(s.ended_at ?? s.started_at ?? s.created_at);
     if (!Number.isFinite(recency) || recency < maxAgeCutoffMs) continue;
     const list = byUser.get(s.user_id) ?? [];
@@ -406,8 +404,7 @@ async function requeueEarlierMonthBudgetSkips(
   }
   for (const [userId, requeue] of byUser) {
     try {
-      await enqueueMemoryExtraction(supabase, userId, { requeue, ensure: [] });
-      summary.requeued += requeue.length;
+      summary.requeued += await enqueueMemoryExtraction(supabase, userId, { requeue, ensure: [] });
     } catch (err) {
       summary.failedUsers++;
       logMemoryExtraction({
@@ -715,6 +712,9 @@ export interface ProcessNextOptions {
  *   - terminal, continueChain true (issue #339): every failed window failed on
  *     the reply itself (cut off at the output limit) — 'failed' at once with
  *     MEMORY_CONTENT_FAILURE_REASON, since a retry gets the same reply.
+ *   - skipped_budget, continueChain true: only this sub-agent session is past
+ *     its share of the month's budget; the month still has room for top-level
+ *     sessions, so the invocation goes on to the next claimable row.
  */
 export async function processNextMemoryExtraction(
   userId: string,
@@ -836,8 +836,6 @@ export async function processNextMemoryExtraction(
         const subagentLimitUsd = monthlyBudgetUsd * resolveMemorySubagentBudgetShare(env);
         const subagentRemaining = subagentLimitUsd - monthSpentUsd;
         if (subagentRemaining <= 0) {
-          // Only this sub-agent session is out of budget: the month still has room for top-level sessions,
-          // so the invocation goes on to the next claimable row instead of stopping here.
           return skip("skipped_budget", MEMORY_SUBAGENT_SHARE_REASON, monthSpentUsd, subagentLimitUsd, true);
         }
         allowances.push(subagentRemaining);

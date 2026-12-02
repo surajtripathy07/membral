@@ -31,6 +31,12 @@ import type {
   SessionRef,
 } from "@membral/core";
 
+/**
+ * The Node releases with `node:sqlite` unflagged: it came out from behind --experimental-sqlite in v23.4.0
+ * and was backported to v22.13.0, so 22.5 to 22.12 and 23.0 to 23.3 have it only behind the flag.
+ */
+export const OPENCODE_NODE_NEEDED = "22.13+ or 23.4+";
+
 export function defaultOpencodeDbPath(root: string): string {
   return join(root, "opencode.db");
 }
@@ -188,7 +194,7 @@ export async function discoverOpencodeSessions(
   try {
     ({ DatabaseSync } = await withoutSqliteExperimentalWarning(() => import("node:sqlite")));
   } catch (err) {
-    onWarn?.(`opencode import needs Node >= 22.5 (node:sqlite unavailable): ${errMessage(err)}`);
+    onWarn?.(`opencode import needs Node ${OPENCODE_NODE_NEEDED} (node:sqlite unavailable): ${errMessage(err)}`);
     return emptyHandle({ sqliteUnavailable: true });
   }
 

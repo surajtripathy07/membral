@@ -3,7 +3,6 @@
 // try to open a browser -> poll until approved/expired -> save
 // ~/.membral/credentials.json -> print confirmation. Ctrl-C cancels the poll
 // loop cleanly (no partial credentials file is ever written on cancel).
-import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import { DEFAULT_API_URL } from "./code-session-upload.js";
 import {
@@ -22,11 +21,11 @@ import {
   DeviceAuthError,
   type DeviceAuthPollResponse,
   type DeviceAuthStartResponse,
-  openBrowser,
   pollDeviceAuth,
   startDeviceAuth,
 } from "./device-auth.js";
 import { deleteEnvKeyMarkers } from "./lib/api-client.js";
+import { openInBrowser } from "./open-browser.js";
 
 export interface LoginOptions {
   apiUrl?: string;
@@ -48,7 +47,9 @@ export interface LoginDeps {
 const defaultDeps: LoginDeps = {
   startDeviceAuth,
   pollDeviceAuth,
-  openBrowser: (url) => openBrowser(url, execFile),
+  openBrowser: (url) => {
+    if (process.platform === "darwin" || process.platform === "linux") openInBrowser(url);
+  },
   loadOrCreateDeviceIdentity,
   saveCredentials,
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

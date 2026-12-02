@@ -345,10 +345,10 @@ const trimUrl = (u: string): string => u.replace(/\/+$/, "");
 /**
  * `env-key-rejected-<12 hex>.json` — a new key gets a new name. The name comes from scrypt, a slow key-derivation
  * function, rather than a plain sha256, so a marker file left on disk is no shortcut to guessing the key behind it.
+ * scrypt takes tens of ms and an API client asks twice, so the last answer is kept for this process.
  */
 export function envKeyMarkerPath(markerDir: string, envKey: string, url: string): string {
   const salt = `membral-env-key-marker\n${trimUrl(url)}`;
-  // scrypt takes tens of ms and an API client asks twice, so the last answer is kept for this process.
   if (lastMarkerHash?.envKey !== envKey || lastMarkerHash.salt !== salt) {
     lastMarkerHash = { envKey, salt, hash: scryptSync(envKey, salt, 6).toString("hex") };
   }

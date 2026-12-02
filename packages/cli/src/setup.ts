@@ -39,6 +39,7 @@ import { installCopilotCliMcp } from "./copilot-cli-mcp.js";
 import { userInstructionsPath, writeUserInstructions } from "./copilot-user-instructions.js";
 import { setupCopilotVscode } from "./copilot-vscode.js";
 import {
+  type CredentialSource,
   defaultCredentialsPath,
   describeAuthRejection,
   loadCredentials,
@@ -274,6 +275,7 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
 
   let apiUrl: string;
   let apiKey: string;
+  let apiKeySource: CredentialSource = "none";
 
   if (opts.dryRun) {
     // --dry-run previews only — never makes a real network call.
@@ -303,6 +305,7 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
     });
     apiUrl = resolved.apiUrl;
     apiKey = resolved.apiKey;
+    apiKeySource = resolved.apiKeySource;
 
     if (resolved.fallbackWarning) {
       console.log(`  ${resolved.fallbackWarning}`);
@@ -775,6 +778,7 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
       const started = spawnFirstImport({
         apiUrl,
         apiKey,
+        apiKeySource,
         sources,
         invocation: oneShotInvocation(resolveCliInvocation()),
       });

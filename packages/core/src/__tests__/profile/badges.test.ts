@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { earnedBadges, isEarlyBirdHour, isNightOwlHour } from "../../profile/badges.js";
-import { computeProfileStats, type ProfileStats } from "../../profile/stats.js";
+import { computeProfileStats, type ProfileStats, type SessionSummary } from "../../profile/stats.js";
 
 function stats(overrides: Partial<ProfileStats> = {}): ProfileStats {
   const base = computeProfileStats([], "UTC");
@@ -52,10 +52,35 @@ describe("earnedBadges", () => {
 
   it("earns Polyglot from four programming languages, not counting Markdown or Other", () => {
     const lang = (key: string) => ({ key, count: 1, share: 0.1 });
-    const three = stats({ languages: ["Ruby", "Markdown", "Go", "SQL", "Other"].map(lang) });
+    const three = stats({ languages: ["Ruby", "Markdown", "Go", "SQL", "Other"].map(lang), codeLanguageCount: 3 });
     expect(ids(three)).toEqual([]);
-    const four = earnedBadges(stats({ languages: ["Ruby", "Go", "SQL", "Kotlin"].map(lang) }));
+    const four = earnedBadges(stats({ languages: ["Ruby", "Go", "SQL", "Kotlin"].map(lang), codeLanguageCount: 4 }));
     expect(four[0].detail).toBe("Ruby, Go, SQL and Kotlin, all with agents");
+  });
+
+  it("earns Polyglot from code languages that fall outside the top five", () => {
+    const at = "2026-03-02T09:00:00Z";
+    const session = (id: string, extensions: Record<string, number>): SessionSummary => ({
+      id,
+      source: "claude-code",
+      startedAt: at,
+      modelTier: "opus",
+      isSubAgent: false,
+      userPrompts: 1,
+      assistantTurns: 1,
+      toolCalls: 0,
+      extensions,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+      subAgentCount: 0,
+    });
+    const s = computeProfileStats(
+      [session("a", { md: 50, json: 40, yaml: 30, rb: 20, ts: 10 }), session("b", { go: 3, py: 2, rs: 1 })],
+      "UTC",
+    );
+    expect(s.languages.map((l) => l.key)).toEqual(["Markdown", "JSON", "YAML", "Ruby", "TypeScript", "Other"]);
+    expect(s.codeLanguageCount).toBe(5);
+    const polyglot = earnedBadges(s).find((b) => b.id === "polyglot");
+    expect(polyglot?.detail).toBe("Ruby, TypeScript and 3 more, all with agents");
   });
 
   it("earns Weekday purist, Many tabs open and Two harnesses", () => {
