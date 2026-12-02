@@ -52,13 +52,13 @@ function cornerLetter(letter: string, color: string) {
   );
 }
 
-/** One letter's tile: the mark in paper on a shaded rounded square, with its letter in the corner. */
+/** One letter's tile: the mark in paper on a shaded rounded square. It sits small beside the letter's
+ * name, so it leaves out the corner letter, which would be a smudge at that size. */
 export function LetterTile({ letter, palette, size }: { letter: string; palette: TypePalette; size: number }) {
   return (
     <svg width={size} height={size} viewBox={`0 0 ${UNIT} ${UNIT}`} aria-hidden="true" focusable="false">
       <rect width={UNIT} height={UNIT} rx={RADIUS} fill={palette.shade} />
       {letterMark(letter).map((m, i) => shape(m, palette.text, i))}
-      {cornerLetter(letter, palette.soft)}
     </svg>
   );
 }
