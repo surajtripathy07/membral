@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-02
+
 ### Changed
 
 - `membral profile` says what it is doing while it reads your logs, on stderr: where it is looking, how many Claude Code sessions and how many gigabytes it found, a running percentage, and how long the read took. On a terminal the progress line updates in place; piped, it prints every 10% or 30 seconds. With `--json`, stdout is still only the JSON.
