@@ -393,7 +393,7 @@ function renderAxes(doc: ProfileDocument): string {
       const pos = (reading.position * 100).toFixed(1);
       return `<div class="ax">
         <div class="axl">${side(axis.left, reading.side === "left")}${side(axis.right, reading.side === "right")}</div>
-        <div class="track" role="img" aria-label="${esc(`${reading.side === "left" ? axis.left.name : axis.right.name}`)}"><i style="left:${pos}%"></i></div>
+        <div class="track" role="img" aria-label="${esc(reading.held ? `${axis.right.name} by default, too few days to read` : reading.side === "left" ? axis.left.name : axis.right.name)}"><i style="left:${pos}%"></i></div>
         <p>${esc(axisLine(reading))}</p>
       </div>`;
     })
@@ -522,7 +522,14 @@ function renderMix(stats: ProfileStats): string {
     <p class="lede">Share of files the agents touched, and of all sessions and sub-agents by model tier.</p>
     ${langs.length > 0 ? `<div class="rows">${shareRows(langs, "var(--acc)")}</div>` : ""}
     ${tiers.length > 0 ? `<div class="rows">${shareRows(tiers, "var(--amber)")}</div>` : ""}
+    ${otherNote(stats)}
   </div>`;
+}
+
+/** Under the model rows when some ran outside Claude: "Other" mixes other labs' top models with the rest. */
+function otherNote(stats: ProfileStats): string {
+  if (!stats.modelTiers.some((t) => t.key === "other" && t.share > 0)) return "";
+  return `<p class="lede">Other is every model outside Claude. Counting the top models of other labs too, ${esc(percent(stats.axes.topTierShare))} of the sessions I start run on a top-tier model.</p>`;
 }
 
 function renderTokens(doc: ProfileDocument): string {
@@ -646,8 +653,13 @@ function renderHead(doc: ProfileDocument): string {
   const type = typeOf(doc);
   const pageTitle = type ? `${title(doc)}: ${type.code} · ${type.name}` : title(doc);
   const t = doc.stats.totals;
+  const rhythmHeld =
+    doc.classification.status === "classified" && doc.classification.axes.some((a) => a.held !== undefined);
+  // A held rhythm letter is R by default, so the tagline's "at an even pace" would be a claim the counts don't make.
   const description = type
-    ? `${headline(doc)}. ${type.tagline}`
+    ? rhythmHeld
+      ? `${headline(doc)}.`
+      : `${headline(doc)}. ${type.tagline}`
     : `${headline(doc)}: ${groupDigits(t.topLevelSessions)} sessions and ${compactNumber(t.tokens)} tokens ${soFar(doc)}.`;
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

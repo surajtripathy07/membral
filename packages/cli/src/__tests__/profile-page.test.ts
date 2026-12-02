@@ -2,6 +2,7 @@ import {
   buildProfileDocument,
   compactNumber,
   computeProfileStats,
+  getAiType,
   type ProfileStats,
   type SessionSummary,
   shortDate,
@@ -265,6 +266,30 @@ describe("renderProfilePage", () => {
     expect(html).not.toContain('class="pin"');
     expect(html).toContain("Jan ’26");
     expect(html).toContain("Counts from Jan 5, 2025 to Feb 5, 2026, times in UTC.");
+  });
+
+  it("reads a GPT-5 user as Deep and says so under the model rows", () => {
+    const list = Array.from({ length: 12 }, (_, i) =>
+      s(`2026-05-${String(1 + i).padStart(2, "0")}T10:00:00Z`, { modelTier: "other", topTier: true, subAgentCount: 0 }),
+    );
+    const d = doc({}, list);
+    expect(d.classification.status === "classified" && d.classification.code[2]).toBe("D");
+    expect(renderProfilePage(d)).toContain(
+      "Other is every model outside Claude. Counting the top models of other labs too, 100% of the sessions I start run on a top-tier model.",
+    );
+  });
+
+  it("says when the rhythm letter is R by default, and keeps the tagline out of the description", () => {
+    const list = Array.from({ length: 12 }, (_, i) =>
+      s(`2026-05-0${1 + (i % 3)}T1${i % 10}:00:00Z`, { subAgentCount: 0 }),
+    );
+    const d = doc({}, list);
+    const html = renderProfilePage(d);
+    expect(d.classification.status === "classified" && d.classification.code[3]).toBe("R");
+    expect(html).toContain("This page counts sessions on 3 days, fewer than the 10 needed");
+    expect(html).toContain('aria-label="Regular by default, too few days to read"');
+    const type = getAiType(d.classification.status === "classified" ? d.classification.code : "");
+    expect(html).not.toContain(type?.tagline ?? "unreachable");
   });
 
   it("reads a Fable user as Deep, names Fable as the Sun and calls it all Claude", () => {

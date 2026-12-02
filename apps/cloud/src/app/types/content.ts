@@ -26,9 +26,9 @@ export const TYPES_PAGE = {
   description:
     "Sixteen AI types from four habits: sub-agents or none, a few prompts or many, top-tier models or others, bursts or an even pace. Find yours with one command that runs on your machine.",
   howHeading: "How it works",
-  how: "Your type is four letters, one from each axis below. Each axis splits at a fixed point set by hand, so treat your type as a mirror of your habits, not a grade. When a reading sits close to a split point, your profile says so, since a few more sessions could flip that letter. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
-  modelNote: `Top tier means ${topTierFamilyNames()}, any version, from any provider. Their mini, nano, flash, lite and fast versions do not count.`,
-  rhythmNote: `The rhythm letter needs sessions on at least ${MIN_ACTIVE_DAYS_FOR_RHYTHM} days. With fewer, it stays R, since a few days can look like a burst whatever the habit.`,
+  how: "Your type is four letters, one from each axis below. Each axis splits at a fixed point set by hand, so treat your type as a mirror of your habits, not a grade. When a reading sits close to a split point, your profile says so, since that letter could flip as sessions are added. Membral reads counts only, such as how many prompts a session has or which model it used, and never what you wrote.",
+  modelNote: `Top tier means ${topTierFamilyNames()}, through any provider. Their smaller versions (mini, nano, flash, lite and Grok fast), older versions such as GPT-4 and o3, and models from other labs count as others.`,
+  rhythmNote: `The rhythm letter needs sessions on at least ${MIN_ACTIVE_DAYS_FOR_RHYTHM} days. With fewer, it is R by default, since on so few days one busy week can look like a habit of bursts.`,
   axesHeading: "The four axes",
   axesFig: "four axes, two sides each",
   measureLabel: "Measure",

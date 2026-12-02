@@ -6,8 +6,8 @@
 //
 // Each axis splits at a hand-set, provisional threshold (classify.ts), picked
 // so every letter is roughly a 50/50 and the sixteen types spread out instead
-// of piling into one. The thresholds are meant to be replaced by the medians
-// of real users once there is a population to measure.
+// of piling into one. The model letter's top tier is the list in
+// top-models.ts.
 
 export type AxisId = "delegation" | "prompting" | "model" | "rhythm";
 
@@ -50,7 +50,7 @@ export const AI_AXES: readonly AiAxis[] = [
   {
     id: "model",
     question: "Do your sessions run on a top-tier model, or on others?",
-    measure: "Share of sessions on a top-tier model from any provider, such as Fable, Opus, GPT-5 or Gemini Pro.",
+    measure: "Share of sessions on a top-tier model, such as Fable, Opus, GPT-5 or Gemini Pro.",
     left: { letter: "D", name: "Deep", line: "A large share of your sessions run on a top-tier model." },
     right: { letter: "L", name: "Lean", line: "Most of your sessions run on models outside the top tier." },
   },
@@ -59,7 +59,11 @@ export const AI_AXES: readonly AiAxis[] = [
     question: "Do you work in bursts, or at an even pace?",
     measure: "Share of your sessions that land on your busiest fifth of days.",
     left: { letter: "S", name: "Sprinter", line: "A few heavy days carry a large share of your sessions." },
-    right: { letter: "R", name: "Regular", line: "No small set of days carries a large share of your sessions." },
+    right: {
+      letter: "R",
+      name: "Regular",
+      line: "No small set of days carries a large share of your sessions, or there are too few days to tell.",
+    },
   },
 ] as const;
 
@@ -113,7 +117,7 @@ export const AI_TYPES: readonly AiType[] = [
       "Starts on a top-tier model, keeps prompts few, sends sub-agents off on big work and goes all in on heavy days.",
     persona: "An orchestra conductor: hears every section and brings each one in on time.",
     howYouWork:
-      "You give a short brief, and your sessions, mostly on a top-tier model, fan the work out to sub-agents. Your heavy days carry a large share of it.",
+      "You give a short brief, and your sessions, a large share of them on a top-tier model, fan the work out to sub-agents. Your heavy days carry a large share of it.",
     strengths: [
       "Suited to large work that splits into pieces",
       "Few prompts per session",
@@ -138,29 +142,29 @@ export const AI_TYPES: readonly AiType[] = [
     ],
     blindSpots: ["May over-plan small tasks", "A top-tier model may be more than routine work needs"],
     worksBestWith: ["HTLS", "HBLR"],
-    tip: "Try a faster model for the routine pieces of your plan and keep the top tier for design.",
+    tip: "Try a smaller model for the routine pieces of your plan and keep the top tier for design.",
   },
   {
     code: "OBLS",
     name: "The Quarterback",
     headline: "I call the play and a crew of agents runs it.",
-    tagline: "Starts on faster models and sends sub-agents off after a short brief, in bursts.",
+    tagline: "Starts on other models and sends sub-agents off after a short brief, in bursts.",
     persona: "A quarterback: calls the play in the huddle, and the whole team moves at once on game day.",
     howYouWork:
-      "You send a few prompts, and your sessions, mostly on faster models, send a crew of agents to take it from there. A large share of your sessions land on a few heavy days.",
+      "You send a few prompts, and your sessions, mostly outside the top tier, send a crew of agents to take it from there. A large share of your sessions land on a few heavy days.",
     strengths: ["Suited to covering a lot of ground", "Suited to broad, parallel chores", "Suited to deadline pushes"],
     blindSpots: [
-      "Faster models can miss what a top-tier review would catch",
+      "Hard problems get the same model as easy ones",
       "Bursty work can leave loose ends between heavy days",
     ],
     worksBestWith: ["HTDR", "HBDS"],
-    tip: "Add one top-tier review pass at the end of a heavy day to catch what the crew missed.",
+    tip: "Add one top-tier review pass at the end of a heavy day as a second look.",
   },
   {
     code: "OBLR",
     name: "The Foreman",
-    headline: "My agents and I put in a steady shift.",
-    tagline: "Starts on faster models and hands work to sub-agents, at an even pace.",
+    headline: "I write the job sheet and my agents work through it.",
+    tagline: "Starts outside the top tier and hands work to sub-agents, at an even pace.",
     persona: "A site foreman: writes up the job sheet and keeps the crew busy.",
     howYouWork: "You keep a crew of agents busy on jobs of a few prompts each, with no few days carrying the load.",
     strengths: ["Steady pace", "Keeps many small jobs moving", "Short briefs"],
@@ -195,7 +199,7 @@ export const AI_TYPES: readonly AiType[] = [
     tagline: "Starts on a top-tier model and sends sub-agents off while staying in the conversation, at a steady pace.",
     persona: "An editor-in-chief: talks with every writer and sends drafts back with notes.",
     howYouWork:
-      "You stay in the conversation on a top-tier model and give lots of notes while sub-agents do the pieces, at much the same pace from day to day.",
+      "You stay in the conversation on a top-tier model and give lots of notes while sub-agents do the pieces, spread across the days you use AI.",
     strengths: ["Close steering of agent work", "Steady pace", "Lots of feedback to the agents"],
     blindSpots: ["Lots of turns per session can slow the agents down"],
     worksBestWith: ["HBLS", "HTLR"],
@@ -205,10 +209,10 @@ export const AI_TYPES: readonly AiType[] = [
     code: "OTLS",
     name: "The Host",
     headline: "I keep the conversation going while AI agents come and go.",
-    tagline: "Talks a lot on faster models, sends sub-agents off, and works in big bursts.",
+    tagline: "Talks a lot, outside the top tier, sends sub-agents off, and works in big bursts.",
     persona: "A talk-show host: keeps the conversation going while the guests rotate through.",
     howYouWork:
-      "You talk with the agent constantly, mostly on faster models, and keep several sub-agents running, often on a few heavy days.",
+      "You talk with the agent constantly, mostly outside the top tier, and keep several sub-agents running, often on a few heavy days.",
     strengths: ["Lots of back and forth", "Suited to quick experiments", "Juggles many threads"],
     blindSpots: ["Easy to lose the thread across agents", "Fast turns leave little room to stop and check"],
     worksBestWith: ["HBDR", "HTDS"],
@@ -217,11 +221,11 @@ export const AI_TYPES: readonly AiType[] = [
   {
     code: "OTLR",
     name: "The Dispatcher",
-    headline: "I keep my agents moving at a steady pace.",
-    tagline: "Talks things through on faster models and hands work to sub-agents, at an even pace.",
+    headline: "I stay on the radio and keep my agents moving.",
+    tagline: "Talks things through outside the top tier and hands work to sub-agents, at an even pace.",
     persona: "A dispatcher: on the radio, handing out jobs and keeping every crew moving.",
     howYouWork:
-      "You keep up a steady conversation, mostly on faster models, and hand out small jobs to sub-agents, spread across the days you use AI.",
+      "You keep up a steady conversation, mostly outside the top tier, and hand out small jobs to sub-agents, spread across the days you use AI.",
     strengths: ["Steady momentum", "Suited to small jobs", "Keeps several jobs moving"],
     blindSpots: ["Deep problems may need a top-tier model and longer turns"],
     worksBestWith: ["HBDS", "HTDR"],
@@ -246,11 +250,11 @@ export const AI_TYPES: readonly AiType[] = [
   {
     code: "HBDR",
     name: "The Artisan",
-    headline: "I work with one AI at a steady pace.",
+    headline: "I hand one AI a short brief and let it think.",
     tagline: "No sub-agents, a few prompts, a top-tier model, at an even pace.",
-    persona: "An artisan at the bench: one piece at a time, good tools, steady progress.",
+    persona: "An artisan at the bench: one piece at a time, start to finish.",
     howYouWork:
-      "Your sessions do the work themselves from a few prompts and let a top-tier model think, at much the same pace from day to day.",
+      "Your sessions do the work themselves from a few prompts and let a top-tier model think, spread across the days you use AI.",
     strengths: ["Unhurried, single-thread work", "One thread to follow", "Steady habit"],
     blindSpots: ["Rarely uses sub-agents for work that splits up"],
     worksBestWith: ["OTLS", "OBLR"],
@@ -259,23 +263,23 @@ export const AI_TYPES: readonly AiType[] = [
   {
     code: "HBLS",
     name: "The Hacker",
-    headline: "Give me a fast AI and a short brief and I am off.",
-    tagline: "No sub-agents, a few prompts, faster models, and intense bursts.",
+    headline: "Give me one AI and a short brief and I am off.",
+    tagline: "No sub-agents, a few prompts, models outside the top tier, and intense bursts.",
     persona: "A hackathon coder: one laptop, one idea, everything on a few big days.",
     howYouWork:
-      "You give a fast model a few prompts and let it run, without sub-agents. A large share of your sessions land on a few heavy days.",
+      "You give the model a few prompts and let it run, without sub-agents. A large share of your sessions land on a few heavy days.",
     strengths: ["Few prompts per session", "One thread at a time", "Suited to prototypes"],
-    blindSpots: ["Faster models can miss what a top-tier review would catch", "Bursts can leave cleanup for later"],
+    blindSpots: ["Hard problems get the same model as easy ones", "Bursts can leave cleanup for later"],
     worksBestWith: ["OTDR", "OBDS"],
     tip: "Before you call it done, ask a top-tier model to review the diff once.",
   },
   {
     code: "HBLR",
     name: "The Mechanic",
-    headline: "I give AI one job at a time, at a steady pace.",
-    tagline: "No sub-agents, a few prompts, a faster model, at a steady pace.",
-    persona: "A mechanic in the shop: one job at a time, steadily through the list.",
-    howYouWork: "You give a fast model one job at a time, without sub-agents, with no few days carrying the load.",
+    headline: "I give AI one job at a time.",
+    tagline: "No sub-agents, a few prompts, a model outside the top tier, at a steady pace.",
+    persona: "A mechanic in the shop: one job at a time, working through the list.",
+    howYouWork: "You give the model one job at a time, without sub-agents, with no few days carrying the load.",
     strengths: ["Steady habit", "Short asks", "Suited to small jobs"],
     blindSpots: ["Bigger problems may want a top-tier model and a longer session"],
     worksBestWith: ["OTDS", "OBDR"],
@@ -316,10 +320,10 @@ export const AI_TYPES: readonly AiType[] = [
   {
     code: "HTLS",
     name: "The Brainstormer",
-    headline: "I bounce ideas off a fast AI when inspiration hits.",
-    tagline: "Back and forth with a faster model, in bursts of ideas.",
+    headline: "I bounce ideas off AI when inspiration hits.",
+    tagline: "Back and forth with a model outside the top tier, in bursts of ideas.",
     persona: "A brainstormer at the whiteboard: quick lines, many drafts, many of them on a few busy days.",
-    howYouWork: "You go back and forth with a faster model, throwing ideas around, often on a few heavy days.",
+    howYouWork: "You go back and forth with the model, throwing ideas around, often on a few heavy days.",
     strengths: ["Lots of back and forth on ideas", "Suited to quick experiments", "Easy to start"],
     blindSpots: ["Sessions may end before the idea becomes a plan"],
     worksBestWith: ["OBDR", "OTDS"],
@@ -329,10 +333,10 @@ export const AI_TYPES: readonly AiType[] = [
     code: "HTLR",
     name: "The Explorer",
     headline: "I explore with AI, one question at a time.",
-    tagline: "Curious conversations with a faster model, at an even pace.",
+    tagline: "Curious conversations outside the top tier, at an even pace.",
     persona: "A field explorer: notebook in hand, asking what's over the next hill.",
     howYouWork:
-      "You chat with a fast model, following your curiosity one question at a time, at much the same pace from day to day.",
+      "You chat with the model, following your curiosity one question at a time, spread across the days you use AI.",
     strengths: ["Asks a lot of questions", "Steady habit", "Comfortable with open-ended questions"],
     blindSpots: ["Harder problems may want a top-tier model"],
     worksBestWith: ["OBDS", "OTDR"],

@@ -142,13 +142,16 @@ describe("axisLine", () => {
     expect(readAxis("delegation", axes({ delegationShare: 0.25 })).close).toBe(true);
     expect(readAxis("delegation", axes({ delegationShare: 0.36 })).close).toBeUndefined();
     expect(readAxis("prompting", axes({ medianPrompts: 7 })).close).toBe(true);
+    expect(readAxis("prompting", axes({ medianPrompts: 5.5 })).close).toBe(true);
     expect(readAxis("prompting", axes({ medianPrompts: 8 })).close).toBeUndefined();
+    // B is 6 or below, so a median of 5 is more than a prompt from flipping.
+    expect(readAxis("prompting", axes({ medianPrompts: 5 })).close).toBeUndefined();
     expect(axisLine(readAxis("rhythm", axes({ burstShare: 0.48 })))).toBe(
       "48% of my sessions fall on my busiest fifth of days. That is close to the line, so this letter could flip.",
     );
   });
 
-  it("holds the rhythm letter at R below the active-day minimum, and says why", () => {
+  it("reads the rhythm letter as R by default below the active-day minimum, and says why", () => {
     const few = readAxis("rhythm", axes({ burstShare: 0.9 }), DEFAULT_AXIS_THRESHOLDS, 6);
     expect(few).toMatchObject({
       letter: "R",
@@ -158,7 +161,7 @@ describe("axisLine", () => {
     expect(few.position).toBeGreaterThan(0.5);
     expect(few.close).toBeUndefined();
     expect(axisLine(few)).toBe(
-      `I have sessions on 6 days so far, fewer than the ${MIN_ACTIVE_DAYS_FOR_RHYTHM} needed to tell bursts from an even pace, so this letter stays R for now.`,
+      `This page counts sessions on 6 days, fewer than the ${MIN_ACTIVE_DAYS_FOR_RHYTHM} needed to tell bursts from an even pace, so this letter is R by default for now.`,
     );
     const enough = readAxis("rhythm", axes({ burstShare: 0.9 }), DEFAULT_AXIS_THRESHOLDS, MIN_ACTIVE_DAYS_FOR_RHYTHM);
     expect(enough.letter).toBe("S");

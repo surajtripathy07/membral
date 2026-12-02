@@ -38,12 +38,16 @@ export const DEFAULT_AXIS_THRESHOLDS: Readonly<AxisThresholds> = {
 export const MIN_TOP_LEVEL_SESSIONS = 10;
 
 /**
- * Fewer days with a session than this and the rhythm letter stays R: on a handful of days the
- * busiest fifth is one or two days, which can look like a burst whatever the habit.
+ * Fewer days with a session than this and the rhythm letter is R by default: on so few days one
+ * busy week can look like a habit of bursts.
  */
 export const MIN_ACTIVE_DAYS_FOR_RHYTHM = 10;
 
-/** How near the split point a reading counts as close to the line: 5 points on a share, 1 prompt on the median. */
+/**
+ * How near the split point a reading counts as close to the line: 5 points on a share, 1 prompt on
+ * the median. A median of 6 or below is B, so on prompting "close" means it could cross either way
+ * within 1 prompt: above 5 and at most 7.
+ */
 export const CLOSE_TO_LINE: Readonly<AxisThresholds> = {
   delegation: 0.05,
   prompting: 1,
@@ -60,7 +64,10 @@ export interface AxisReading {
   letter: string;
   /** Where the marker sits on the track: 0 = far left, 1 = far right, the threshold in the middle. */
   position: number;
-  /** Rhythm only: too few active days to read, so the letter stays R. */
+  /**
+   * Rhythm only: too few active days to read, so the letter is R by default. `value` still holds the
+   * measured burst share, which may sit on the S side of the threshold.
+   */
   held?: { activeDays: number; needed: number };
   /** The value sits within CLOSE_TO_LINE of the threshold, so a few more sessions could flip the letter. */
   close?: boolean;
@@ -109,6 +116,10 @@ function axisValue(id: AxisId, axes: AxisInputs): number {
   }
 }
 
+/**
+ * One axis's letter and track position. Pass `activeDays` (stats.totals.activeDays) to apply the
+ * rhythm letter's day minimum; classifyProfile does. Without it the rhythm letter is read as measured.
+ */
 export function readAxis(
   id: AxisId,
   axes: AxisInputs,
@@ -138,7 +149,12 @@ export function readAxis(
     letter: left ? axis.left.letter : axis.right.letter,
     position: id === "prompting" ? promptPosition(value, threshold) : sharePosition(value, threshold),
   };
-  if (Math.abs(value - threshold) <= CLOSE_TO_LINE[id] + 1e-9) reading.close = true;
+  const margin = CLOSE_TO_LINE[id];
+  const close =
+    id === "prompting"
+      ? value > threshold - margin && value <= threshold + margin
+      : Math.abs(value - threshold) <= margin + 1e-9;
+  if (close) reading.close = true;
   return reading;
 }
 
@@ -159,7 +175,7 @@ export function classifyProfile(
 export function axisLine(reading: AxisReading): string {
   if (reading.held) {
     const { activeDays, needed } = reading.held;
-    return `I have sessions on ${activeDays} day${activeDays === 1 ? "" : "s"} so far, fewer than the ${needed} needed to tell bursts from an even pace, so this letter stays R for now.`;
+    return `This page counts sessions on ${activeDays} day${activeDays === 1 ? "" : "s"}, fewer than the ${needed} needed to tell bursts from an even pace, so this letter is R by default for now.`;
   }
   const line = measuredLine(reading);
   return reading.close ? `${line} That is close to the line, so this letter could flip.` : line;

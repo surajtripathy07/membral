@@ -13,6 +13,14 @@ describe("isTopTierModel", () => {
     "google/gemini-2.5-pro",
     "gemini-3-pro-preview",
     "xai/grok-4",
+    "grok-4-0709",
+    "o1-pro",
+    "gemini-2.5-pro-exp-03-25",
+    "gemini-pro-latest",
+    "us.anthropic.claude-opus-4-1-20250805-v1:0",
+    "opusplan",
+    "claude-opus-4-5-fast",
+    "gpt-5-fast",
   ])("counts %s as top tier", (id) => {
     expect(isTopTierModel(id)).toBe(true);
   });
@@ -34,6 +42,19 @@ describe("isTopTierModel", () => {
     "grok-4-fast-reasoning",
     "grok-code-fast-1",
     "acme/model-x",
+    "gpt-35-turbo",
+    "gpt-4-32k",
+    "gpt-4-0613",
+    "chatgpt-4o-latest",
+    "gpt-5-codex-mini",
+    "grok-2-1212",
+    "grok-4-1-fast",
+    "gemini-1.5-pro",
+    "gemini-pro",
+    "octopus-v1",
+    "kimi-k2",
+    "qwen3-max",
+    "deepseek-reasoner",
   ])("does not count %s", (id) => {
     expect(isTopTierModel(id)).toBe(false);
   });
@@ -41,6 +62,6 @@ describe("isTopTierModel", () => {
   it("names every family for the page copy", () => {
     const names = topTierFamilyNames();
     for (const f of TOP_TIER_FAMILIES) expect(names).toContain(f.label);
-    expect(names).toMatch(/ and [^,]+$/);
+    expect(names).toMatch(/, and [^,]+$/);
   });
 });
