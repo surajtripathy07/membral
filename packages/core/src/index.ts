@@ -82,6 +82,20 @@ export type {
 export { computeProfileStats, languageOf, MODEL_TIERS, sessionTokens, TOP_MODEL_TIERS } from "./profile/stats.js";
 export type { Tokenmaxxing, TokenTier, TokenTierId } from "./profile/tokenmaxxing.js";
 export { readTokenmaxxing, TOKEN_TIERS, tokenScalePosition, tokenTier } from "./profile/tokenmaxxing.js";
+export type { MarkShape, TypePalette } from "./profile/type-look.js";
+export {
+  EMBLEM_GAP,
+  EMBLEM_LETTER,
+  EMBLEM_TILE_RADIUS,
+  emblemTiles,
+  LOOK_INK,
+  LOOK_INK2,
+  LOOK_PAPER,
+  letterMark,
+  mixColor,
+  TYPE_COLORS,
+  typePalette,
+} from "./profile/type-look.js";
 export type { AiAxis, AiType, AiTypeCode, AxisId, AxisSide } from "./profile/types-catalog.js";
 export { AI_AXES, AI_TYPE_CODES, AI_TYPES, getAiType } from "./profile/types-catalog.js";
 export {

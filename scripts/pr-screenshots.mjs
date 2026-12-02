@@ -39,9 +39,17 @@ const EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".css"];
 const PAGE_FILE = /\/(page|loading|error|not-found|default)\.tsx$/;
 const LAYOUT_FILE = /\/(layout|template)\.tsx$/;
 // Dynamic routes whose pages are public and prerendered, with the file that lists their slugs. Each slug is
-// captured as its own page. Any other dynamic route needs a real id and is listed instead.
+// captured as its own page. Any other dynamic route needs a real id and is listed instead. `toSlug` turns a match
+// into its URL segment, and `every` keeps one slug in that many, for a route with too many pages to show them all.
 const DYNAMIC = {
   "/[harness]": { file: `${APP}/(harness)/[harness]/harnesses.ts`, slugs: /^\s*slug:\s*"([^"]+)"/gm },
+  // the sixteen AI types: the first of each group of four, one per colour family
+  "/types/[code]": {
+    file: "packages/core/src/profile/types-catalog.ts",
+    slugs: /^\s*code:\s*"([A-Z]{4})"/gm,
+    toSlug: (s) => s.toLowerCase(),
+    every: 4,
+  },
 };
 
 /** URL path for a directory under the app router, or null when it is not a page (an api route). */
@@ -113,7 +121,9 @@ function expandDynamic(route, read) {
   const dyn = DYNAMIC[route];
   const text = dyn && read(dyn.file);
   if (!text) return null;
-  const slugs = [...text.matchAll(dyn.slugs)].map((m) => m[1]);
+  const slugs = [...text.matchAll(dyn.slugs)]
+    .map((m) => (dyn.toSlug ? dyn.toSlug(m[1]) : m[1]))
+    .filter((_, i) => i % (dyn.every ?? 1) === 0);
   return slugs.length ? slugs.map((s) => route.replace(/\[[^\]]+\]/, s)) : null;
 }
 

@@ -1,4 +1,4 @@
-import { AI_AXES, AI_TYPE_CODES, AI_TYPES } from "@membral/core";
+import { AI_AXES, AI_TYPE_CODES, AI_TYPES, letterMark, typePalette } from "@membral/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import TypePage, { generateMetadata, generateStaticParams } from "./[code]/page";
@@ -70,6 +70,40 @@ describe("/types/[code] pages", () => {
       expect(html).toContain(FIND_TYPE.note);
     });
   }
+
+  it("draw each type in its own colours, with its emblem and a tile for each letter, as on its share card", async () => {
+    for (const t of AI_TYPES) {
+      const html = await renderType(t.code.toLowerCase());
+      const p = typePalette(t.code);
+      expect(html).toContain(`--type-bg:${p.bg}`);
+      expect(html).toContain(`--type-pop:${p.pop}`);
+      // the hero emblem (4 tiles), one tile per letter row, and a small emblem on each of its pairings
+      const tiles = html.match(new RegExp(`<rect[^>]*fill="${p.shade}"`, "g")) ?? [];
+      expect(tiles.length).toBe(4 + 4);
+      expect(html.match(/<svg/g)?.length).toBeGreaterThanOrEqual(1 + 4 + t.worksBestWith.length);
+      // the emblem is drawn art: hidden from screen readers, and the letters are spelled out in text instead
+      expect(html).not.toMatch(/<svg(?![^>]*aria-hidden="true")/);
+    }
+  });
+
+  it("draw a mark for every letter an axis uses, inside its tile", () => {
+    for (const a of AI_AXES) {
+      for (const side of [a.left, a.right]) {
+        const shapes = letterMark(side.letter);
+        expect(shapes.length).toBeGreaterThan(0);
+        for (const m of shapes) {
+          const box =
+            m.kind === "polygon"
+              ? m.points.flat()
+              : m.kind === "rect"
+                ? [m.x, m.y, m.x + m.w, m.y + m.h]
+                : [m.cx - m.r, m.cy - m.r, m.cx + m.r, m.cy + m.r];
+          for (const v of box) expect(v).toBeGreaterThanOrEqual(0);
+          for (const v of box) expect(v).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
 
   it("a code that is not a type is a 404", async () => {
     expect(await digestOf("abcd")).toBe("NEXT_HTTP_ERROR_FALLBACK;404");

@@ -1,12 +1,14 @@
-import { AI_AXES, AI_TYPES, type AiType, getAiType } from "@membral/core";
+import { AI_AXES, AI_TYPES, type AiType, getAiType, typePalette } from "@membral/core";
 import { REPO_URL } from "../_landing/content";
 import { InstallBlock } from "../_landing/install-block";
 import { FIND_TYPE, lettersOf, neighbours, PROFILE_COMMAND, TYPE_PAGE, TYPES_PAGE, typePath } from "./content";
+import { LetterTile, TypeEmblem, typeVars } from "./type-art";
 import s from "./types.module.css";
 
 // /types and /types/[code] in the landing's system (the `.landing` scope, via the shared PageShell). The type copy
 // comes from @membral/core; page-level words from ./content.ts. Layout is in ./types.module.css: hairlines, square
-// corners, no shadow, the accent only for links and the one marked letter.
+// corners, no shadow, the accent only for links and the one marked letter. A type page is drawn in its type's colours
+// (typeVars), with the hero laid out like the share card: the type on its colour, the emblem, the command on paper.
 
 // ---- /types ----
 
@@ -63,10 +65,13 @@ export function HowItWorks() {
 
 function TypeCard({ t }: { t: AiType }) {
   return (
-    <a className={s.card} href={typePath(t.code)}>
-      <span className={s.cardCode}>{t.code}</span>
-      <span className={s.cardName}>{t.name}</span>
-      <span className={s.cardTag}>{t.tagline}</span>
+    <a className={s.card} href={typePath(t.code)} style={typeVars(t.code)}>
+      <TypeEmblem code={t.code} className={s.cardArt} />
+      <span className={s.cardText}>
+        <span className={s.cardCode}>{t.code}</span>
+        <span className={s.cardName}>{t.name}</span>
+        <span className={s.cardTag}>{t.tagline}</span>
+      </span>
     </a>
   );
 }
@@ -122,36 +127,39 @@ export function FindYourType({ last = false }: { last?: boolean }) {
 export function TypeHero({ t }: { t: AiType }) {
   const letters = lettersOf(t.code);
   return (
-    <header className="phero wrap">
-      <p className="lbl">
-        [ {TYPE_PAGE.kicker} · {t.code} ]
-      </p>
-      <h1 id="type-h1">{t.name}</h1>
-      <p className="sub">
-        <q className={s.headline}>{t.headline}</q>
-      </p>
-      <ol className={s.tiles} aria-label={`${t.code}, letter by letter`}>
-        {letters.map((l) => (
-          <li key={l.axis.id} className={s.tile}>
-            <span className={s.tileLetter} aria-hidden="true">
-              {l.side.letter}
-            </span>
-            <span className={s.tileName}>
-              <span className="sr">{l.side.letter}, </span>
-              {l.side.name}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <p className={s.invite}>
-        <strong>{TYPE_PAGE.inviteLead}</strong> {TYPE_PAGE.inviteBody} <code>{PROFILE_COMMAND}</code>{" "}
-        <a href="#find-h">{TYPE_PAGE.inviteLink}</a>
-      </p>
+    <header className={s.hero}>
+      <div className={`wrap ${s.heroGrid}`}>
+        <div className={s.heroText}>
+          <p className={s.heroLbl}>[ {TYPE_PAGE.kicker} ]</p>
+          <p className={s.heroCode}>{t.code}</p>
+          <h1 id="type-h1">{t.name}</h1>
+          <p className={s.heroHead}>{t.headline}</p>
+          <ol className={s.chips} aria-label={`${t.code}, letter by letter`}>
+            {letters.map((l) => (
+              <li key={l.axis.id} className={s.chip}>
+                <span className={s.chipLetter} aria-hidden="true">
+                  {l.side.letter}
+                </span>
+                <span className="sr">{l.side.letter}, </span>
+                {l.side.name}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <TypeEmblem code={t.code} letters className={s.heroArt} />
+      </div>
+      <div className={s.band}>
+        <p className={`wrap ${s.invite}`}>
+          <strong>{TYPE_PAGE.inviteLead}</strong> {TYPE_PAGE.inviteBody} <code>{PROFILE_COMMAND}</code>{" "}
+          <a href="#find-h">{TYPE_PAGE.inviteLink}</a>
+        </p>
+      </div>
     </header>
   );
 }
 
 export function TypeLetters({ t }: { t: AiType }) {
+  const palette = typePalette(t.code);
   return (
     <section className="sec" aria-labelledby="letters-h">
       <div className="wrap">
@@ -163,8 +171,9 @@ export function TypeLetters({ t }: { t: AiType }) {
           <ol className={s.letters}>
             {lettersOf(t.code).map((l) => (
               <li key={l.axis.id} className={s.letterRow}>
-                <span className={s.letter} aria-hidden="true">
-                  {l.side.letter}
+                <span className={s.letterTile} aria-hidden="true">
+                  <LetterTile letter={l.side.letter} palette={palette} size={56} />
+                  <span className={s.letterTileCode}>{l.side.letter}</span>
                 </span>
                 <div>
                   <h3 className={s.letterName}>
@@ -213,7 +222,7 @@ export function TypeBody({ t }: { t: AiType }) {
           </div>
           <div>
             <h2 id="blind-h">{TYPE_PAGE.blindSpotsHeading}</h2>
-            <ul className={s.list} aria-labelledby="blind-h">
+            <ul className={`${s.list} ${s.blind}`} aria-labelledby="blind-h">
               {t.blindSpots.map((x) => (
                 <li key={x}>{x}</li>
               ))}
