@@ -231,7 +231,7 @@ export const AI_TYPES: readonly AiType[] = [
     code: "HBDS",
     name: "The Specialist",
     headline: "I go deep with one AI and a short brief.",
-    tagline: "Works without sub-agents on a top-tier model from a few prompts, and goes hard on heavy days.",
+    tagline: "Works on a top-tier model without sub-agents, from a few prompts, and goes hard on heavy days.",
     persona: "A specialist on call: one case, one clear plan, full attention.",
     howYouWork:
       "Your sessions do the work themselves, from a few prompts on a top-tier model. A large share of them land on a few heavy days.",
