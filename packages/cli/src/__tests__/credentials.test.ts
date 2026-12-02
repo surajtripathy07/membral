@@ -426,7 +426,7 @@ describe("credentials", () => {
         // membral.me would happily accept the cloud key — but that
         // combination must never even be TRIED (n1), let alone silently
         // used, since credentials.json's key was minted for a different URL.
-        if (url.startsWith("https://selfhost.internal")) return new Response(null, { status: 401 });
+        if (new URL(url).origin === "https://selfhost.internal") return new Response(null, { status: 401 });
         return new Response(JSON.stringify({ totals: {} }), { status: 200 });
       });
 

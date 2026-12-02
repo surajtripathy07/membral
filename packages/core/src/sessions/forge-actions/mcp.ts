@@ -1,14 +1,15 @@
+import { trailingDigits, trimChars } from "../../text-scan.js";
 import { finish } from "./assemble.js";
 import type { Partial } from "./git.js";
 import { parseForgeUrl, qualifyNumber } from "./refs.js";
 import {
-  ITEM_URL_IN_RESULT,
+  itemUrlInResult,
   MCP_TITLE_JSON,
   MERGE_PENDING,
   parseState,
   VIEW_BRANCH_JSON,
   VIEW_HEAD_REF_NAME_JSON,
-  VIEW_HEAD_REF_NESTED_JSON,
+  viewHeadRefNested,
   WEB_URL_JSON,
 } from "./results.js";
 import type { ForgeAction, ForgeRefKind } from "./types.js";
@@ -43,7 +44,7 @@ function mcpRef(kind: ForgeRefKind, input: Record<string, unknown>): { ref?: str
   const pid = input.project_id ?? input.projectId ?? input.project;
   if (typeof pid === "string" && !/^\d+$/.test(pid)) {
     try {
-      project = decodeURIComponent(pid).replace(/^\/+|\/+$/g, "");
+      project = trimChars(decodeURIComponent(pid), "/");
     } catch {
       project = pid;
     }
@@ -65,7 +66,7 @@ const RESULT_ITEM_NUMBER = /"(?:iid|number)"\s*:\s*"?(\d+)"?/;
 
 /** The result's first JSON `iid`/`number` equals the number `ref` ends in. */
 function resultTiedToRef(result: string, ref: string | undefined): boolean {
-  const own = ref ? /(\d+)$/.exec(ref)?.[1] : undefined;
+  const own = ref ? trailingDigits(ref) : undefined;
   if (!own) return false;
   const shown = RESULT_ITEM_NUMBER.exec(result)?.[1];
   return shown !== undefined && Number(shown) === Number(own);
@@ -75,7 +76,7 @@ function resultTiedToRef(result: string, ref: string | undefined): boolean {
 function resultShowsOtherItem(result: string, ref: string | undefined): boolean {
   const shown = RESULT_ITEM_NUMBER.exec(result)?.[1];
   if (shown === undefined) return false;
-  const own = ref ? /(\d+)$/.exec(ref)?.[1] : undefined;
+  const own = ref ? trailingDigits(ref) : undefined;
   return own === undefined || Number(shown) !== Number(own);
 }
 
@@ -158,7 +159,7 @@ export function mcpAction(
       const titleMatch = MCP_TITLE_JSON.exec(result);
       if (titleMatch) p.title = titleMatch[1];
       const branchMatch =
-        VIEW_BRANCH_JSON.exec(result) ?? VIEW_HEAD_REF_NAME_JSON.exec(result) ?? VIEW_HEAD_REF_NESTED_JSON.exec(result);
+        VIEW_BRANCH_JSON.exec(result) ?? VIEW_HEAD_REF_NAME_JSON.exec(result) ?? viewHeadRefNested(result);
       if (branchMatch) p.branch = branchMatch[1];
     }
     // A merge call whose result shows the item still open (or a queued merge) did not merge it.
@@ -169,8 +170,8 @@ export function mcpAction(
       p.state = "opened";
     }
     if (p.verb === "opened_mr") {
-      const m = WEB_URL_JSON.exec(result) ?? ITEM_URL_IN_RESULT.exec(result);
-      const parsed = m ? parseForgeUrl(m[1] ?? m[0]) : null;
+      const url = WEB_URL_JSON.exec(result)?.[1] ?? itemUrlInResult(result);
+      const parsed = url ? parseForgeUrl(url) : null;
       if (parsed?.ref) {
         p.url = parsed.url;
         p.ref = parsed.ref;

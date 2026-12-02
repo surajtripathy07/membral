@@ -186,10 +186,21 @@ function patchFiles(patch: string): { files: string[]; onlyAdds: boolean; hunks:
   return { files, onlyAdds: onlyAdds && files.length > 0, hunks };
 }
 
+/**
+ * `mcp__<server>__<tool>`: the server ends at the first `__` after it, as `/^mcp__(.+?)__(.+)$/`
+ * reads it, found with indexOf because that regex backtracks quadratically on a name like `mcp__a__a__a…`.
+ */
+export function qualifiedMcpName(name: string): { server: string; tool: string } | null {
+  if (!name.startsWith("mcp__") || /[\n\r\u2028\u2029]/.test(name)) return null;
+  const sep = name.indexOf("__", "mcp__".length + 1);
+  if (sep === -1 || sep + 2 >= name.length) return null;
+  return { server: name.slice("mcp__".length, sep), tool: name.slice(sep + 2) };
+}
+
 /** `mcp__<server>__<tool>`, or a namespace of that shape plus a bare tool name. */
 function mcpParts(name: string, namespace: string | undefined): { mcpServer?: string; mcpTool?: string } {
-  const qualified = /^mcp__(.+?)__(.+)$/.exec(name);
-  if (qualified) return { mcpServer: qualified[1], mcpTool: qualified[2] };
+  const qualified = qualifiedMcpName(name);
+  if (qualified) return { mcpServer: qualified.server, mcpTool: qualified.tool };
   const ns = namespace ? /^mcp__(.+?)(?:__)?$/.exec(namespace) : null;
   if (ns) return { mcpServer: ns[1], mcpTool: name };
   return {};

@@ -163,9 +163,19 @@ export function toolResultText(content: unknown): string | undefined {
   return undefined;
 }
 
-const COMMAND_NAME = /<command-name>\s*([^<]*?)\s*<\/command-name>/;
-const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/;
+const COMMAND_ARGS_OPEN = "<command-args>";
+const COMMAND_ARGS_CLOSE = "</command-args>";
 const BARE_REF_IN_TEXT = /(?:^|[\s(,])([#!])(\d+)\b/;
+
+/** The first `<command-args>…</command-args>` body; indexOf, since a lazy regex is quadratic on many unclosed tags. */
+function commandArgs(text: string): string {
+  const open = text.indexOf(COMMAND_ARGS_OPEN);
+  if (open === -1) return "";
+  const start = open + COMMAND_ARGS_OPEN.length;
+  const close = text.indexOf(COMMAND_ARGS_CLOSE, start);
+  return close === -1 ? "" : text.slice(start, close);
+}
 
 /**
  * B13 — a `<command-name>/x</command-name>…<command-args>…</command-args>`
@@ -177,8 +187,8 @@ export function parseSlashCommandMessage(text: string): { text: string; action: 
   try {
     const name = COMMAND_NAME.exec(text);
     if (!name) return null;
-    const skill = name[1].replace(/^\//, "").trim();
-    const args = (COMMAND_ARGS.exec(text)?.[1] ?? "").trim();
+    const skill = name[1].trim().replace(/^\//, "").trim();
+    const args = commandArgs(text).trim();
     if (!args) return null;
 
     let p: (Partial & { skill?: string }) | null = null;

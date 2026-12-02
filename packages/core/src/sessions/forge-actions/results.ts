@@ -1,3 +1,4 @@
+import { fieldInObject, trailingDigits } from "../../text-scan.js";
 import type { Partial } from "./git.js";
 import { parseForgeUrl } from "./refs.js";
 import type { ForgeRefKind } from "./types.js";
@@ -13,19 +14,70 @@ const COMMIT_LINE = /^\[(.+?) ([0-9a-f]{7,40})\] ?(.*)$/gm;
 // proves nothing was pushed — only `[new branch]`/`[new tag]`/`[up to date]`
 // brackets and `old..new` ranges count. The `To <remote>` header alone proves
 // nothing either: git prints it before a rejection too.
+// Leading whitespace stays on its own line and the flag is never whitespace: the old `^\s*(?:[*+=\s-]\s+)?`
+// could split one whitespace run many ways, which made a long run of tabs quadratic. A line-start `\s*`
+// that runs on across line breaks is quadratic too (every later line start scans the same blank run), and
+// only reaches a line start the engine tries anyway, so the leading whitespace in each one here stops at the end of its line. For
+// the same reason a ref bracket stays on its line: git never prints one that spans two.
 const PUSH_REF_LINE =
-  /^\s*(?:[*+=\s-]\s+)?(?:\[(?!rejected|remote rejected)[^\]]+\]|[0-9a-f]+\.\.\.?[0-9a-f]+)\s+(\S+)\s+->\s+(\S+)/m;
-const PUSH_REJECTED = /^\s*!\s+\[(?:rejected|remote rejected)\]|failed to push/m;
+  /^[^\S\n\r\u2028\u2029]*(?:[*+=-]\s+)?(?:\[(?!rejected|remote rejected)[^\]\n\r\u2028\u2029]+\]|[0-9a-f]+\.\.\.?[0-9a-f]+)\s+(\S+)\s+->\s+(\S+)/m;
+const PUSH_REJECTED = /^[^\S\n\r\u2028\u2029]*!\s+\[(?:rejected|remote rejected)\]|failed to push/m;
 const PUSH_TRACKING_LINE = /^branch '([^']+)' set up to track/m;
-const PUSH_DELETED_LINE = /^\s*-\s+\[deleted\]\s+(\S+)/m;
-export const ITEM_URL_IN_RESULT = /https?:\/\/[^\s"'<>)\]]+\/(?:-\/)?(?:merge_requests|pull|issues)\/\d+/;
+const PUSH_DELETED_LINE = /^[^\S\n\r\u2028\u2029]*-\s+\[deleted\]\s+(\S+)/m;
+// A URL in tool output runs to the first character that can't be part of one there.
+const URL_TOKEN = /https?:\/\/[^\s"'<>)\]]+/g;
+const ITEM_URL_TAIL = /\/(?:-\/)?(?:merge_requests|pull|issues)\/(\d+)/g;
 // Only a merge/pull request URL can be what an `mr create` / `pr create` made (never an issue URL a view printed).
-export const MR_URL_IN_RESULT = /https?:\/\/[^\s"'<>)\]]+\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g;
+const MR_URL_TAIL = /\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g;
+
+export interface ItemUrlMatch {
+  /** The URL up to and including the item number. */
+  url: string;
+  number: string;
+  /** Where the URL starts in the text. */
+  index: number;
+}
+
+/**
+ * Item URLs in tool output, each cut after the last `/merge_requests/N`-style segment in its URL,
+ * as `/https?:\/\/[^\s"'<>)\]]+\/(?:-\/)?(?:merge_requests|pull)\/(\d+)/g` reads them. The URL is
+ * found first and the segment searched inside it: that regex re-scans the rest of a long URL from
+ * every `http` in it, which is quadratic.
+ */
+function itemUrls(text: string, tail: RegExp, firstOnly: boolean): ItemUrlMatch[] {
+  const found: ItemUrlMatch[] = [];
+  URL_TOKEN.lastIndex = 0;
+  for (let t = URL_TOKEN.exec(text); t; t = URL_TOKEN.exec(text)) {
+    const token = t[0];
+    let last: RegExpExecArray | null = null;
+    // At least one character between `://` and the segment.
+    tail.lastIndex = token.indexOf("://") + 4;
+    for (let m = tail.exec(token); m; m = tail.exec(token)) {
+      last = m;
+      tail.lastIndex = m.index + 1;
+    }
+    if (!last) continue;
+    found.push({ url: token.slice(0, last.index + last[0].length), number: last[1], index: t.index });
+    if (firstOnly) break;
+  }
+  return found;
+}
+
+/** The first merge request, pull request or issue URL in tool output. */
+export function itemUrlInResult(text: string): string | undefined {
+  return itemUrls(text, ITEM_URL_TAIL, true)[0]?.url;
+}
+
+/** Every merge or pull request URL in tool output, in order. */
+export function mrUrlsInResult(text: string): ItemUrlMatch[] {
+  return itemUrls(text, MR_URL_TAIL, false);
+}
 export const WEB_URL_JSON = /"(?:web_url|html_url|url)"\s*:\s*"([^"]+)"/;
 const STATE_JSON = /"state"\s*:\s*"([A-Za-z_]+)"/;
 const STATE_FIELD = /^state:\s*([A-Za-z_]+)/im;
 const STATE_HEADER = /^(open|opened|merged|closed|draft|locked)\s+[•·]/im;
-const TITLE_FIELD = /^title:\s*(.+)$/m;
+const TITLE_FIELD = /^title:\s*(\S.*)$/m;
+const BARE_TITLE_FIELD = /^title:/m;
 export const MCP_TITLE_JSON = /"title"\s*:\s*"([^"]+)"/;
 // glab's `source_branch:  <branch>` text field; gh has no plain-text head field in
 // current output, but an older/future `head:` line is tolerated the same way.
@@ -35,7 +87,28 @@ const VIEW_HEAD_FIELD = /^head:\s*(\S+)/im;
 // GitHub MCP `get_pull_request`'s nested `head.ref`.
 export const VIEW_BRANCH_JSON = /"source_branch"\s*:\s*"([^"]+)"/;
 export const VIEW_HEAD_REF_NAME_JSON = /"headRefName"\s*:\s*"([^"]+)"/;
-export const VIEW_HEAD_REF_NESTED_JSON = /"head"\s*:\s*\{[^}]*?"ref"\s*:\s*"([^"]+)"/;
+// Nested `"head": { … }` fields are read with fieldInObject: the one-regex form
+// `/"head"\s*:\s*\{[^}]*?"ref"…/` re-scans the object from every `"head": {` in a long run of them.
+const HEAD_OBJECT_JSON = /"head"\s*:\s*\{/g;
+const BASE_OBJECT_JSON = /"base"\s*:\s*\{/g;
+const REF_FIELD_JSON = /"ref"\s*:\s*"([^"]+)"/g;
+const LABEL_OWNER_FIELD_JSON = /"label"\s*:\s*"([^":]+):/g;
+
+/** GitHub MCP `get_pull_request`'s nested `head.ref`; the branch is group 1. */
+export function viewHeadRefNested(text: string): RegExpExecArray | null {
+  return fieldInObject(text, HEAD_OBJECT_JSON, REF_FIELD_JSON);
+}
+
+/**
+ * A view's `title:` field, trimmed. Only whitespace after it reads as an empty title (not a missing
+ * one) when any of it is on a line, the way the earlier `/^title:\s*(.+)$/m` read it.
+ */
+export function titleField(text: string): string | undefined {
+  const m = TITLE_FIELD.exec(text);
+  if (m) return m[1].trim();
+  const bare = BARE_TITLE_FIELD.exec(text);
+  return bare && /[^\n\r\u2028\u2029]/.test(text.slice(bare.index + bare[0].length)) ? "" : undefined;
+}
 
 const STATE_WORDS: Record<string, string> = {
   open: "opened",
@@ -62,24 +135,23 @@ interface ViewBlock {
 
 // Fork signals (L1): a fork's head branch is not a branch of this repo, so it never maps to the MR.
 const VIEW_CROSS_REPO_JSON = /"isCrossRepository"\s*:\s*true/;
-const VIEW_HEAD_OWNER_JSON = /"headRepositoryOwner"\s*:\s*\{[^}]*?"login"\s*:\s*"([^"]+)"/;
+const HEAD_OWNER_OBJECT_JSON = /"headRepositoryOwner"\s*:\s*\{/g;
+const LOGIN_FIELD_JSON = /"login"\s*:\s*"([^"]+)"/g;
 const VIEW_REPO_OWNER_URL = /"url"\s*:\s*"https?:\/\/[^/"]+\/([^/"]+)\/[^/"]+\/pull\/\d+"/;
 const VIEW_SOURCE_PROJECT_JSON = /"source_project_id"\s*:\s*(\d+)/;
 const VIEW_TARGET_PROJECT_JSON = /"target_project_id"\s*:\s*(\d+)/;
-const VIEW_HEAD_LABEL_JSON = /"head"\s*:\s*\{[^}]*?"label"\s*:\s*"([^":]+):/;
-const VIEW_BASE_LABEL_JSON = /"base"\s*:\s*\{[^}]*?"label"\s*:\s*"([^":]+):/;
 
 /** True when a view result shows the MR's head lives in a fork (another owner / project). */
 function isForkView(text: string): boolean {
   if (VIEW_CROSS_REPO_JSON.test(text)) return true;
-  const headOwner = VIEW_HEAD_OWNER_JSON.exec(text)?.[1];
+  const headOwner = fieldInObject(text, HEAD_OWNER_OBJECT_JSON, LOGIN_FIELD_JSON)?.[1];
   const repoOwner = VIEW_REPO_OWNER_URL.exec(text)?.[1];
   if (headOwner && repoOwner && headOwner.toLowerCase() !== repoOwner.toLowerCase()) return true;
   const src = VIEW_SOURCE_PROJECT_JSON.exec(text)?.[1];
   const tgt = VIEW_TARGET_PROJECT_JSON.exec(text)?.[1];
   if (src && tgt && src !== tgt) return true;
-  const headLabel = VIEW_HEAD_LABEL_JSON.exec(text)?.[1];
-  const baseLabel = VIEW_BASE_LABEL_JSON.exec(text)?.[1];
+  const headLabel = fieldInObject(text, HEAD_OBJECT_JSON, LABEL_OWNER_FIELD_JSON)?.[1];
+  const baseLabel = fieldInObject(text, BASE_OBJECT_JSON, LABEL_OWNER_FIELD_JSON)?.[1];
   return !!headLabel && !!baseLabel && headLabel.toLowerCase() !== baseLabel.toLowerCase();
 }
 
@@ -94,7 +166,7 @@ function branchFromViewText(text: string): string | undefined {
     viewHeadBranch(VIEW_HEAD_FIELD.exec(text)?.[1]) ??
     VIEW_BRANCH_JSON.exec(text)?.[1] ??
     VIEW_HEAD_REF_NAME_JSON.exec(text)?.[1] ??
-    VIEW_HEAD_REF_NESTED_JSON.exec(text)?.[1] ??
+    viewHeadRefNested(text)?.[1] ??
     GLAB_CREATED_LINE.exec(text)?.[1]
   );
 }
@@ -126,7 +198,7 @@ function viewBlocks(result: string): ViewBlock[] {
     const b: ViewBlock = {
       state: parseState(text),
       number: st.number,
-      title: st.headerTitle ?? TITLE_FIELD.exec(text)?.[1]?.trim(),
+      title: st.headerTitle ?? titleField(text),
       branch: branchFromViewText(text),
     };
     if (st.marker === "!") b.kind = "merge_request";
@@ -134,7 +206,7 @@ function viewBlocks(result: string): ViewBlock[] {
     const parsed = url ? parseForgeUrl(url[1]) : null;
     if (parsed?.ref) {
       b.kind = parsed.refKind;
-      b.number = /(\d+)$/.exec(parsed.ref)?.[1];
+      b.number = trailingDigits(parsed.ref);
     }
     b.number = b.number ?? VIEW_NUMBER_FIELD.exec(text)?.[1];
     return b;
@@ -156,7 +228,7 @@ export function viewStates(pending: Array<Partial & { sharedTail?: boolean }>, r
     const state = parseState(result);
     if (state) for (const v of views) v.state = state;
     const first = viewBlocks(result)[0];
-    const title = first?.title ?? TITLE_FIELD.exec(result)?.[1]?.trim();
+    const title = first?.title ?? titleField(result);
     if (title) for (const v of views) v.title = title;
     // Another command's output follows the view's (`gh issue view 7 && cat notes.md`): only the
     // view's own metadata header — the lines before its `--` body separator — can name a branch.
@@ -173,7 +245,7 @@ export function viewStates(pending: Array<Partial & { sharedTail?: boolean }>, r
   for (const b of viewBlocks(result)) {
     if (!b.number) continue;
     const matches = views.filter(
-      (v) => v.ref !== undefined && /(\d+)$/.exec(v.ref)?.[1] === b.number && (!b.kind || b.kind === v.refKind),
+      (v) => v.ref !== undefined && trailingDigits(v.ref) === b.number && (!b.kind || b.kind === v.refKind),
     );
     if (matches.length !== 1) continue;
     const v = matches[0];
@@ -244,7 +316,7 @@ export const GIT_FAILED = /^(?:fatal|error): /m;
 
 // gh: `✓ Merged pull request #5`, `✓ Squashed and merged …`, `✓ Rebased and merged …`;
 // glab: `✓ Merged`, `Merged merge request !17`.
-export const MERGED_LINE = /^\s*(?:[✓✔]\s*)?(?:Squashed and merged|Rebased and merged|Merged)\b/im;
+export const MERGED_LINE = /^[^\S\n\r\u2028\u2029]*(?:[✓✔]\s*)?(?:Squashed and merged|Rebased and merged|Merged)\b/im;
 // Auto-merge / merge-when-pipeline-succeeds: the merge has not happened yet.
 // A merge queue (gh's "added to the merge queue", "queued to merge") is also not a merge yet.
 export const MERGE_PENDING =
@@ -261,12 +333,12 @@ export function backgrounded(segment: string): boolean {
   return code.includes("&");
 }
 // gh `✓ Closed pull request #5` / `✓ Closed issue #9`; glab `✓ Closed Merge request !17`.
-export const CLOSED_LINE = /^\s*(?:[✓✔]\s*)?Closed\b/im;
+export const CLOSED_LINE = /^[^\S\n\r\u2028\u2029]*(?:[✓✔]\s*)?Closed\b/im;
 // gh `✓ Reopened issue owner/repo#6 (title)`; glab `✓ Reopened Issue #6`.
-export const REOPENED_LINE = /^\s*(?:[✓✔]\s*)?Reopened\b/im;
+export const REOPENED_LINE = /^[^\S\n\r\u2028\u2029]*(?:[✓✔]\s*)?Reopened\b/im;
 // Failure text gh/glab/git print even when a `|| true` or a pipe hides the exit code.
 export const FORGE_FAILED =
-  /^\s*(?:X|!|✗)\s|GraphQL:|not mergeable|^(?:error|fatal|failed)\b|could not|unable to|^Exit code [1-9]/im;
+  /^[^\S\n\r\u2028\u2029]*(?:X|!|✗)\s|GraphQL:|not mergeable|^(?:error|fatal|failed)\b|could not|unable to|^Exit code [1-9]/im;
 // glab mr create: `!17201 Some title (15178-debits)`.
 export const GLAB_CREATED_LINE = /^!\d+\s.*\(([^()\s]+)\)\s*$/m;
 

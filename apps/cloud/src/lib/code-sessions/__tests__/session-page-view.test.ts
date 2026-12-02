@@ -91,6 +91,35 @@ describe("stripHtmlComments (D4)", () => {
     expect(stripHtmlComments("a <!-- x\ny --> b")).toBe("a  b");
     expect(stripHtmlComments("plain <b>tag</b>")).toBe("plain <b>tag</b>");
   });
+
+  it("leaves no comment behind when removing one joins the text around it into another", () => {
+    expect(stripHtmlComments("a <!<!-- x -->-- hidden --> b")).toBe("a  b");
+    expect(stripHtmlComments("kept <!-- never closed")).toBe("kept <!-- never closed");
+    expect(stripHtmlComments("a <!-- x --!> b")).toBe("a  b");
+    expect(stripHtmlComments("<!<!--a-->-- b <!--c--> d -->")).toBe("d -->");
+  });
+
+  it("never leaves a closed comment behind, whatever the text", () => {
+    const parts = ["<", "!", "-", ">", "<!--", "-->", "--!>", "x", " "];
+    let seed = 1;
+    for (let n = 0; n < 5000; n++) {
+      let t = "";
+      for (let k = 0; k < 16; k++) {
+        seed = (Math.imul(seed, 48271) + 11) >>> 0;
+        t += parts[seed % parts.length];
+      }
+      const out = stripHtmlComments(t);
+      const open = out.indexOf("<!--");
+      if (open !== -1) expect(/--!?>/.test(out.slice(open + 4)), JSON.stringify(t)).toBe(false);
+    }
+  });
+
+  it("stays linear when each removal joins a new opening", () => {
+    const t = `${"<!".repeat(32_000)}${"-- -->".repeat(32_000)}`;
+    const t0 = performance.now();
+    expect(stripHtmlComments(t)).toBe("");
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
 });
 
 describe("parentBreadcrumbLabel", () => {

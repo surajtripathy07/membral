@@ -432,14 +432,57 @@ function programProblem(args: string[], jobPath: string | undefined, exists: (p:
   return null;
 }
 
-/** Splits systemd ExecStart / sh-quoted words, undoing what buildSweepService and buildCronEntry escape. */
+/** Splits systemd ExecStart words, undoing what buildSweepService escapes. Cron lines go through shWords. */
 function systemdWords(line: string): string[] {
   return [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) =>
     m[1].replace(/\\(.)/g, "$1").replace(/%%/g, "%").replace(/\$\$/g, "$"),
   );
 }
+/** A crontab command's words as sh splits them after cron's own pass: single quotes, backslash escapes, blanks between. */
 function shWords(text: string): string[] {
-  return [...text.matchAll(/'((?:[^']|'\\'')*)'/g)].map((m) => m[1].replace(/'\\''/g, "'").replace(/\\%/g, "%"));
+  const line = cronUnescape(text);
+  const words: string[] = [];
+  let word: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "'") {
+      const end = line.indexOf("'", i + 1);
+      const stop = end === -1 ? line.length : end;
+      word = (word ?? "") + line.slice(i + 1, stop);
+      i = stop;
+    } else if (c === "\\" && i + 1 < line.length) {
+      word = (word ?? "") + line[++i];
+    } else if (c === " " || c === "\t") {
+      if (word !== null) words.push(word);
+      word = null;
+    } else {
+      word = (word ?? "") + c;
+    }
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+/**
+ * What cron (vixie cron, cronie) hands sh: `\%` becomes `%`, any other backslash pair stays as
+ * it is, and a bare `%` ends the command. Reads entries in both the current quoting and the older
+ * one that kept `\%` inside the quotes.
+ */
+function cronUnescape(text: string): string {
+  let out = "";
+  let escaped = false;
+  for (const c of text) {
+    if (escaped) {
+      out = c === "%" ? `${out.slice(0, -1)}%` : out + c;
+      escaped = false;
+    } else if (c === "%") {
+      break;
+    } else {
+      escaped = c === "\\";
+      out += c;
+    }
+  }
+  return out;
 }
 
 /**
@@ -482,7 +525,7 @@ export async function inspectSweepJob(opts: InspectSweepOptions = {}): Promise<s
   const lines = ((await readCrontab(run)) ?? "").split("\n");
   const at = lines.indexOf(CRON_MARKER);
   if (at < 0) return "no systemd timer or crontab entry for the sweep";
-  const m = /^\*\/20 \* \* \* \* PATH=('(?:[^']|'\\'')*') (.*) >> '/.exec(lines[at + 1] ?? "");
+  const m = /^\*\/20 \* \* \* \* PATH=((?:'[^']*'|\\.)+) (.*) >> '/.exec(lines[at + 1] ?? "");
   if (!m) return "the sweep crontab entry is malformed";
   return programProblem(shWords(m[2]), shWords(m[1])[0], exists);
 }

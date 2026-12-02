@@ -15,7 +15,7 @@ import {
   GLAB_CREATED_LINE,
   MERGE_PENDING,
   MERGED_LINE,
-  MR_URL_IN_RESULT,
+  mrUrlsInResult,
   NOTHING_COMMITTED,
   parseCommitResults,
   parsePushResult,
@@ -139,14 +139,14 @@ function mergeOutputBlocks(mergeSegs: Array<Partial | null>, result: string): Ma
  */
 function createdItemUrl(result: string, sharedTail: boolean): string | undefined {
   const glab = /^!(\d+)\s.*\([^()\s]+\)\s*$/m.exec(result);
-  const urls = [...result.matchAll(MR_URL_IN_RESULT)];
+  const urls = mrUrlsInResult(result);
   if (glab) {
-    const after = urls.find((m) => (m.index ?? 0) > glab.index && m[1] === glab[1]);
-    if (after) return after[0];
+    const after = urls.find((m) => m.index > glab.index && m.number === glab[1]);
+    if (after) return after.url;
   }
   if (urls.length === 0) return undefined;
-  if (!sharedTail) return urls[urls.length - 1][0];
-  return new Set(urls.map((m) => m[0])).size === 1 ? urls[0][0] : undefined;
+  if (!sharedTail) return urls[urls.length - 1].url;
+  return new Set(urls.map((m) => m.url)).size === 1 ? urls[0].url : undefined;
 }
 
 export function bashActions(

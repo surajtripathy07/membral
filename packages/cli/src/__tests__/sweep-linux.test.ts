@@ -1,5 +1,7 @@
 // Linux backstop sweep scheduler: systemd --user timer, crontab fallback.
 // systemctl/crontab go through a fake CommandRunner; HOME is a temp dir.
+
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -201,6 +203,28 @@ describe("sweep scheduler on Linux", () => {
     expect(m.calls).not.toContain("crontab -");
     expect(m.state.crontab).toBe(first);
     expect((first as string).split("\n").filter((l) => l === CRON_MARKER)).toHaveLength(1);
+  });
+
+  it("cron entry keeps `%` and backslashes intact through cron's `%` handling and sh", () => {
+    const entry = buildCronEntry({ argv: ["/a%b", "/c\\%d"] }, "/l/50%/sweep.log");
+    expect(entry).toContain(`'/a'\\%'b' '/c\\'\\%'d'`);
+    expect(entry).toContain(`>> '/l/50'\\%'/sweep.log' 2>&1`);
+    // What vixie-cron and cronie hand to sh: `\%` becomes `%`, any other `\x` stays, a bare `%` ends the command.
+    let line = "";
+    for (let i = 0; i < entry.length; i++) {
+      if (entry[i] === "\\" && entry[i + 1] === "%") {
+        line += "%";
+        i++;
+      } else if (entry[i] === "\\") {
+        line += entry.slice(i, i + 2);
+        i++;
+      } else if (entry[i] === "%") {
+        throw new Error(`bare % in ${entry}`);
+      } else line += entry[i];
+    }
+    const words = /^\S+ \S+ \S+ \S+ \S+ PATH=\S+ (.*) >> /.exec(line)?.[1] ?? "";
+    const out = execFileSync("sh", ["-c", `printf '[%s]' ${words}`], { encoding: "utf8" });
+    expect(out).toBe("[/a%b][/c\\%d][sweep]");
   });
 
   it("cron entry is replaced (not duplicated) when the CLI moves", () => {

@@ -237,7 +237,7 @@ async function createThrowawayUserAndKey(config) {
   });
 
   const email = `smoke+${Date.now()}@example.com`;
-  const password = `smoke-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  const password = `smoke-1A-${randomBytes(18).toString("base64url")}`;
 
   const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
     email,
@@ -270,13 +270,14 @@ async function createThrowawayUserAndKey(config) {
     body: "{}",
   });
   if (!keyRes.ok) {
-    fail(`POST /api/keys returned ${keyRes.status}: ${await keyRes.text()}`);
+    fail(`POST /api/keys returned ${keyRes.status}`);
   }
   const keyBody = await keyRes.json();
-  if (!keyBody.api_key || !keyBody.api_key.startsWith("lls_")) {
-    fail(`POST /api/keys did not return an lls_ API key: ${JSON.stringify(keyBody)}`);
+  if (typeof keyBody?.api_key !== "string" || !keyBody.api_key.startsWith("lls_")) {
+    // Field names only: the body may hold a key, and a key never goes to the log.
+    fail(`POST /api/keys did not return an lls_ API key (fields: ${Object.keys(keyBody ?? {}).join(", ")})`);
   }
-  log(`    minted an unscoped API key (${keyBody.api_key.slice(0, 8)}…)`);
+  log("    minted an unscoped API key");
 
   return { email, password, apiKey: keyBody.api_key, userId: throwawayUserId };
 }

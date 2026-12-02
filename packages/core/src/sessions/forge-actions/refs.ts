@@ -1,3 +1,4 @@
+import { trimTrailingChars } from "../../text-scan.js";
 import type { Partial } from "./git.js";
 import { ownResultUrls } from "./repo.js";
 import type { ForgeRefKind } from "./types.js";
@@ -29,7 +30,7 @@ export interface UrlRef {
 export function parseForgeUrl(raw: string): UrlRef | null {
   let url: URL;
   try {
-    url = new URL(raw.replace(/[.,;:)\]]+$/, ""));
+    url = new URL(trimTrailingChars(raw, ".,;:)]"));
   } catch {
     return null;
   }

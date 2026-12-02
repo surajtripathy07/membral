@@ -325,3 +325,13 @@ describe("preHydrationRevealScript (review r2 S4)", () => {
     expect(target.scrollIntoView).not.toHaveBeenCalled();
   });
 });
+
+describe("scriptStringLiteral", () => {
+  it("evaluates to the same string and cannot close the script tag or break a line", async () => {
+    const { scriptStringLiteral } = await import("../turn-anchor-scroll");
+    const value = "turn-1</script><!--\u2028\u2029";
+    const literal = scriptStringLiteral(value);
+    expect(literal).not.toMatch(/[<>/\u2028\u2029]/);
+    expect(new Function(`return ${literal};`)()).toBe(value);
+  });
+});

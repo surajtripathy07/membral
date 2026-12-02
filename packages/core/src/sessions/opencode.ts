@@ -94,6 +94,7 @@
 //     defensively".
 
 import { createHash } from "node:crypto";
+import { trimTrailingChars } from "../text-scan.js";
 import {
   actionFromPastedText,
   assignActions,
@@ -626,5 +627,5 @@ function callWorkdir(input: unknown, directory: string | undefined): string | un
   const w = input && typeof input === "object" ? (input as { workdir?: unknown }).workdir : undefined;
   if (typeof w !== "string" || !w.trim()) return base;
   if (w.startsWith("/")) return w;
-  return base ? `${base.replace(/\/+$/, "")}/${w}` : undefined;
+  return base ? `${trimTrailingChars(base, "/")}/${w}` : undefined;
 }
