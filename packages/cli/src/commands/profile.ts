@@ -22,7 +22,13 @@ import { type Flags, parseFlags, stringFlag } from "../args.js";
 import { HELP } from "../help.js";
 import { openInBrowser } from "../open-browser.js";
 import { REPO_URL, renderProfilePage } from "../profile-page.js";
-import { type ReadSummariesOptions, type ReadSummariesResult, readSessionSummaries } from "../profile-reader.js";
+import { ProfileProgress, type ProgressOut } from "../profile-progress.js";
+import {
+  DEFAULT_CLAUDE_ROOT,
+  type ReadSummariesOptions,
+  type ReadSummariesResult,
+  readSessionSummaries,
+} from "../profile-reader.js";
 import { renderShareCards } from "../share-card.js";
 import type { Command } from "./types.js";
 
@@ -42,6 +48,8 @@ export interface ProfileDeps {
   error?: (line: string) => void;
   /** Where --json writes; stdout by default. */
   print?: (text: string) => void;
+  /** Where progress lines go; stderr by default, rewritten in place when it is a terminal. */
+  progress?: ProgressOut;
 }
 
 export interface ProfileOptions {
@@ -216,6 +224,29 @@ export function windowSessions(
   };
 }
 
+/**
+ * The earliest instant windowSessions can keep a top-level session from, or undefined when it can keep
+ * any. Every branch there starts --days back from the cut (or from now with --include-recent), or at
+ * the start of --year.
+ */
+export function windowStartBoundMs(opts: {
+  nowMs: number;
+  days?: number;
+  year?: { fromMs: number; toMs: number };
+  includeRecent: boolean;
+}): number | undefined {
+  if (opts.year) return opts.year.fromMs;
+  if (opts.days === undefined) return undefined;
+  const endMs = opts.includeRecent ? opts.nowMs : opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
+  return endMs - opts.days * DAY_MS;
+}
+
+/**
+ * Slack between a session's first event timestamp and its file's modification time, for clocks that
+ * disagree; a file is left unread only when it was last written this long before the window opens.
+ */
+export const MTIME_SLACK_MS = DAY_MS;
+
 function todayIn(timeZone: string, now: Date): string {
   // en-CA formats as YYYY-MM-DD.
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
@@ -262,15 +293,37 @@ export async function runProfile(rest: string[], deps: ProfileDeps = {}): Promis
   const opts = parsed;
   const now = (deps.now ?? (() => new Date()))();
   const read = deps.read ?? readSessionSummaries;
-  const result = await read({
-    claudeRoot: opts.root,
-    opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
-    warn: (m) => error(`  ! ${m}`),
-  });
   const year =
     opts.year === undefined
       ? undefined
       : { fromMs: startOfYearMs(opts.year, opts.timeZone), toMs: startOfYearMs(opts.year + 1, opts.timeZone) };
+  const boundMs = windowStartBoundMs({
+    nowMs: now.getTime(),
+    days: opts.days,
+    year,
+    includeRecent: opts.includeRecent,
+  });
+  const progress = new ProfileProgress(
+    deps.progress ?? {
+      isTTY: process.stderr.isTTY === true,
+      get columns() {
+        return process.stderr.columns;
+      },
+      write: (chunk) => process.stderr.write(chunk),
+    },
+  );
+  const claudeRoot = opts.root ?? DEFAULT_CLAUDE_ROOT();
+  progress.looking(claudeRoot);
+  const result = await read({
+    claudeRoot,
+    opencodeRoot: opts.opencodeRoot ?? (opts.root !== undefined ? null : undefined),
+    warn: (m) => {
+      progress.endLine();
+      error(`  ! ${m}`);
+    },
+    writtenSinceMs: boundMs === undefined ? undefined : boundMs - MTIME_SLACK_MS,
+    progress,
+  });
   const windowed = windowSessions(result.sessions, {
     nowMs: now.getTime(),
     days: opts.days,

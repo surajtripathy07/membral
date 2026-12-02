@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { computeProfileStats, earnedBadges, type SessionSummary } from "@membral
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFlags } from "../args.js";
 import {
+  MTIME_SLACK_MS,
   parseProfileOptions,
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
@@ -13,8 +14,10 @@ import {
   startOfYearMs,
   summaryLines,
   windowSessions,
+  windowStartBoundMs,
 } from "../commands/profile.js";
 import { browserOpener, openInBrowser } from "../open-browser.js";
+import { readSessionSummaries } from "../profile-reader.js";
 import { FIXTURE_SECRETS, writeDailySessions } from "./fixtures/profile-logs.js";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
@@ -280,11 +283,40 @@ describe("windowSessions", () => {
   });
 });
 
+describe("windowStartBoundMs", () => {
+  it("is never later than a top-level session windowSessions keeps", () => {
+    let seed = 11;
+    const r = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const year = { fromMs: startOfYearMs(2026, "UTC"), toMs: startOfYearMs(2027, "UTC") };
+    const lastYear = { fromMs: startOfYearMs(2025, "UTC"), toMs: startOfYearMs(2026, "UTC") };
+    for (let run = 0; run < 400; run++) {
+      const all = Array.from({ length: Math.floor(r() * 30) }, () => summary(r() * 500));
+      const opts = {
+        nowMs: NOW.getTime(),
+        includeRecent: r() < 0.5,
+        ...(r() < 0.3 ? { year: r() < 0.5 ? year : lastYear } : r() < 0.7 ? { days: 1 + Math.floor(r() * 120) } : {}),
+      };
+      const bound = windowStartBoundMs(opts);
+      const kept = windowSessions(all, opts).sessions.filter((s) => !s.isSubAgent);
+      if (bound === undefined) continue;
+      for (const s of kept) expect(Date.parse(s.startedAt)).toBeGreaterThanOrEqual(bound);
+    }
+  });
+
+  it("is open-ended with no --days or --year", () => {
+    expect(windowStartBoundMs({ nowMs: NOW.getTime(), includeRecent: false })).toBeUndefined();
+  });
+});
+
 describe("runProfile", () => {
   let root: string;
   let out: string;
   let logs: string[];
   let errors: string[];
+  let progress: string[];
   const fetchSpy = vi.fn(async () => {
     throw new Error("network is not allowed in membral profile");
   });
@@ -295,6 +327,7 @@ describe("runProfile", () => {
     out = mkdtempSync(join(tmpdir(), "membral-profile-out-"));
     logs = [];
     errors = [];
+    progress = [];
     fetchSpy.mockClear();
     globalThis.fetch = fetchSpy as unknown as typeof fetch;
   });
@@ -309,6 +342,7 @@ describe("runProfile", () => {
       now: () => NOW,
       log: (l) => logs.push(l),
       error: (l) => errors.push(l),
+      progress: { isTTY: false, write: (c) => progress.push(c) },
       ...deps,
     });
 
@@ -472,6 +506,93 @@ describe("runProfile", () => {
     const read = vi.fn(async () => ({ sessions: [], skipped: 0, sources: [] }));
     await run([], { read });
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ claudeRoot: root, opencodeRoot: null }));
+  });
+
+  it("says what it reads on the progress stream, never on stdout, and --json stdout stays pure JSON", async () => {
+    writeDailySessions(root, NOW, 14, 10, { subAgents: 1 });
+    let printed = "";
+    const code = await run(["--json"], { print: (t) => (printed += t) });
+    expect(code).toBe(0);
+    expect(JSON.parse(printed).version).toBe(1);
+    expect(logs).toEqual([]);
+    expect(errors).toEqual([]);
+    const text = progress.join("");
+    expect(text).toContain(`Looking for Claude Code logs in ${root}…`);
+    expect(text).toMatch(/Found 14 Claude Code sessions \(\d+ KB\) to read\./);
+    expect(text).toContain("Reading Claude Code logs: 100% · 14 of 14 sessions");
+    expect(text).toMatch(/Counted 14 sessions and 14 sub-agents from Claude Code in \d+s\./);
+  });
+
+  it("leaves logs last written a day or more before --days opens unread", async () => {
+    writeDailySessions(root, NOW, 14, 10);
+    let writtenSinceMs: number | undefined;
+    const code = await run(["--days", "20"], {
+      read: async (o) => {
+        writtenSinceMs = o.writtenSinceMs;
+        return { sessions: [summary(12)], skipped: 0, sources: ["claude-code"] };
+      },
+    });
+    expect(code).toBe(0);
+    const windowOpens = NOW.getTime() - (RECENT_DAYS_LEFT_OUT + 20) * DAY;
+    expect(writtenSinceMs).toBe(windowOpens - MTIME_SLACK_MS);
+    await run([], {
+      read: async (o) => {
+        writtenSinceMs = o.writtenSinceMs;
+        return { sessions: [summary(12)], skipped: 0, sources: ["claude-code"] };
+      },
+    });
+    expect(writtenSinceMs).toBeUndefined();
+  });
+
+  it("gives the same profile.json when logs carry their real write times as when none is skipped", async () => {
+    writeDailySessions(root, NOW, 30, 1, { subAgents: 1 });
+    // Give every log the mtime of its last event, as Claude Code leaves it, so the date skip has
+    // something to skip: the oldest sessions end well before --days 10 opens.
+    const stamp = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) stamp(p);
+        else if (e.name.endsWith(".jsonl")) {
+          const last = readFileSync(p, "utf8").trim().split("\n").at(-1) ?? "{}";
+          const at = new Date(JSON.parse(last).timestamp ?? NOW);
+          utimesSync(p, at, at);
+        }
+      }
+    };
+    stamp(root);
+    const leftOut: number[] = [];
+    await run(["--days", "10", "--json"], {
+      print: () => {},
+      read: (o) =>
+        readSessionSummaries({
+          ...o,
+          progress: { ...o.progress, claudeFound: (f) => leftOut.push(f.leftOutByDate) },
+        }),
+    });
+    const skipped = readFileSync(join(out, "profile.json"), "utf8");
+    await run(["--days", "10", "--json"], {
+      print: () => {},
+      read: (o) => readSessionSummaries({ ...o, writtenSinceMs: undefined }),
+    });
+    const unskipped = readFileSync(join(out, "profile.json"), "utf8");
+    expect(leftOut[0]).toBeGreaterThan(0);
+    expect(skipped).toBe(unskipped);
+  });
+
+  it("ends the in-place progress line before printing a reader warning", async () => {
+    const chunks: string[] = [];
+    await run([], {
+      progress: { isTTY: true, write: (c) => chunks.push(c) },
+      error: (l) => chunks.push(`ERR:${l}`),
+      read: async (o) => {
+        o.progress?.claudeFound?.({ sessions: 2, bytes: 10, leftOutByDate: 0 });
+        o.progress?.claudeRead?.({ sessions: 1, bytes: 5 });
+        o.warn?.("skipped 1 Claude Code transcript(s) that could not be read");
+        return { sessions: [], skipped: 1, sources: [] };
+      },
+    });
+    const at = chunks.findIndex((c) => c.startsWith("ERR:  ! skipped 1"));
+    expect(chunks[at - 1]).toBe("\n");
   });
 });
 

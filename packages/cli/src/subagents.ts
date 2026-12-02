@@ -9,6 +9,17 @@ import { join } from "node:path";
 import type { SubAgentFile } from "@membral/core";
 
 /**
+ * A sub-agent pair found on disk, with its meta sidecar read and its transcript only located, so a
+ * caller can stream a large transcript instead of holding it in memory. `transcriptPath` is where the
+ * transcript would be; it may not exist (see readSubAgentFiles).
+ */
+export interface SubAgentFileRef {
+  agentId: string;
+  meta: string;
+  transcriptPath: string;
+}
+
+/**
  * Read every `agent-<id>.jsonl` + `agent-<id>.meta.json` pair under
  * `subAgentsDir`, and under each `subAgentsDir/workflows/wf_*` directory (the
  * sub-agents a workflow run spawns live there, with the same pair shape and
@@ -24,8 +35,26 @@ export async function readSubAgentFiles(
   subAgentsDir: string,
   onUnpaired?: (count: number) => void,
 ): Promise<SubAgentFile[]> {
+  const files: SubAgentFile[] = [];
+  for (const ref of await listSubAgentFiles(subAgentsDir, onUnpaired)) {
+    let transcript: string | undefined;
+    try {
+      transcript = await readFile(ref.transcriptPath, "utf8");
+    } catch {
+      transcript = undefined; // ~1.7% of spawns have no transcript on disk — tolerated
+    }
+    files.push({ agentId: ref.agentId, meta: ref.meta, transcript });
+  }
+  return files;
+}
+
+/** The same pairs readSubAgentFiles reads, in the same order, with each transcript located but not read. */
+export async function listSubAgentFiles(
+  subAgentsDir: string,
+  onUnpaired?: (count: number) => void,
+): Promise<SubAgentFileRef[]> {
   const unpaired = { count: 0 };
-  const files = await readSubAgentPairs(subAgentsDir, unpaired);
+  const files = await listSubAgentPairs(subAgentsDir, unpaired);
   let workflows: string[] = [];
   try {
     workflows = (await readdir(join(subAgentsDir, "workflows"), { withFileTypes: true }))
@@ -37,7 +66,7 @@ export async function readSubAgentFiles(
   }
   const seen = new Set(files.map((f) => f.agentId));
   for (const wf of workflows) {
-    for (const file of await readSubAgentPairs(join(subAgentsDir, "workflows", wf), unpaired)) {
+    for (const file of await listSubAgentPairs(join(subAgentsDir, "workflows", wf), unpaired)) {
       if (seen.has(file.agentId)) continue;
       seen.add(file.agentId);
       files.push(file);
@@ -47,7 +76,7 @@ export async function readSubAgentFiles(
   return files;
 }
 
-async function readSubAgentPairs(dir: string, unpaired: { count: number }): Promise<SubAgentFile[]> {
+async function listSubAgentPairs(dir: string, unpaired: { count: number }): Promise<SubAgentFileRef[]> {
   let entries: string[];
   try {
     const all = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile());
@@ -62,20 +91,14 @@ async function readSubAgentPairs(dir: string, unpaired: { count: number }): Prom
     return [];
   }
 
-  const files: SubAgentFile[] = [];
+  const files: SubAgentFileRef[] = [];
   for (const metaName of entries) {
     // agent-<agentId>.meta.json
     const base = metaName.slice(0, -".meta.json".length);
     const agentId = base.startsWith("agent-") ? base.slice("agent-".length) : base;
     try {
       const meta = await readFile(join(dir, metaName), "utf8");
-      let transcript: string | undefined;
-      try {
-        transcript = await readFile(join(dir, `${base}.jsonl`), "utf8");
-      } catch {
-        transcript = undefined; // ~1.7% of spawns have no transcript on disk — tolerated
-      }
-      files.push({ agentId, meta, transcript });
+      files.push({ agentId, meta, transcriptPath: join(dir, `${base}.jsonl`) });
     } catch {
       // unreadable meta sidecar — skip this one spawn, keep going
     }

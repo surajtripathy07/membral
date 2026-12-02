@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `membral profile` says what it is doing while it reads your logs, on stderr: where it is looking, how many Claude Code sessions and how many gigabytes it found, a running percentage, and how long the read took. On a terminal the progress line updates in place; piped, it prints every 10% or 30 seconds. With `--json`, stdout is still only the JSON.
+- `membral profile` reads Claude Code logs about four times faster. Each transcript is streamed and counted rather than parsed whole, four are read at once, and with `--days` or `--year` it skips files last written more than a day before the window opens. A transcript over 512 MB is now counted instead of skipped.
+
 ## [0.4.2] - 2026-12-02
 
 ### Fixed
