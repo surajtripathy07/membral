@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The note under the profile page's model rows no longer says Other is only models outside Claude. Sessions that recorded no model also land in Other, so the note now says so.
+
 ## [0.4.4] - 2026-12-02
 
 ### Added

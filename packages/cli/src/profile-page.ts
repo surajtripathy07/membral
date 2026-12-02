@@ -526,10 +526,10 @@ function renderMix(stats: ProfileStats): string {
   </div>`;
 }
 
-/** Under the model rows when some ran outside Claude: "Other" mixes other labs' top models with the rest. */
+/** Under the model rows when some fall under "Other": it mixes other labs' models with sessions that recorded no model. */
 function otherNote(stats: ProfileStats): string {
   if (!stats.modelTiers.some((t) => t.key === "other" && t.share > 0)) return "";
-  return `<p class="lede">Other is every model outside Claude. Counting the top models of other labs too, ${esc(percent(stats.axes.topTierShare))} of the sessions I start run on a top-tier model.</p>`;
+  return `<p class="lede">Other is every model outside Claude, and sessions with no model on record. Counting the top models of other labs too, ${esc(percent(stats.axes.topTierShare))} of the sessions I start run on a top-tier model.</p>`;
 }
 
 function renderTokens(doc: ProfileDocument): string {
