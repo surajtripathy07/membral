@@ -14,6 +14,7 @@ import {
   type Badge,
   type BigThreeSign,
   compactNumber,
+  dollars,
   getAiType,
   groupDigits,
   hourLabel,
@@ -79,6 +80,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .fig1{background:var(--panel);padding:16px 18px}
 .big{font-size:clamp(30px,4.2vw,40px);font-weight:700;white-space:nowrap;font-variant-numeric:lining-nums}
 .fig1 p{margin:4px 0 0;color:var(--mute);font-size:14px;line-height:1.35}
+.fig1 .worth{margin-top:8px}.worth b{font:700 18px var(--serif);color:var(--acc)}
 .heat,.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px}
 .heat{margin-top:22px}
 .hhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:baseline}
@@ -132,6 +134,7 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .pin{position:absolute;top:-28px;transform:translateX(-50%);font-size:13px;font-weight:600;color:var(--acc);white-space:nowrap}
 .pin::after{content:"";position:absolute;left:50%;top:20px;width:2px;height:12px;background:var(--acc)}
 .tline{margin:10px 0 0;color:var(--ink2)}
+.costnote{margin:14px 0 0;max-width:70ch}
 .tfacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:14px;margin-top:16px}
 .tfacts b{display:block;font-size:28px;line-height:1.1}
 .tfacts span{font-size:14px;color:var(--mute)}
@@ -275,10 +278,31 @@ function renderHeatmap(stats: ProfileStats): string {
   </div>`;
 }
 
+/**
+ * "$12.4K", what the tokens would cost at API list prices, or undefined under a cent (every session on a model the
+ * price table doesn't list, or next to nothing).
+ */
+export function apiCostLabel(stats: ProfileStats): string | undefined {
+  return stats.totals.apiCostUsd >= 0.01 ? dollars(stats.totals.apiCostUsd) : undefined;
+}
+
+/**
+ * The dollar figure for the share text and the images, which travel without the page's note: left off when more
+ * than half the tokens ran on models with no list price, where it would mostly undercount.
+ */
+export function shareCostLabel(stats: ProfileStats): string | undefined {
+  const t = stats.totals;
+  return t.unpricedTokens * 2 > t.tokens ? undefined : apiCostLabel(stats);
+}
+
 function renderFigures(stats: ProfileStats): string {
   const t = stats.totals;
-  const figs: [string, string][] = [
-    [compactNumber(t.tokens), "tokens through my agents"],
+  const cost = apiCostLabel(stats);
+  // The dollar figure sits under the token count rather than in a cell of its own: a seventh cell leaves a gap in
+  // the grid at phone and tablet widths, and squeezes every figure at desktop width.
+  const worth = cost ? `<p class="worth">about <b>${esc(cost)}</b> at API list prices</p>` : "";
+  const figs: [string, string, string?][] = [
+    [compactNumber(t.tokens), "tokens through my agents", worth],
     [groupDigits(t.topLevelSessions), "sessions led"],
     [groupDigits(t.subAgents), "sub-agents sent out"],
     [groupDigits(t.toolCalls), "tool calls run"],
@@ -286,7 +310,7 @@ function renderFigures(stats: ProfileStats): string {
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
   return `<div class="figs">${figs
-    .map(([v, l]) => `<div class="fig1"><div class="big">${esc(v)}</div><p>${esc(l)}</p></div>`)
+    .map(([v, l, more = ""]) => `<div class="fig1"><div class="big">${esc(v)}</div><p>${esc(l)}</p>${more}</div>`)
     .join("")}</div>`;
 }
 
@@ -477,10 +501,24 @@ function renderTokens(doc: ProfileDocument): string {
     [compactNumber(stats.records.bestTokenDay?.count ?? 0), "on my biggest day"],
     [groupDigits(t.daysOver100MTokens), `day${t.daysOver100MTokens === 1 ? "" : "s"} over 100 million`],
   ];
+  const cost = apiCostLabel(stats);
+  if (cost) facts.splice(1, 0, [cost, "estimated at API list prices"]);
   return `<div class="tokhead"><h2>${esc(heading)}</h2><span class="note">Tokens in my busiest month; each tier ten times the last</span></div>
   <div class="tscale">${scale}${pin}</div>
   <p class="tline">${esc(tier.line)}</p>
-  <div class="tfacts">${facts.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>`;
+  <div class="tfacts">${facts.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
+  ${cost ? `<p class="note costnote">${esc(costNote(doc))}</p>` : ""}`;
+}
+
+/** What the dollar figure is and isn't, under the token facts. */
+function costNote(doc: ProfileDocument): string {
+  const t = doc.stats.totals;
+  const unpriced = t.tokens > 0 ? t.unpricedTokens / t.tokens : 0;
+  const leftOut =
+    unpriced >= 0.005
+      ? ` It leaves out the ${percent(unpriced)} of tokens on models with no Anthropic list price, such as other providers' models.`
+      : "";
+  return `The dollar figure is an estimate of what these tokens would cost at Anthropic's API list prices as of ${shortDate(doc.apiPricesAsOf)}, cache reads and writes included. It is not a bill: on a subscription the tokens cost nothing extra, and other platforms set their own prices.${leftOut}`;
 }
 
 const BADGE_ICON = `<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="var(--accsoft)" stroke="var(--line)"/><circle cx="26" cy="26" r="15" fill="none" stroke="var(--acc)" stroke-width="4" stroke-dasharray="5 4"/><circle cx="26" cy="26" r="5" fill="var(--acc)"/></svg>`;
@@ -508,15 +546,17 @@ function pngDataUri(png: Uint8Array): string {
 const SHARE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 
 /**
- * The words a share post opens with: the type, the sessions and tokens behind it, and the command for the next
- * person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
+ * The words a share post opens with: the type, the sessions and tokens behind it, what those tokens would cost at
+ * API list prices, and the command for the next person. Undefined until there is a type. Only counts go in, the same ones the page already shows.
  */
 export function shareText(doc: ProfileDocument): string | undefined {
   const type = typeOf(doc);
   if (!type) return undefined;
   const t = doc.stats.totals;
   const name = type.name.replace(/^The /, "the ");
-  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens ${soFar(doc)}. What's yours? npx membral profile`;
+  const cost = shareCostLabel(doc.stats);
+  const worth = cost ? ` (about ${cost} at API prices)` : "";
+  return `My AI type is ${type.code}, ${name}: ${plural(t.topLevelSessions, "session")} and ${compactNumber(t.tokens)} tokens${worth} ${soFar(doc)}. What's yours? npx membral profile`;
 }
 
 /**

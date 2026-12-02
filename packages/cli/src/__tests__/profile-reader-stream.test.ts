@@ -73,9 +73,17 @@ describe("readSessionSummaries streaming read", () => {
 
   async function expectSameAsLegacy(): Promise<SessionSummary[]> {
     const legacy = await legacyRead(root);
+    // The streaming read prices each request and the whole-file parse prices the session's sum. They differ by
+    // design on a session that mixes models or uses fast mode, US-only inference or Haiku 5.5's long prompts; on
+    // these one-model, standard sessions the dollars agree up to the order of the additions.
+    const withoutCost = (sessions: SessionSummary[]) => sessions.map(({ apiCost: _, ...s }) => s);
     for (const concurrency of [1, 3]) {
       const now = await readSessionSummaries({ claudeRoot: root, opencodeRoot: null, concurrency });
-      expect(now.sessions).toEqual(legacy.sessions);
+      expect(withoutCost(now.sessions)).toEqual(withoutCost(legacy.sessions));
+      now.sessions.forEach((s, i) => {
+        expect(s.apiCost?.unpricedTokens).toBe(legacy.sessions[i].apiCost?.unpricedTokens);
+        expect(s.apiCost?.usd).toBeCloseTo(legacy.sessions[i].apiCost?.usd ?? Number.NaN, 9);
+      });
       expect(now.skipped).toBe(legacy.skipped);
     }
     return legacy.sessions;

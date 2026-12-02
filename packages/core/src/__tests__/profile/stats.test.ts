@@ -136,6 +136,19 @@ describe("computeProfileStats", () => {
     expect(stats.records.mostSubAgentsInOneSession).toBe(2);
   });
 
+  it("sums the API cost estimate and counts tokens with no price, a session without an estimate included", () => {
+    const stats = computeProfileStats(
+      [
+        session({ apiCost: { usd: 1.5, unpricedTokens: 0 } }),
+        session({ isSubAgent: true, apiCost: { usd: 0.25, unpricedTokens: 200 } }),
+        session(),
+      ],
+      "UTC",
+    );
+    expect(stats.totals.apiCostUsd).toBe(1.75);
+    expect(stats.totals.unpricedTokens).toBe(200 + 1000);
+  });
+
   it("counts Fable and Opus together as the top tier, and nothing else", () => {
     const stats = computeProfileStats(
       [

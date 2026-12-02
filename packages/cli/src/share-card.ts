@@ -2,10 +2,18 @@
 // previews, and story.png, 1080 x 1920 for stories. Each AI type has its own colour and a drawn emblem, one tile per
 // letter, and the card shows the person's own hours as a chart with their counts in big numbers. Counts only, like the
 // page: no name, no handle, nothing the person wrote.
-import { compactNumber, getAiType, groupDigits, hourLabel, type ProfileDocument, TOKEN_TIERS } from "@membral/core";
+import {
+  compactNumber,
+  dollars,
+  getAiType,
+  groupDigits,
+  hourLabel,
+  type ProfileDocument,
+  TOKEN_TIERS,
+} from "@membral/core";
 import { encodePng } from "./card/png.js";
 import { Canvas, type Contour, fitSize, hex, measure, type Rgb, type TextStyle, wrap } from "./card/raster.js";
-import { REPO_URL } from "./profile-page.js";
+import { REPO_URL, shareCostLabel } from "./profile-page.js";
 
 const PROFILE_COMMAND = "npx membral profile";
 const REPO_LABEL = REPO_URL.replace(/^https:\/\//, "");
@@ -44,6 +52,8 @@ export interface CardFacts {
   topBadge?: string;
   sessions: number;
   tokens: number;
+  /** The tokens at API list prices in dollars; 0 when the figure is left off (see shareCostLabel). */
+  apiCostUsd: number;
   /** Top-level sessions started in each hour of the day, 0..23. */
   hours: number[];
   peakHour?: number;
@@ -65,6 +75,7 @@ export function cardFacts(doc: ProfileDocument): CardFacts | undefined {
     topBadge: doc.badges[0]?.title,
     sessions: doc.stats.totals.topLevelSessions,
     tokens: doc.stats.totals.tokens,
+    apiCostUsd: shareCostLabel(doc.stats) ? doc.stats.totals.apiCostUsd : 0,
     hours,
     peakHour: doc.stats.peakHour,
   };
@@ -214,13 +225,17 @@ function pills(c: Canvas, items: string[], x: number, y: number, size: number, t
   return at;
 }
 
-/** Big numbers with small labels under them, in columns `colW` apart. */
+/**
+ * Big numbers with small labels under them, in columns `colW` apart. Four don't fit, so the dollar figure takes the
+ * peak hour's place; the hour chart's caption names the peak hour instead.
+ */
 function stats(c: Canvas, f: CardFacts, x: number, y: number, colW: number, size: number, t: Theme): void {
   const cells: [string, string][] = [
     [groupDigits(f.sessions), f.sessions === 1 ? "session" : "sessions"],
     [compactNumber(f.tokens), "tokens"],
   ];
-  if (f.peakHour !== undefined) cells.push([hourLabel(f.peakHour), "peak hour"]);
+  if (f.apiCostUsd > 0) cells.push([dollars(f.apiCostUsd), "est. at API prices"]);
+  else if (f.peakHour !== undefined) cells.push([hourLabel(f.peakHour), "peak hour"]);
   cells.forEach(([value, label], i) => {
     c.text(value, x + i * colW, y, { font: "serif", size }, t.text);
     c.text(label, x + i * colW, y + size * 0.62, { font: "mono", size: Math.round(size * 0.34) }, t.soft);
@@ -271,7 +286,9 @@ export function renderWideCard(f: CardFacts): Canvas {
   const size = 296;
   emblem(c, f.code, ex, 44, size, t);
   hourChart(c, f, ex, 382, size, 70, 15, t);
-  c.text("my day", ex, 368, { font: "mono", size: 15 }, t.soft);
+  const caption =
+    f.apiCostUsd > 0 && f.peakHour !== undefined ? `my day · busiest at ${hourLabel(f.peakHour)}` : "my day";
+  c.text(caption, ex, 368, { font: "mono", size: 15 }, t.soft);
 
   const band = 548;
   c.fillRect(0, band, W, H - band, PAPER);

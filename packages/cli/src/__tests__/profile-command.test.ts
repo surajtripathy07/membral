@@ -527,7 +527,7 @@ describe("runProfile", () => {
     const url = new URL(x?.slice("Post it on X: ".length) ?? "");
     expect(url.origin + url.pathname).toBe("https://x.com/intent/tweet");
     expect(url.searchParams.get("text")).toMatch(
-      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens so far\. What's yours\? npx membral profile$/,
+      /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens \(about \$[\d.,]+[KM]? at API prices\) so far\. What's yours\? npx membral profile$/,
     );
     expect(url.searchParams.get("url")).toMatch(/^https:\/\/membral\.me\/types\/[ohbtdlsr]{4}$/);
     expect(logs.at(-1)).toMatch(/^Membral is open source\./);

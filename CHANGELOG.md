@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `membral profile` shows what your tokens would have cost at Anthropic's API list prices, as an estimate: on the page under your token count and in the token section, in the share text ("3.2B tokens (about $9.4K at API prices) so far"), and on `card.png` and `story.png`, where it takes the peak hour's place (the hour chart still names your busiest hour). The share text and images leave it off when more than half your tokens ran on models with no Anthropic list price. Each Claude Code request is priced at its own model, with cache reads and writes, fast mode and US-only inference included; opencode sessions are priced from their totals. The prices are built in and dated (Anthropic's pricing page as of 2026-12-02), so nothing is fetched. The page says it is an estimate and not a bill, and how much of your tokens it leaves out when some ran on models with no Anthropic list price. `profile.json` gets `totals.apiCostUsd`, `totals.unpricedTokens` and `apiPricesAsOf`.
+
 ## [0.4.3] - 2026-12-02
 
 ### Added

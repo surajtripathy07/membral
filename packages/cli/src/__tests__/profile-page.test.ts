@@ -4,6 +4,7 @@ import {
   computeProfileStats,
   type ProfileStats,
   type SessionSummary,
+  shortDate,
 } from "@membral/core";
 import { describe, expect, it } from "vitest";
 import {
@@ -17,7 +18,7 @@ import {
   shareText,
   typeUrl,
 } from "../profile-page.js";
-import { renderShareCards } from "../share-card.js";
+import { cardFacts, renderShareCards } from "../share-card.js";
 
 let n = 0;
 function s(startedAt: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -158,6 +159,39 @@ describe("renderProfilePage", () => {
       `My AI type is OBDS, the Conductor: ${t.topLevelSessions.toLocaleString("en-US")} sessions and ${compactNumber(t.tokens)} tokens so far. What's yours? npx membral profile`,
     );
     expect(shareText(doc({}, sessions().slice(0, 6)))).toBeUndefined();
+  });
+
+  it("shows the tokens at API list prices, says it is an estimate, and puts it in the share text", () => {
+    const priced = sessions().map((x) => ({ ...x, apiCost: { usd: 1_000, unpricedTokens: 0 } }));
+    const d = doc({}, priced);
+    const html = renderProfilePage(d);
+    expect(html).toContain('<p>tokens through my agents</p><p class="worth">about <b>$24K</b> at API list prices</p>');
+    expect(html).toContain("<b>$24K</b><span>estimated at API list prices</span>");
+    expect(html).toContain(`at Anthropic&#39;s API list prices as of ${shortDate(d.apiPricesAsOf)}`);
+    expect(html).toContain("It is not a bill: on a subscription the tokens cost nothing extra");
+    expect(html).not.toContain("no Anthropic list price");
+    expect(shareText(d)).toContain(" tokens (about $24K at API prices) so far.");
+
+    const half = sessions().map((x, i) => ({ ...x, apiCost: { usd: 10, unpricedTokens: i % 2 ? 203e6 : 0 } }));
+    expect(renderProfilePage(doc({}, half))).toContain(
+      "It leaves out the 50% of tokens on models with no Anthropic list price, such as other providers&#39; models.",
+    );
+  });
+
+  it("keeps the dollar figure off the share text and cards when most tokens have no list price", () => {
+    const most = sessions().map((x, i) => ({ ...x, apiCost: { usd: 10, unpricedTokens: i % 4 ? 203e6 : 0 } }));
+    const d = doc({}, most);
+    expect(renderProfilePage(d)).toContain("estimated at API list prices");
+    expect(shareText(d)).not.toContain("$");
+    expect(cardFacts(d)?.apiCostUsd).toBe(0);
+  });
+
+  it("shows no dollar figure when nothing could be priced", () => {
+    const d = doc();
+    expect(d.stats.totals.apiCostUsd).toBe(0);
+    const html = renderProfilePage(d);
+    expect(html).not.toContain("API list prices");
+    expect(shareText(d)).not.toContain("$");
   });
 
   it("says My AI profile and shows no handle when none is given", () => {
