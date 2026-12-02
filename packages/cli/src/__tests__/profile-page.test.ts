@@ -52,7 +52,10 @@ function sessions(): SessionSummary[] {
   return out;
 }
 
-function doc(extra: { displayName?: string; handle?: string; recentDaysLeftOut?: number } = {}, list = sessions()) {
+function doc(
+  extra: { displayName?: string; handle?: string; recentDaysLeftOut?: number; year?: number } = {},
+  list = sessions(),
+) {
   return buildProfileDocument(computeProfileStats(list, "UTC"), {
     generatedOn: "2026-11-30",
     recentDaysLeftOut: 7,
@@ -164,12 +167,16 @@ describe("renderProfilePage", () => {
   it("says under the stat row and in the footer that the last week is left out, and only when it is", () => {
     const html = renderProfilePage(doc());
     expect(html).toContain(
-      '<p class="note figsnote">These counts leave out the last 7 days, so the page doesn&#39;t show what I&#39;m doing this week.</p>',
+      '<p class="note figsnote">These counts leave out the last 7 days, so the page doesn&#39;t show my most recent week.</p>',
     );
     expect(html).toContain(" The last 7 days are left out.");
     const all = renderProfilePage(doc({ recentDaysLeftOut: 0 }));
     expect(all).not.toContain('figsnote">');
     expect(all).not.toContain("left out.");
+    const yearEnded = renderProfilePage(doc({ recentDaysLeftOut: 5, year: 2026 }));
+    expect(yearEnded).toContain("These counts leave out the last 5 days of 2026,");
+    expect(yearEnded).toContain(" The last 5 days of 2026 are left out.");
+    expect(renderProfilePage(doc({ recentDaysLeftOut: 7, year: 2026 }))).toContain(" The last 7 days are left out.");
     const one = renderProfilePage(doc({ recentDaysLeftOut: 1 }));
     expect(one).toContain("These counts leave out the last day,");
     expect(one).toContain(" The last day is left out.");
@@ -188,6 +195,9 @@ describe("renderProfilePage", () => {
     expect(html).not.toContain("no Anthropic list price");
     expect(shareText(d)).toContain(" tokens (about $24K at API prices) so far.");
 
+    expect(renderProfilePage(doc())).not.toContain('<p class="figcost">');
+    const some = sessions().map((x, i) => ({ ...x, apiCost: { usd: 1_000, unpricedTokens: i === 0 ? 50e6 : 0 } }));
+    expect(renderProfilePage(doc({}, some))).toContain('<p class="figcost">The tokens on Anthropic models would cost');
     const half = sessions().map((x, i) => ({ ...x, apiCost: { usd: 10, unpricedTokens: i % 2 ? 203e6 : 0 } }));
     expect(renderProfilePage(doc({}, half))).toContain(
       "It leaves out the 50% of tokens on models with no Anthropic list price, such as other providers&#39; models.",

@@ -13,9 +13,8 @@ import {
 } from "@membral/core";
 import { encodePng } from "./card/png.js";
 import { Canvas, type Contour, fitSize, hex, measure, type Rgb, type TextStyle, wrap } from "./card/raster.js";
-import { REPO_URL, shareCostLabel } from "./profile-page.js";
+import { REPO_URL, SHARE_COMMAND, shareCostLabel } from "./profile-page.js";
 
-const PROFILE_COMMAND = "npx membral profile";
 const REPO_LABEL = REPO_URL.replace(/^https:\/\//, "");
 
 const PAPER = hex("#eef0eb");
@@ -295,7 +294,7 @@ export function renderWideCard(f: CardFacts): Canvas {
   const lead = "Find yours: ";
   const leadStyle: TextStyle = { font: "sans", size: 28 };
   c.text(lead, PAD, band + 52, leadStyle, INK);
-  c.text(PROFILE_COMMAND, PAD + measure(lead, leadStyle), band + 52, { font: "mono", size: 27 }, t.bg);
+  c.text(SHARE_COMMAND, PAD + measure(lead, leadStyle), band + 52, { font: "mono", size: 27 }, t.bg);
   textRight(c, REPO_LABEL, W - PAD, band + 50, { font: "mono", size: 19 }, INK2);
   return c;
 }
@@ -335,7 +334,7 @@ export function renderStoryCard(f: CardFacts): Canvas {
   const band = 1450;
   c.fillRect(0, band, W, H - band, PAPER);
   c.text("Find yours", PAD, band + 76, { font: "sans", size: 40 }, INK);
-  c.text(PROFILE_COMMAND, PAD, band + 146, { font: "mono", size: 56 }, t.bg);
+  c.text(SHARE_COMMAND, PAD, band + 146, { font: "mono", size: 56 }, t.bg);
   c.text(REPO_LABEL, PAD, band + 200, { font: "mono", size: 28 }, INK2);
   return c;
 }

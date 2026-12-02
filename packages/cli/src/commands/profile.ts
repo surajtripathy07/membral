@@ -282,18 +282,20 @@ export function windowNotice(
   const cutMs = opts.nowMs - RECENT_DAYS_LEFT_OUT * DAY_MS;
   const recent =
     days > 0 ? top.filter((s) => startsAtOrAfter(s, cutMs) && !startsAtOrAfter(s, opts.yearEndMs)).length : 0;
-  const outside = top.length - windowed.topLevel - recent;
+  const undated = top.filter((s) => Number.isNaN(Date.parse(s.startedAt))).length;
+  const outside = top.length - windowed.topLevel - recent - undated;
   const parts: string[] = [];
   if (recent > 0) {
+    const ofYear = opts.year !== undefined && days < RECENT_DAYS_LEFT_OUT ? ` of ${opts.year}` : "";
     parts.push(
-      `${n(recent)} from the last ${days === 1 ? "day" : `${days} days`}, so a public page doesn't show what you're doing this week (--include-recent puts them back)`,
+      `${n(recent)} from the last ${days === 1 ? "day" : `${days} days`}${ofYear}, so a public page doesn't show your most recent week (--include-recent puts them back)`,
     );
   }
   if (outside > 0) {
-    const window =
-      opts.year !== undefined ? `${opts.year}` : opts.days !== undefined ? `--days ${opts.days}` : "the window";
-    parts.push(`${n(outside)} outside ${window}`);
+    const window = opts.year !== undefined ? `${opts.year}` : opts.days !== undefined ? `--days ${opts.days}` : "";
+    parts.push(window ? `${n(outside)} outside ${window}` : `${n(outside)} more`);
   }
+  if (undated > 0) parts.push(`${n(undated)} with no readable start time`);
   return `The page counts ${n(windowed.topLevel)} of the ${n(top.length)} sessions read. It leaves out ${parts.join(", and ")}.`;
 }
 

@@ -304,7 +304,7 @@ describe("windowNotice", () => {
     const all = [...ten, summary(1), summary(2), summary(3, { isSubAgent: true })];
     const w = windowSessions(all, { ...opts, includeRecent: false });
     expect(windowNotice(all, w, opts)).toBe(
-      "The page counts 10 of the 12 sessions read. It leaves out 2 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back).",
+      "The page counts 10 of the 12 sessions read. It leaves out 2 from the last 7 days, so a public page doesn't show your most recent week (--include-recent puts them back).",
     );
   });
 
@@ -318,7 +318,7 @@ describe("windowNotice", () => {
     const all = [...ten, summary(1), summary(40), summary(50)];
     const w = windowSessions(all, { ...opts, includeRecent: false, days: 30 });
     expect(windowNotice(all, w, { ...opts, days: 30 })).toBe(
-      "The page counts 10 of the 13 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back), and 2 outside --days 30.",
+      "The page counts 10 of the 13 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show your most recent week (--include-recent puts them back), and 2 outside --days 30.",
     );
   });
 
@@ -327,7 +327,34 @@ describe("windowNotice", () => {
     const all = [...ten, summary(2), summary(0, { startedAt: "2025-12-31T23:30:00Z" })];
     const w = windowSessions(all, { ...opts, year, includeRecent: false });
     expect(windowNotice(all, w, { ...opts, year: 2026, yearEndMs: year.toMs })).toBe(
-      "The page counts 10 of the 12 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back), and 1 outside 2026.",
+      "The page counts 10 of the 12 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show your most recent week (--include-recent puts them back), and 1 outside 2026.",
+    );
+  });
+
+  it("names the year's last days when a --year page's year ended inside the left-out week", () => {
+    const year = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2027, 0, 1) };
+    const now = { nowMs: Date.UTC(2027, 0, 3) };
+    const dec = Array.from({ length: 10 }, (_, i) => summary(0, { startedAt: `2026-12-${10 + i}T12:00:00Z` }));
+    const all = [
+      ...dec,
+      summary(0, { startedAt: "2026-12-30T12:00:00Z" }),
+      summary(0, { startedAt: "2027-01-02T12:00:00Z" }),
+    ];
+    const w = windowSessions(all, { ...now, year, includeRecent: false });
+    expect(w.recentDaysLeftOut).toBe(5);
+    expect(windowNotice(all, w, { ...now, year: 2026, yearEndMs: year.toMs })).toBe(
+      "The page counts 10 of the 12 sessions read. It leaves out 1 from the last 5 days of 2026, so a public page doesn't show your most recent week (--include-recent puts them back), and 1 outside 2026.",
+    );
+  });
+
+  it("counts sessions with no readable start time on their own, not against a window", () => {
+    const all = [...ten, summary(1), summary(20, { startedAt: "nope" })];
+    expect(windowNotice(all, windowSessions(all, { ...opts, includeRecent: true }), opts)).toBe(
+      "The page counts 11 of the 12 sessions read. It leaves out 1 with no readable start time.",
+    );
+    const w = windowSessions(all, { ...opts, includeRecent: false, days: 30 });
+    expect(windowNotice(all, w, { ...opts, days: 30 })).toBe(
+      "The page counts 10 of the 12 sessions read. It leaves out 1 from the last 7 days, so a public page doesn't show your most recent week (--include-recent puts them back), and 1 with no readable start time.",
     );
   });
 
@@ -493,7 +520,7 @@ describe("runProfile", () => {
     writeDailySessions(root, NOW, 12, 8);
     writeDailySessions(root, NOW, 3, 1);
     const notice =
-      "The page counts 12 of the 15 sessions read. It leaves out 3 from the last 7 days, so a public page doesn't show what you're doing this week (--include-recent puts them back).";
+      "The page counts 12 of the 15 sessions read. It leaves out 3 from the last 7 days, so a public page doesn't show your most recent week (--include-recent puts them back).";
     await run(["--json"], { print: () => {} });
     expect(errors).toEqual([notice]);
     await run(["--json", "--include-recent"], { print: () => {} });

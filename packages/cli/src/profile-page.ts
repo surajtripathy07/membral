@@ -85,10 +85,11 @@ a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 .fig1{background:var(--panel);padding:16px 18px}
 .big{font-size:clamp(30px,4.2vw,40px);font-weight:700;white-space:nowrap;font-variant-numeric:lining-nums}
 .fig1 p{margin:4px 0 0;color:var(--mute);font-size:14px;line-height:1.35}
-.figcost{grid-column:1/-1;background:var(--panel);padding:12px 18px;color:var(--mute);font-size:15px}.figcost b{font:700 20px var(--serif);color:var(--acc)}
+.figcost{grid-column:1/-1;margin:0;background:var(--panel);padding:12px 18px;color:var(--mute);font-size:15px}.figcost b{font:700 20px var(--serif);color:var(--acc)}
 .figsnote{margin:8px 0 0}
 @media (min-width:1240px){.figs{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:560px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:360px){.figs{grid-template-columns:minmax(0,1fr)}}
 .heat,.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px}
 .heat{margin-top:22px}
 .hhead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;align-items:baseline}
@@ -320,7 +321,7 @@ function renderFigures(doc: ProfileDocument): string {
     [groupDigits(t.activeDays), "days with AI at work"],
   ];
   const strip = cost
-    ? `<p class="figcost">Those tokens would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
+    ? `<p class="figcost">${mostlyPriced(stats) ? "Those tokens" : "The tokens on Anthropic models"} would cost about <b>${esc(cost)}</b> at API list prices, as an estimate.</p>`
     : "";
   const left = recentLeftOut(doc);
   return `<div class="figs">${figs
@@ -333,9 +334,27 @@ function renderFigures(doc: ProfileDocument): string {
  * was left out. Says why `membral profile` counted more sessions than the page shows.
  */
 function recentLeftOut(doc: ProfileDocument): string | undefined {
+  const days = lastDaysLeftOut(doc);
+  return days && `leave out ${days}, so the page doesn't show my most recent week`;
+}
+
+/** Days `membral profile` leaves out by default; fewer only when a --year page's year ended inside them. */
+const RECENT_WEEK = 7;
+
+/**
+ * "the last 7 days", or "the last 3 days of 2026" when a --year page's year ended inside the left-out week, since
+ * those are not the last days before today. Undefined when nothing recent was left out.
+ */
+function lastDaysLeftOut(doc: ProfileDocument): string | undefined {
   const n = doc.window.recentDaysLeftOut;
   if (n <= 0) return undefined;
-  return `leave out the last ${n === 1 ? "day" : `${n} days`}, so the page doesn't show what I'm doing this week`;
+  const ofYear = doc.window.year !== undefined && n < RECENT_WEEK ? ` of ${doc.window.year}` : "";
+  return `the last ${n === 1 ? "day" : `${n} days`}${ofYear}`;
+}
+
+/** True when at most 0.5% of the tokens ran on models with no Anthropic list price. */
+function mostlyPriced(stats: ProfileStats): boolean {
+  return stats.totals.unpricedTokens * 200 <= stats.totals.tokens;
 }
 
 /** The handle shows as plain text, never a link: nothing is hosted under it. */
@@ -647,12 +666,11 @@ function renderHead(doc: ProfileDocument): string {
 /** The whole page, one string; `images` puts the share images on it, with links to post them. */
 export function renderProfilePage(doc: ProfileDocument, images?: PageImages): string {
   const s = doc.stats;
+  const leftOut = lastDaysLeftOut(doc);
   const range =
     s.firstDay && s.lastDay
       ? `Counts from ${shortDate(s.firstDay)} to ${shortDate(s.lastDay)}, times in ${s.timeZone}.${
-          doc.window.recentDaysLeftOut > 0
-            ? ` The last ${doc.window.recentDaysLeftOut === 1 ? "day is" : `${doc.window.recentDaysLeftOut} days are`} left out.`
-            : ""
+          leftOut ? ` T${leftOut.slice(1)} ${doc.window.recentDaysLeftOut === 1 ? "is" : "are"} left out.` : ""
         }`
       : "";
   return `<!DOCTYPE html>
