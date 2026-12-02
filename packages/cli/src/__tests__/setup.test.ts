@@ -1174,7 +1174,7 @@ describe("setup", () => {
       expect(out).not.toContain("Found on this machine");
     });
 
-    it("hands the import where the key came from, so a key from --api-key or the shell keeps its own advice", async () => {
+    it("hands the import where the key came from, so a key from the flag or the shell keeps its own advice", async () => {
       for (const apiKeySource of ["flag", "env"] as const) {
         spawnFirstImportMock.mockClear();
         resolveValidatedCredentialsMock.mockResolvedValue({

@@ -511,7 +511,7 @@ describe("describeKeyRejected", () => {
     expect(text).not.toContain("membral use <profile>");
   });
 
-  it("a key setup took from --api-key and handed over: keeps the --api-key advice", () => {
+  it("a key setup took from the flag and handed over: keeps the flag advice", () => {
     const text = describeKeyRejected({ ...base, apiKeySource: "env", setupKeySource: "flag" });
     expect(text).toContain("from the --api-key flag");
     expect(text).toContain("Check the --api-key value");
