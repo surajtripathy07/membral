@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { tagProfileVisit } from "../site-analytics";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+const seen: { beforeSend?: unknown }[] = [];
+vi.mock("@vercel/analytics/next", () => ({
+  Analytics: (props: { beforeSend?: unknown }) => {
+    seen.push(props);
+    return null;
+  },
+}));
+
+const { SiteAnalytics, tagProfileVisit } = await import("../site-analytics");
 
 describe("tagProfileVisit", () => {
   it("counts a visit from a profile page under /from-profile, keeping the tag", () => {
@@ -13,5 +23,12 @@ describe("tagProfileVisit", () => {
     expect(tagProfileVisit(plain)).toBe(plain);
     const other = { type: "pageview" as const, url: "https://membral.me/types?utm_source=newsletter" };
     expect(tagProfileVisit(other)).toBe(other);
+  });
+});
+
+describe("SiteAnalytics", () => {
+  it("hands tagProfileVisit to Vercel Analytics as beforeSend", () => {
+    renderToStaticMarkup(<SiteAnalytics />);
+    expect(seen.at(-1)?.beforeSend).toBe(tagProfileVisit);
   });
 });

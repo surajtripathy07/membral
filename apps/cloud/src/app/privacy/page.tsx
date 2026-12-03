@@ -72,7 +72,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16">
         <p className="section-label">Privacy</p>
         <h1 className="mt-2 text-h1 tracking-tight text-ink">Privacy</h1>
-        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-11-10</p>
+        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-03</p>
 
         <p className="mt-6 text-lead text-ink-2">
           Membral runs on your machine and keeps everything there. The Membral project runs no server that

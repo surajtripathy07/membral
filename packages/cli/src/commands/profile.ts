@@ -314,15 +314,15 @@ export interface SummaryExtras {
 /** Printed right after the images line once card.png is on the clipboard. */
 export const CLIPBOARD_LINE = "card.png is on your clipboard too: paste it straight into your post.";
 
+/** The last line of a profile run: the step from a one-off profile to memory for the agents it counted. */
+export const SETUP_LINE =
+  "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.";
+
 /**
  * The friendly lines printed after the page is written; `images` when the share images were written too. The
  * clipboard line is not here: it is printed after the images line once the copy has finished, so the rest shows
  * at once even when a clipboard tool is slow.
  */
-/** The last line of a profile run: the step from a one-off profile to memory for the agents it counted. */
-export const SETUP_LINE =
-  "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.";
-
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
