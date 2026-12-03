@@ -470,7 +470,7 @@ describe("claudeCodeParser.parseSubAgentSessions — each sub-agent becomes its 
     expect(parent.subAgent).toBeUndefined();
   });
 
-  it("produces one child per transcript, id `${parent}:agent-${agentId}`, linked to the parent", () => {
+  it("produces one child per transcript, id `<parent>:agent-<agentId>`, linked to the parent", () => {
     expect(children).toHaveLength(1);
     const child = children[0];
     expect(child.sourceSessionId).toBe(`${PARENT_ID}:agent-${AGENT_ID}`);
