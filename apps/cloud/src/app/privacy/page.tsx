@@ -4,10 +4,12 @@
  * Stored in the local Postgres, no Membral server, no telemetry
  * - Local stack (Postgres, app, loopback-only ports): README.md "Run it locally", packages/cli/src/local-stack.ts
  * - The app has no analytics, tracking or error-reporting library or call. The only one in the tree is
- *   @vercel/analytics, rendered in apps/cloud/src/app/layout.tsx only when isHostedProduction()
+ *   @vercel/analytics, rendered by apps/cloud/src/components/site-analytics.tsx, which
+ *   apps/cloud/src/app/layout.tsx renders only when isHostedProduction()
  *   (apps/cloud/src/lib/env.ts: VERCEL_ENV === "production", set by Vercel, never by the Docker image or local
  *   runs). Checked by grep of the tree for posthog, segment, gtag, vercel analytics, sentry, plausible,
- *   mixpanel, amplitude (2026-11-10): only that package and this page match.
+ *   mixpanel, amplitude (2026-12-03): only that package, its wrapper, their tests and this page match (other hits
+ *   are ordinary words or parts of words, such as plausible, sEntry and gTag).
  *   The MCP tool-call counter writes only to your own database: apps/cloud/src/lib/mcp/telemetry.ts
  *
  * This website
@@ -15,6 +17,8 @@
  *   lifetime: https://vercel.com/docs/analytics/privacy-policy ("Data collected", "Visitor identification and
  *   data storage", "Data point information") and https://vercel.com/docs/analytics ("How visitors are
  *   determined", "Bots"), read 2026-11-10
+ * - Profile-page link tag and the /from-profile page address: packages/core/src/profile/profile-link.ts,
+ *   packages/cli/src/profile-page.ts (pageTypeUrl, footer links), apps/cloud/src/components/site-analytics.tsx
  * - Gate and the app never loading it: apps/cloud/src/app/layout.tsx, apps/cloud/src/lib/env.ts
  *   (isHostedProduction), apps/cloud/src/app/__tests__/root-layout-theme.test.tsx
  *
@@ -70,7 +74,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16">
         <p className="section-label">Privacy</p>
         <h1 className="mt-2 text-h1 tracking-tight text-ink">Privacy</h1>
-        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-11-10</p>
+        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-03</p>
 
         <p className="mt-6 text-lead text-ink-2">
           Membral runs on your machine and keeps everything there. The Membral project runs no server that
@@ -165,6 +169,12 @@ export default function PrivacyPage() {
             <li>the country and region;</li>
             <li>the device type, operating system and browser, with versions.</li>
           </ul>
+          <p>
+            Links to membral.me on a page made by <code className={code}>membral profile</code> carry{" "}
+            <code className={code}>utm_source=membral-profile</code>. A visit through one is counted under a page
+            address that starts with <code className={code}>/from-profile</code>, so Membral can count the visits
+            profile pages send. The link carries nothing else about you.
+          </p>
           <p>
             Vercel says this is used for aggregated statistics only and is not tied to a person or an IP
             address. Traffic from bots is not counted. Details are in{" "}

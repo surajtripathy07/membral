@@ -79,6 +79,7 @@ export {
   priceOf,
   usageCost,
 } from "./profile/pricing.js";
+export { tagProfileLink } from "./profile/profile-link.js";
 export type {
   AxisInputs,
   DayCount,

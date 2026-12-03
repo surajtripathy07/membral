@@ -15,6 +15,10 @@
     "./text-scan": {
       "import": "./dist/text-scan.js",
       "types": "./dist/text-scan.d.ts"
+    },
+    "./profile-link": {
+      "import": "./dist/profile/profile-link.js",
+      "types": "./dist/profile/profile-link.d.ts"
     }
   },
   "files": [
