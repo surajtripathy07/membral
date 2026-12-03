@@ -4,10 +4,12 @@
  * Stored in the local Postgres, no Membral server, no telemetry
  * - Local stack (Postgres, app, loopback-only ports): README.md "Run it locally", packages/cli/src/local-stack.ts
  * - The app has no analytics, tracking or error-reporting library or call. The only one in the tree is
- *   @vercel/analytics, rendered in apps/cloud/src/app/layout.tsx only when isHostedProduction()
+ *   @vercel/analytics, rendered by apps/cloud/src/components/site-analytics.tsx, which
+ *   apps/cloud/src/app/layout.tsx renders only when isHostedProduction()
  *   (apps/cloud/src/lib/env.ts: VERCEL_ENV === "production", set by Vercel, never by the Docker image or local
  *   runs). Checked by grep of the tree for posthog, segment, gtag, vercel analytics, sentry, plausible,
- *   mixpanel, amplitude (2026-11-10): only that package and this page match.
+ *   mixpanel, amplitude (2026-12-03): only that package, its wrapper, their tests and this page match (other hits
+ *   are ordinary words or parts of words, such as plausible, sEntry and gTag).
  *   The MCP tool-call counter writes only to your own database: apps/cloud/src/lib/mcp/telemetry.ts
  *
  * This website
@@ -168,7 +170,7 @@ export default function PrivacyPage() {
             <li>the device type, operating system and browser, with versions.</li>
           </ul>
           <p>
-            Links on a page made by <code className={code}>membral profile</code> carry{" "}
+            Links to membral.me on a page made by <code className={code}>membral profile</code> carry{" "}
             <code className={code}>utm_source=membral-profile</code>. A visit through one is counted under a page
             address that starts with <code className={code}>/from-profile</code>, so Membral can count the visits
             profile pages send. The link carries nothing else about you.

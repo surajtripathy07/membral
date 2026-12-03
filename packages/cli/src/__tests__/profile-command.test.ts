@@ -12,7 +12,6 @@ import {
   RECENT_DAYS_LEFT_OUT,
   recentFallbackNotice,
   runProfile,
-  SETUP_LINE,
   shouldOpenPage,
   startOfYearMs,
   summaryLines,
@@ -455,7 +454,9 @@ describe("runProfile", () => {
     expect(logs.at(-2)).toBe(
       "Membral is open source. If you liked this, a star helps: https://github.com/surajtripathy07/membral",
     );
-    expect(logs.at(-1)).toBe(SETUP_LINE);
+    expect(logs.at(-1)).toBe(
+      "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.",
+    );
     expect(logs.length).toBeLessThanOrEqual(10);
     // Not at a terminal, so the card stays off the clipboard; the share links print either way.
     expect(logs.some((l) => l.includes("clipboard"))).toBe(false);
@@ -609,7 +610,9 @@ describe("runProfile", () => {
       /^My AI type is [OH][BT][DL][SR], the .+: 14 sessions and .+ tokens \(about \$[\d.,]+[KM]? at API prices\) so far\. What's yours\? npx membral@latest profile$/,
     );
     expect(url.searchParams.get("url")).toMatch(/^https:\/\/membral\.me\/types\/[ohbtdlsr]{4}$/);
-    expect(logs.at(-1)).toBe(SETUP_LINE);
+    expect(logs.at(-1)).toBe(
+      "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.",
+    );
 
     logs = [];
     await run(["--no-copy"], { open: () => {}, openContext: tty, copyImage });
@@ -790,7 +793,9 @@ describe("summaryLines", () => {
       "Post it on X: https://x.com/intent/tweet?text=a&url=b",
     ]);
     expect(lines.at(-2)).toMatch(/^Membral is open source\./);
-    expect(lines.at(-1)).toBe(SETUP_LINE);
+    expect(lines.at(-1)).toBe(
+      "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.",
+    );
     expect(lines.join("\n")).not.toContain("clipboard");
   });
 });

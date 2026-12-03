@@ -6,7 +6,7 @@
 export const PROFILE_LINK_SOURCE = "membral-profile";
 
 /** The path prefix a tagged visit is counted under in the site's page-view stats, e.g. /from-profile/types/obds. */
-export const PROFILE_VISIT_PREFIX = "/from-profile";
+const PROFILE_VISIT_PREFIX = "/from-profile";
 
 /** Adds the profile tag to a membral.me link from the profile page. */
 export function tagProfileLink(url: string): string {
