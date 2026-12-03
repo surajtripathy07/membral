@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-03
+
 ### Added
 
 - `membral profile` ends with one line pointing to `npx membral up`, which sets up Membral's memory on this machine, so a person who just saw their profile has the next step in front of them.
