@@ -27,6 +27,7 @@ import {
   type Share,
   shortDate,
   TOKEN_TIERS,
+  tagProfileLink,
   tierName,
   tokenScalePosition,
   weekdayName,
@@ -53,6 +54,14 @@ export function esc(value: string | number): string {
 
 export function typeUrl(code: string): string {
   return `${SITE}/types/${code.toLowerCase()}`;
+}
+
+/**
+ * A type link as the profile page itself carries it: tagged, so membral.me can count the visits profile pages
+ * send it. Share posts keep the plain typeUrl, since those visits come from someone else's post, not a profile.
+ */
+export function pageTypeUrl(code: string): string {
+  return tagProfileLink(typeUrl(code));
 }
 
 // Token values copied from apps/cloud/src/app/globals.css (the single token
@@ -370,7 +379,7 @@ function renderTop(doc: ProfileDocument): string {
   const avatar = initials(doc.displayName);
   const pill =
     doc.classification.status === "classified" && type
-      ? `<a class="arch" href="${esc(typeUrl(type.code))}">AI type ${esc(type.code)} · ${esc(type.name)}</a>`
+      ? `<a class="arch" href="${esc(pageTypeUrl(type.code))}">AI type ${esc(type.code)} · ${esc(type.name)}</a>`
       : "";
   return `<div class="top">
     <div class="avatar${avatar.length > 1 ? " small" : ""}" aria-hidden="true">${esc(avatar)}</div>
@@ -403,7 +412,7 @@ function renderAxes(doc: ProfileDocument): string {
 function renderTypeGrid(code: string | undefined): string {
   return `<div class="types">${AI_TYPES.map(
     (t) =>
-      `<a class="t${t.code === code ? " me" : ""}" href="${esc(typeUrl(t.code))}"${t.code === code ? ' aria-current="true"' : ""}><b>${esc(t.code)}</b><span>${esc(t.name)}</span></a>`,
+      `<a class="t${t.code === code ? " me" : ""}" href="${esc(pageTypeUrl(t.code))}"${t.code === code ? ' aria-current="true"' : ""}><b>${esc(t.code)}</b><span>${esc(t.name)}</span></a>`,
   ).join("")}</div>`;
 }
 
@@ -428,7 +437,7 @@ function renderType(doc: ProfileDocument): string {
   return `<h2>${esc(`My AI type: ${type.code}, ${type.name}`)}</h2>
   <p class="lede">Four letters, like a personality type, read from how my sessions run rather than from a quiz.</p>
   <div class="type">
-    <div class="card"><div class="code">${esc(type.code)}</div><p class="lede">${esc(type.persona)}</p><p class="note"><a href="${esc(typeUrl(type.code))}">${esc(`More on ${type.name} at membral.me/types`)}</a></p></div>
+    <div class="card"><div class="code">${esc(type.code)}</div><p class="lede">${esc(type.persona)}</p><p class="note"><a href="${esc(pageTypeUrl(type.code))}">${esc(`More on ${type.name} at membral.me/types`)}</a></p></div>
     <div class="axes">${renderAxes(doc)}</div>
   </div>
   ${renderTypeGrid(type.code)}
@@ -716,7 +725,7 @@ ${renderShare(doc, images)}
 ${renderBadges(doc.badges)}
 
 <footer class="band"><div class="wrap cta">
-  <span>Counts only, never what I wrote. Made with <a href="${SITE}">Membral</a>, where you can find your own AI type. <a href="${SITE}/types">membral.me/types</a><br>Membral is open source: <a href="${REPO_URL}">star it on GitHub</a> to help more people find it.</span>
+  <span>Counts only, never what I wrote. Made with <a href="${esc(tagProfileLink(SITE))}">Membral</a>, where you can find your own AI type. <a href="${esc(tagProfileLink(`${SITE}/types`))}">membral.me/types</a><br>Membral is open source: <a href="${REPO_URL}">star it on GitHub</a> to help more people find it.</span>
   <span class="note">${esc(range)}</span>
 </div></footer>
 </body>

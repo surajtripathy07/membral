@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `membral profile` ends with one line pointing to `npx membral up`, which sets up Membral's memory on this machine, so a person who just saw their profile has the next step in front of them.
+- Links from the profile page to membral.me (your type, the other fifteen types, and the footer) carry `utm_source=membral-profile`. membral.me counts a visit through one under a page address starting with `/from-profile`, so profile visits show as their own rows in its page-view stats. Links in share posts stay untagged. The privacy page says so.
+
 ### Fixed
 
 - The note under the profile page's model rows no longer says Other is only models outside Claude. Sessions that recorded no model also land in Other, so the note now says so.

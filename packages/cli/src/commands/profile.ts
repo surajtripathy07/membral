@@ -319,6 +319,10 @@ export const CLIPBOARD_LINE = "card.png is on your clipboard too: paste it strai
  * clipboard line is not here: it is printed after the images line once the copy has finished, so the rest shows
  * at once even when a clipboard tool is slow.
  */
+/** The last line of a profile run: the step from a one-off profile to memory for the agents it counted. */
+export const SETUP_LINE =
+  "Want your agents to pick up where your last session left off? Run `npx membral up` to set up Membral's memory on this machine.";
+
 export function summaryLines(
   doc: ProfileDocument,
   htmlPath: string,
@@ -345,6 +349,7 @@ export function summaryLines(
   lines.push("Host it anywhere: it is one file with no scripts and no outside requests.");
   lines.push("Nothing left this machine: counts only, read from your local agent logs.");
   lines.push(`Membral is open source. If you liked this, a star helps: ${REPO_URL}`);
+  lines.push(SETUP_LINE);
   return lines;
 }
 

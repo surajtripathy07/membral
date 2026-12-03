@@ -15,6 +15,8 @@
  *   lifetime: https://vercel.com/docs/analytics/privacy-policy ("Data collected", "Visitor identification and
  *   data storage", "Data point information") and https://vercel.com/docs/analytics ("How visitors are
  *   determined", "Bots"), read 2026-11-10
+ * - Profile-page link tag and the /from-profile page address: packages/core/src/profile/profile-link.ts,
+ *   packages/cli/src/profile-page.ts (pageTypeUrl, footer links), apps/cloud/src/components/site-analytics.tsx
  * - Gate and the app never loading it: apps/cloud/src/app/layout.tsx, apps/cloud/src/lib/env.ts
  *   (isHostedProduction), apps/cloud/src/app/__tests__/root-layout-theme.test.tsx
  *
@@ -165,6 +167,12 @@ export default function PrivacyPage() {
             <li>the country and region;</li>
             <li>the device type, operating system and browser, with versions.</li>
           </ul>
+          <p>
+            Links on a page made by <code className={code}>membral profile</code> carry{" "}
+            <code className={code}>utm_source=membral-profile</code>. A visit through one is counted under a page
+            address that starts with <code className={code}>/from-profile</code>, so Membral can count the visits
+            profile pages send. The link carries nothing else about you.
+          </p>
           <p>
             Vercel says this is used for aggregated statistics only and is not tied to a person or an IP
             address. Traffic from bots is not counted. Details are in{" "}

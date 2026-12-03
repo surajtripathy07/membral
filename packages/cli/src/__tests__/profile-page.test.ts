@@ -14,6 +14,7 @@ import {
   heatHeading,
   heatWindow,
   mixHeading,
+  pageTypeUrl,
   renderProfilePage,
   shareLinks,
   shareText,
@@ -89,8 +90,13 @@ describe("renderProfilePage", () => {
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
     expect(html).toContain("<h1>I build with a crew of AI agents</h1>");
     expect(html).toContain("My AI type: OBDS, The Conductor");
-    expect(html).toContain(`href="${typeUrl("OBDS")}"`);
-    expect(html).toContain("https://membral.me/types/obds");
+    // Links to membral.me from the page carry the profile tag, so the site can count the visits they send.
+    expect(html).toContain('href="https://membral.me/types/obds?utm_source=membral-profile"');
+    expect(html).toContain(`href="${pageTypeUrl("OBDS")}"`);
+    expect(html).toContain('href="https://membral.me/?utm_source=membral-profile">Membral</a>');
+    expect(html).toContain('href="https://membral.me/types?utm_source=membral-profile">membral.me/types</a>');
+    for (const a of html.match(/href="https:\/\/membral\.me[^"]*"/g) ?? [])
+      expect(a).toContain("utm_source=membral-profile");
     expect(html).toContain("My AI big three");
     expect(html).toContain("Badges earned");
     expect(html).toContain("Counts only, never what I wrote. Made with");
@@ -157,6 +163,8 @@ describe("renderProfilePage", () => {
     const html = renderProfilePage(d, renderShareCards(d));
     expect(html).toContain(esc(`https://x.com/intent/tweet?text=${encodeURIComponent(shareText(d) ?? "")}&url=`));
     expect(html).toContain("&amp;url=https%3A%2F%2Fmembral.me%2Ftypes%2Fobds");
+    // A post's link stays untagged: its visitors come from someone else's post, not from a profile page.
+    expect(html).not.toMatch(/utm_source%3D/);
   });
 
   it("share text carries the type, sessions and tokens and the command, and nothing without a type", () => {
