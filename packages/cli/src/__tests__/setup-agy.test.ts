@@ -209,13 +209,6 @@ vi.mock("../prompt.js", () => ({
 import { setup } from "../setup.js";
 
 const CREDS = { email: "a@b.com", apiUrl: "https://membral.me", apiKey: "lls_key", userId: "u1", createdAt: "now" };
-const VSCODE_ONLY = {
-  cliOnPath: false,
-  copilotHome: false,
-  vscodeUserDirs: ["/home/test/Library/Application Support/Code/User"],
-  vscodeExtension: false,
-  present: true,
-};
 
 function output(): string {
   return vi

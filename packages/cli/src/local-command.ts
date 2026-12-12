@@ -629,7 +629,7 @@ export interface ProvisionSetupArgs {
  * Reports its own failures and returns false; true when the server is provisioned and wired.
  */
 export async function provisionAndSetup(a: ProvisionSetupArgs, deps: LocalDeps = {}): Promise<boolean> {
-  const { url, email, provisionPassword, passwordUnknown } = a;
+  const { url, provisionPassword, passwordUnknown } = a;
   // 6. provision the one local user (+ a key only when we lack a working one)
   const state = loadProfiles(a.credsPath);
   const existing = state?.profiles[LOCAL_PROFILE];
