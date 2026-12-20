@@ -8,6 +8,10 @@ import type { NextConfig } from "next";
 // node_modules land in the bundle.
 const standalone = process.env.MEMBRAL_STANDALONE === "1";
 
+// MEMBRAL_STATIC_EXPORT=1 is set only by scripts/build-pages.mjs, which builds a pruned copy of this app (public
+// pages only) for GitHub Pages. trailingSlash writes each page as <route>/index.html, which any static host serves.
+const staticExport = process.env.MEMBRAL_STATIC_EXPORT === "1";
+
 // The bundled ONNX embedder (local stack only) and its native binaries (onnxruntime-node, onnxruntime-web, sharp's
 // @img packages, ~400 MB) must not ride along in hosted function bundles: Next's file tracing follows the literal
 // dynamic import in lib/llm/bundled-embedder.ts. Only the standalone (Docker/local) build keeps them.
@@ -80,6 +84,7 @@ const nextConfig: NextConfig = {
         outputFileTracingRoot: path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."),
       }
     : {}),
+  ...(staticExport ? { output: "export" as const, trailingSlash: true, images: { unoptimized: true } } : {}),
 };
 
 export default nextConfig;

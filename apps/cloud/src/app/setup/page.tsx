@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import Link from "next/link";
 import { getContactEmail } from "@/lib/contact";
-import { getAppUrl } from "@/lib/env";
+import { getAppUrl, isStaticSite } from "@/lib/env";
 import { installCommand } from "@/lib/install-command";
 import { CopyCommand } from "./copy-command";
 
@@ -56,9 +56,23 @@ function readDownloadsManifest(): DownloadsManifest {
   }
 }
 
+// The static site has no server of its own, so its readers point the plugin at the one `npx membral local up` starts.
+const LOCAL_SERVER_URL = "http://localhost:3000";
+
+// The static site has no /settings page; name the place in the reader's own server instead of linking to it.
+function settingsRef(label: string, href: string) {
+  if (isStaticSite()) return <span className="font-medium text-ink">{label}</span>;
+  return (
+    <Link href={href} className="text-accent hover:underline">
+      {label}
+    </Link>
+  );
+}
+
 export default async function SetupPage() {
   const extensionZipAvailable = readDownloadsManifest().available;
   const contact = getContactEmail();
+  const staticSite = isStaticSite();
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -67,9 +81,11 @@ export default async function SetupPage() {
           <Link href="/" className="text-lg font-bold">
             Membral
           </Link>
-          <Link href="/login" className="text-sm text-muted hover:text-ink transition-colors">
-            Sign in
-          </Link>
+          {staticSite ? null : (
+            <Link href="/login" className="text-sm text-muted hover:text-ink transition-colors">
+              Sign in
+            </Link>
+          )}
         </div>
       </nav>
 
@@ -92,10 +108,10 @@ export default async function SetupPage() {
           <ol className="space-y-4 rounded-card border border-line bg-surface p-6 text-sm text-ink">
             <li className="space-y-2">
               <p>
-                Sign in to your Membral server (an existing account, or your local one), then open{" "}
-                <Link href="/settings#keys" className="text-accent hover:underline">
-                  Settings, Keys
-                </Link>{" "}
+                {staticSite
+                  ? "Sign in to your local Membral server, then open"
+                  : "Sign in to your Membral server (an existing account, or your local one), then open"}{" "}
+                {settingsRef("Settings, Keys", "/settings#keys")}{" "}
                 and click Generate API Key. Copy the key.
               </p>
             </li>
@@ -111,7 +127,7 @@ export default async function SetupPage() {
               <p>Set the server URL and your API key:</p>
               <CopyCommand command="/plugin configure membral@membral" />
               <p className="text-sm text-muted">
-                Server URL: <code className="font-mono text-xs text-ink">{getAppUrl()}</code>. API key: the one you
+                Server URL: <code className="font-mono text-xs text-ink">{staticSite ? LOCAL_SERVER_URL : getAppUrl()}</code>. API key: the one you
                 generated in step 1.
               </p>
             </li>
@@ -148,7 +164,14 @@ export default async function SetupPage() {
           <p className="text-sm text-muted">
             Not on the Chrome Web Store — load it unpacked instead; it takes under a minute.
           </p>
-          {extensionZipAvailable ? (
+          {staticSite ? (
+            <p className="text-sm text-muted">
+              Build it from a clone of the repo with{" "}
+              <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">npm run build --workspace=@membral/extension</code>
+              . It targets <code className="rounded bg-sunken px-1 py-0.5 font-mono text-xs">{LOCAL_SERVER_URL}</code> by
+              default.
+            </p>
+          ) : extensionZipAvailable ? (
             <a
               href="/downloads/membral-extension.zip"
               className="inline-flex items-center gap-2 bg-accent text-accent-ink hover:opacity-90 px-6 py-2.5 rounded-sm text-sm font-medium transition-colors"
@@ -171,8 +194,9 @@ export default async function SetupPage() {
                 1
               </span>
               <p className="text-sm text-ink-2">
-                Download the zip above and unzip it somewhere you&apos;ll keep it (it needs to stay
-                put — Chrome loads it from that folder).
+                {staticSite
+                  ? "Build it as above and keep the clone (Chrome loads the extension from its folder)."
+                  : "Download the zip above and unzip it somewhere you'll keep it (it needs to stay put — Chrome loads it from that folder)."}
               </p>
             </li>
             <li className="flex items-start gap-3">
@@ -193,8 +217,13 @@ export default async function SetupPage() {
                 3
               </span>
               <p className="text-sm text-ink-2">
-                Click <span className="font-medium text-ink">Load unpacked</span> and select the
-                unzipped folder.
+                Click <span className="font-medium text-ink">Load unpacked</span> and select{" "}
+                {staticSite ? (
+                  <code className="font-mono text-xs text-ink">packages/extension/dist</code>
+                ) : (
+                  "the unzipped folder"
+                )}
+                .
               </p>
             </li>
             <li className="flex items-start gap-3">
@@ -202,8 +231,9 @@ export default async function SetupPage() {
                 4
               </span>
               <p className="text-sm text-ink-2">
-                Click the Membral icon, sign in with the same account you use here. The cloud
-                URL is already preset to this site — nothing to configure.
+                {staticSite
+                  ? "In the extension's options page, paste an API key from your server's Settings and save."
+                  : "Click the Membral icon, sign in with the same account you use here. The cloud URL is already preset to this site — nothing to configure."}
               </p>
             </li>
           </ol>
@@ -220,7 +250,7 @@ export default async function SetupPage() {
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-ink-2">What happens next</h3>
             <ol className="space-y-2 text-sm text-ink-2 list-decimal list-inside rounded-card border border-line bg-surface p-6">
-              <li>Your browser opens so you can approve this device.</li>
+              {staticSite ? null : <li>Your browser opens so you can approve this device.</li>}
               <li>
                 Setup scans this machine for Claude Code, Codex, opencode and Copilot CLI sessions and asks
                 what to sync.
@@ -282,18 +312,16 @@ export default async function SetupPage() {
           <ol className="space-y-2 text-sm text-ink-2 list-decimal list-inside rounded-card border border-line bg-surface p-6">
             <li>
               Sign in and open{" "}
-              <Link href="/settings" className="text-accent hover:underline">
-                Settings
-              </Link>
+              {settingsRef("Settings", "/settings")}
               .
             </li>
             <li>Under API Key, click Generate API Key.</li>
             <li>Copy the MCP config snippet for your client and paste it into that app&apos;s config file.</li>
           </ol>
           <p className="text-sm text-muted">
-            Search and conversation tools work right away. The identity/context tools that read
-            extracted memories stay empty until memory extraction is enabled for your account —
-            email {contact} to ask.
+            {staticSite
+              ? "Search and conversation tools work right away. The identity/context tools that read extracted memories stay empty until your server has an extraction model set up."
+              : `Search and conversation tools work right away. The identity/context tools that read extracted memories stay empty until memory extraction is enabled for your account — email ${contact} to ask.`}
           </p>
         </section>
       </main>

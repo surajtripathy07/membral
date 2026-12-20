@@ -8,6 +8,8 @@ import { OG, OG_SIZE, ogFonts } from "./_landing/og/og-theme";
 export const alt = OG_IMAGE.alt;
 export const size = OG_SIZE;
 export const contentType = "image/png";
+// Already rendered at build (it reads no request); stated so the static export (output: "export") accepts it.
+export const dynamic = "force-static";
 
 const TERM = "#282a36";
 

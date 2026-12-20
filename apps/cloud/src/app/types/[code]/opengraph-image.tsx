@@ -8,6 +8,8 @@ import { typeShareCard } from "../og-card";
 export const alt = "An AI type on Membral: its four-letter code, name, headline and emblem, in the type's own colour.";
 export const size = OG_SIZE;
 export const contentType = "image/png";
+// Already rendered at build (it reads no request); stated so the static export (output: "export") accepts it.
+export const dynamic = "force-static";
 
 export function generateStaticParams() {
   return AI_TYPES.map((t) => ({ code: t.code.toLowerCase() }));

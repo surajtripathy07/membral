@@ -6,6 +6,8 @@ dist/
 .turbo/
 .next/
 out/
+# apps/cloud/scripts/build-pages.mjs: the pruned app copy and the static site it builds
+.pages-build/
 
 # Environment
 .env

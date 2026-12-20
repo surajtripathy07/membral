@@ -1,0 +1,64 @@
+name: Pages
+
+# The public site (membral.me) as a static export of apps/cloud's public pages, built by
+# apps/cloud/scripts/build-pages.mjs. The site links no CLI tarball or extension zip (both
+# were built for the hosted service), so neither is built here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/cloud/src/**"
+      - "apps/cloud/public/**"
+      - "apps/cloud/next.config.ts"
+      - "apps/cloud/package.json"
+      - "apps/cloud/postcss.config.mjs"
+      - "apps/cloud/scripts/build-pages.mjs"
+      - "packages/core/**"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push replaces a queued one but never cancels a running deploy.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm install -g npm@11.19.0
+
+      - run: npm ci
+
+      # The pages import @membral/core, which resolves to its built dist/.
+      - run: npx turbo run build --filter=@membral/core
+
+      - run: npm run build:pages --workspace=@membral/cloud
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .pages-build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
