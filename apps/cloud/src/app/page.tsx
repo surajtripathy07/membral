@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isStaticSite } from "@/lib/env";
 import { quickStartCommand } from "@/lib/install-command";
 import { createClient } from "@/lib/supabase/server";
 import { HEADLINE, NAV } from "./_landing/content";
@@ -36,16 +37,19 @@ const TAGLINE = "Your coding agent can answer from what your past sessions found
 const JS_FLAG = "document.documentElement.classList.add('js')";
 
 export default async function Home() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  // Defense-in-depth only — middleware (src/middleware.ts) already redirects
-  // a logged-in visitor of "/" to /pulse before this component ever renders
-  // (issue #127). Kept in case this page is ever reached by a path outside
-  // the middleware's matcher.
-  if (user) {
-    redirect("/pulse");
+  // The static site has no session to read, and reading cookies would make this page impossible to export.
+  if (!isStaticSite()) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    // Defense-in-depth only — middleware (src/middleware.ts) already redirects
+    // a logged-in visitor of "/" to /pulse before this component ever renders
+    // (issue #127). Kept in case this page is ever reached by a path outside
+    // the middleware's matcher.
+    if (user) {
+      redirect("/pulse");
+    }
   }
 
   const install = quickStartCommand();

@@ -156,6 +156,14 @@ export function isHostedProduction(): boolean {
 }
 
 /**
+ * True while scripts/build-pages.mjs renders the public pages as a static site (GitHub Pages at membral.me).
+ * There is no server behind that site: no sign-in, no API, no hosted CLI tarball, so pages drop those links.
+ */
+export function isStaticSite(env: Record<string, string | undefined> = process.env): boolean {
+  return env.MEMBRAL_STATIC_EXPORT === "1";
+}
+
+/**
  * The daily cron fan-out's shared secret (issue #132, ADR 0049) — see the
  * header comment above. `undefined` (unset/blank) means GET
  * /api/internal/cron/advance refuses every request with 503; a trimmed

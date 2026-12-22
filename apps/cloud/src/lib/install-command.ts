@@ -1,3 +1,4 @@
+import { isStaticSite } from "@/lib/env";
 import { isLocalMode } from "@/lib/local/mode";
 
 // The CLI install command the pages show.
@@ -22,9 +23,10 @@ export function localInstallCommand(): string {
   return "npx membral local up";
 }
 
-/** Hosted: install the served tarball, then sign in and wire hooks/MCP (membral setup). Local mode: `npx membral local up`. */
+/** Hosted: install the served tarball, then sign in and wire hooks/MCP (membral setup). Local mode and the static
+ * site (which serves no tarball and has no server to sign in to): `npx membral local up`. */
 export function installCommand(appUrl: string, env: Record<string, string | undefined> = process.env): string {
-  if (isLocalMode(env)) return localInstallCommand();
+  if (isLocalMode(env) || isStaticSite(env)) return localInstallCommand();
   const base = appUrl.trim().replace(/\/+$/, "");
   return `npm i -g ${base}/membral-cli.tgz && membral setup`;
 }

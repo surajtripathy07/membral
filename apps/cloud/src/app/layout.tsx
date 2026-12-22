@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { SiteAnalytics } from "@/components/site-analytics";
-import { getAppUrl, isHostedProduction } from "@/lib/env";
+import { getAppUrl, isHostedProduction, isStaticSite } from "@/lib/env";
 import { log } from "@/lib/log";
 import { themeBootScript } from "@/lib/theme";
 import "./globals.css";
@@ -103,7 +103,7 @@ export default function RootLayout({
       <body className="bg-canvas font-sans text-ink antialiased">
         {children}
         {/* Page-view counts on the hosted site only. Never rendered in the self-hosted image. */}
-        {isHostedProduction() ? <SiteAnalytics /> : null}
+        {isHostedProduction() && !isStaticSite() ? <SiteAnalytics /> : null}
       </body>
     </html>
   );
