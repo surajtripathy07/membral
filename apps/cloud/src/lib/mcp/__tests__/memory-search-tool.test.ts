@@ -155,8 +155,8 @@ describe("memory_search tool: newest records", () => {
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
   const tables = () => ({
     code_sessions: [
-      { id: "s-new", user_id: USER, started_at: hoursAgo(2), ended_at: null },
-      { id: "s-prev", user_id: USER, started_at: hoursAgo(20), ended_at: null },
+      { id: "s-new", user_id: USER, started_at: hoursAgo(2), ended_at: null, scripted: false },
+      { id: "s-prev", user_id: USER, started_at: hoursAgo(20), ended_at: null, scripted: false },
     ],
     session_memories: [
       record("prev", {

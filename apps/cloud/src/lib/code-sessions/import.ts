@@ -147,7 +147,7 @@ export async function importCodeSession(
     if (existing && existing.content_hash === session.contentHash && !force && !staleParser && !(wasOpen && !open)) {
       // A crash after the turns were stored and before the units were written leaves a final content_hash and stale
       // units: heal them here (units are tested by source_hash, not content_hash). Never fails the import.
-      await writeRawUnits(supabase, userId, existing.id, session.turns, session.contentHash, importOpts);
+      await writeRawUnits(supabase, userId, existing.id, session, session.contentHash, importOpts);
       return { status: "skipped", sessionId: existing.id, codeProjectId: existing.code_project_id };
     }
 
@@ -176,7 +176,7 @@ export async function importCodeSession(
     await bumpCodeProject(supabase, userId, codeProjectId, session.endedAt);
 
     // I33 raw units (docs/design/i33-port.md PR 2): after the turns are stored. Never fails the import.
-    await writeRawUnits(supabase, userId, sessionId, session.turns, session.contentHash, importOpts);
+    await writeRawUnits(supabase, userId, sessionId, session, session.contentHash, importOpts);
 
     // #361: mark recall events served into this session as influenced (or
     // not), once the import is final (turns in, content hash and project
@@ -250,15 +250,18 @@ export interface ImportOptions {
 /**
  * Writes the session's raw units (embeddings first, then one transaction) when enabled. ensureSessionRawUnits never
  * throws; the catch is belt and braces so a unit failure can never fail an import whose turns are already stored.
+ * A scripted run gets none: they outnumber real sessions many times over and repeat one prompt, so their text buries
+ * everyone else's. Its turns and records are stored as usual.
  */
 function writeRawUnits(
   supabase: Db,
   userId: string,
   sessionId: string,
-  turns: TimestampCheckedSession["turns"],
+  { turns, scripted }: Pick<TimestampCheckedSession, "turns" | "scripted">,
   contentHash: string,
   importOpts: ImportOptions,
 ): Promise<void> | void {
+  if (scripted) return;
   const { enabled, ...unitOpts } = importOpts.rawUnits ?? {};
   if (!(enabled ?? rawUnitsEnabled())) return;
   const task = async () => {
@@ -404,6 +407,7 @@ async function upsertCodeSessionRow(
     // Migration 089: a sub-agent's own session points at its parent's
     // SOURCE session id (no FK — the child may land before the parent).
     parent_source_session_id: session.parentSessionId ?? null,
+    scripted: session.scripted === true,
     // No LLM calls in this phase (P1a): summary stays NULL — the CLI does
     // not send a title, and per-session synthesis is P1c (ADR Q5). A non-git
     // session is titled by its first prompt line (C-9, nonGitSessionTitle).
@@ -483,7 +487,6 @@ function buildSessionProps(session: TimestampCheckedSession): Record<string, unk
   if (session.subAgents && session.subAgents.length > 0) props.subAgents = session.subAgents;
   if (session.subAgent) props.subAgent = session.subAgent;
   if (session.actionsVersion !== undefined) props.actions_version = session.actionsVersion;
-  if (session.hookOutcomes) props.hook_outcomes = session.hookOutcomes;
   // Goal 2026-09-26 W4 (P2, D-051) — the session's observed profile: per-ref
   // ladders, tier and turn share folded from the turns' actions (B3/B14/B15).
   // Built from this session's own turns; a sub-agent child imports as its own

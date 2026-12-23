@@ -140,7 +140,7 @@ export {
   settleActionDir,
 } from "./sessions/forge-actions.js";
 export { harnessDisplayName } from "./sessions/harness-names.js";
-export { isMembralHeadlessRunDir } from "./sessions/headless-runs.js";
+export { isMembralHeadlessRunDir, isScriptedRun } from "./sessions/headless-runs.js";
 export type { KnownSessionProbe } from "./sessions/known.js";
 export {
   endedAtSecond,
@@ -164,7 +164,6 @@ export type { ImportableHarnessId } from "./sessions/registry.js";
 export { HARNESS_IDS, PARSERS } from "./sessions/registry.js";
 export type {
   CodeSessionParser,
-  HookOutcomeSummary,
   NonOwnerKind,
   ParseExtras,
   RawCodeSession,

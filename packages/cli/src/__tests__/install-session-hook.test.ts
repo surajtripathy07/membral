@@ -2,9 +2,8 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setPromptRecall } from "../cli-config.js";
 import { type CliInvocation, configureSessionEndHook } from "../configure.js";
-import { defaultSettingsPath, installSessionHook, PROMPT_RECALL_DISCLOSURE } from "../install-session-hook.js";
+import { defaultSettingsPath, installSessionHook } from "../install-session-hook.js";
 
 // P10 review finding 2: hook commands are now built from a resolved
 // node+entry invocation (configure.ts's resolveCliInvocation), not a bare
@@ -473,8 +472,7 @@ describe("installSessionHook", () => {
   });
 });
 
-describe("installSessionHook: UserPromptSubmit (prompt-time recall)", () => {
-  const FIXTURE_PROMPT_CMD = '"/usr/bin/node" "/opt/membral/dist/index.js" prompt-hook';
+describe("installSessionHook: the removed UserPromptSubmit hook", () => {
   let root: string;
   let settingsPath: string;
   const promptEntries = async () => {
@@ -495,94 +493,26 @@ describe("installSessionHook: UserPromptSubmit (prompt-time recall)", () => {
     process.exitCode = undefined;
   });
 
-  it("installs one UserPromptSubmit entry next to SessionStart, with a 5 s timeout, idempotently", async () => {
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    expect(await promptEntries()).toEqual([{ type: "command", command: FIXTURE_PROMPT_CMD, timeout: 5 }]);
-    expect(allSessionStartCommands(await readSettings(settingsPath))).toEqual([FIXTURE_PREAMBLE_CMD]);
+  const OLD_PROMPT_HOOK = '"/old/node" "/old/index.js" prompt-hook';
+  const FOREIGN = [
+    { type: "command", command: "echo mine" },
+    { type: "command", command: "bash ~/.claude/hooks/user-prompt-hook.sh" },
+  ];
+
+  it.each([
+    {},
+    { remove: true },
+  ])("removes the prompt hook an older version installed, and only that (%o)", async (o) => {
+    const hooks = [...FOREIGN, { type: "command", command: OLD_PROMPT_HOOK, timeout: 5 }];
+    await writeFile(settingsPath, JSON.stringify({ hooks: { UserPromptSubmit: hooks.map((h) => ({ hooks: [h] })) } }));
+    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, ...o });
+    expect(await promptEntries()).toEqual(FOREIGN);
   });
 
-  it("upgrades an old entry in place (stale command, no timeout) and keeps a user's larger timeout", async () => {
-    await writeFile(
-      settingsPath,
-      JSON.stringify({
-        hooks: {
-          UserPromptSubmit: [
-            { hooks: [{ type: "command", command: "echo mine" }] },
-            { hooks: [{ type: "command", command: '"/old/node" "/old/index.js" prompt-hook' }] },
-          ],
-        },
-      }),
-    );
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    expect(await promptEntries()).toEqual([
-      { type: "command", command: "echo mine" },
-      { type: "command", command: FIXTURE_PROMPT_CMD, timeout: 5 },
-    ]);
-
-    const s = await readSettings(settingsPath);
-    const groups = (s.hooks as Record<string, { hooks: { timeout?: number }[] }[]>).UserPromptSubmit;
-    groups[1].hooks[0].timeout = 30;
-    await writeFile(settingsPath, JSON.stringify(s));
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    expect((await promptEntries())[1]).toMatchObject({ command: FIXTURE_PROMPT_CMD, timeout: 30 });
-  });
-
-  it("a foreign command that merely contains prompt-hook is never treated as ours", async () => {
-    const foreign = "bash ~/.claude/hooks/user-prompt-hook.sh";
-    await writeFile(
-      settingsPath,
-      JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: foreign }] }] } }),
-    );
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    expect(await promptEntries()).toEqual([
-      { type: "command", command: foreign },
-      { type: "command", command: FIXTURE_PROMPT_CMD, timeout: 5 },
-    ]);
-    await installSessionHook({ settings: settingsPath, remove: true });
-    expect(await promptEntries()).toEqual([{ type: "command", command: foreign }]);
-  });
-
-  it("prints the disclosure line when it registers the hook; promptRecall:false removes only our hook", async () => {
-    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    expect(logs).toHaveBeenCalledWith(PROMPT_RECALL_DISCLOSURE);
-    expect(PROMPT_RECALL_DISCLOSURE).toContain("membral setup --no-prompt-recall");
-
-    logs.mockClear();
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: false });
-    expect(logs).not.toHaveBeenCalledWith(PROMPT_RECALL_DISCLOSURE);
+  it("adds no UserPromptSubmit entry of its own", async () => {
+    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION });
     expect(await promptEntries()).toEqual([]);
     expect(allSessionStartCommands(await readSettings(settingsPath))).toEqual([FIXTURE_PREAMBLE_CMD]);
-  });
-
-  it("is off by default and honours the stored opt-in when promptRecall is not passed (install-session-hook, later setups)", async () => {
-    const cliConfigPath = join(root, "config.json");
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, cliConfigPath });
-    expect(await promptEntries()).toEqual([]);
-    expect(allSessionStartCommands(await readSettings(settingsPath))).toEqual([FIXTURE_PREAMBLE_CMD]);
-    setPromptRecall(true, cliConfigPath);
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, cliConfigPath });
-    expect(await promptEntries()).toHaveLength(1);
-    setPromptRecall(false, cliConfigPath);
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, cliConfigPath });
-    expect(await promptEntries()).toEqual([]);
-  });
-
-  it("the disclosure says what leaves the machine and where it goes", () => {
-    for (const fact of ["4+ words", "2,000 chars", "repo and session id", "embeds them", "not stored"]) {
-      expect(PROMPT_RECALL_DISCLOSURE).toContain(fact);
-    }
-  });
-
-  it("--remove takes the prompt hook out and leaves the user's own UserPromptSubmit hooks", async () => {
-    await writeFile(
-      settingsPath,
-      JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }),
-    );
-    await installSessionHook({ settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: true });
-    await installSessionHook({ settings: settingsPath, remove: true });
-    expect(await promptEntries()).toEqual([{ type: "command", command: "echo mine" }]);
   });
 });
 
@@ -610,7 +540,7 @@ describe("installSessionHook: Stop hook (open-session upload)", () => {
       settingsPath,
       JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }),
     );
-    const opts = { settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: false };
+    const opts = { settings: settingsPath, cliInvocation: FIXTURE_INVOCATION };
     await installSessionHook(opts);
     await installSessionHook(opts);
     expect(await stopCmds()).toEqual(["echo mine", `${FIXTURE_SESSION_END_CMD} --stop`]);
@@ -622,7 +552,7 @@ describe("installSessionHook: Stop hook (open-session upload)", () => {
       settingsPath,
       JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }),
     );
-    const opts = { settings: settingsPath, cliInvocation: FIXTURE_INVOCATION, promptRecall: false };
+    const opts = { settings: settingsPath, cliInvocation: FIXTURE_INVOCATION };
     await installSessionHook(opts);
     await installSessionHook({ ...opts, remove: true });
     expect(await stopCmds()).toEqual(["echo mine"]);

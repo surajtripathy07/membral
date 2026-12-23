@@ -79,17 +79,11 @@ invalid JSON) it prints nothing and exits 0 — never blocks session start.
 
 ## `prompt-hook`
 
-`membral prompt-hook [--api-url <url>] [--api-key <key>]`. Reads a Claude
-Code UserPromptSubmit hook payload (`session_id`, `cwd`, `prompt`) off stdin,
-skips slash commands and prompts under four words, resolves the repo the same
-way `preamble` does, and sends `POST /api/memory/prompt-recall`
-(`{prompt, repo, session}`) inside one 4 s budget. On a non-empty answer it
-prints `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit",
-"additionalContext":"..."}}` (at most 4 lines, each cut at `MAX_LINE_CHARS`).
-**Argv is baked into `~/.claude/settings.json`** by `install-session-hook`
-(`PROMPT_HOOK_MARKER = "prompt-hook"`). On ANY failure it prints nothing and
-exits 0 — never blocks or slows the prompt past its budget. Design:
-`docs/design/prompt-time-recall.md`.
+`membral prompt-hook`. Does nothing and exits 0. Versions up to 0.4.6 ran it
+from a Claude Code UserPromptSubmit hook to look up past work for each prompt.
+The command stays because that hook is **baked into `~/.claude/settings.json`**
+until the next `membral setup` or `membral install-session-hook`, which remove
+it (`removePromptHook` in `configure.ts`).
 
 ## `mcp-headers`
 
@@ -120,14 +114,15 @@ when it differs from the cloud registry and regenerates it with
 `membral install-session-hook [--api-url <url>] [--settings <path>]
 [--remove]`. Installs (or, with `--remove`, uninstalls) the SessionEnd
 hook (`session-end-hook`, above), the SessionStart hook (`preamble`,
-above) and the UserPromptSubmit hook (`prompt-hook`, above) into
-`~/.claude/settings.json`, via `configure.ts`'s shared
+above) and the Stop hook (`session-end-hook --stop`) in
+`~/.claude/settings.json`, and removes the old UserPromptSubmit hook
+(`prompt-hook`, above), via `configure.ts`'s shared
 `configureCommandHook` helper. Idempotent for each hook independently —
 `membral setup` calls this itself (Step 6) for every machine with Claude
 Code detected (2026-09-12 refocus goal, W4/D5, so PRODUCT.md's "sessions
 are captured at session end" is actually true after setup runs; the
 SessionStart half is P4 of the memory-on-prod-new-user goal); run it
-directly only to reinstall by hand or to `--remove` both hooks. Argv is
+directly only to reinstall by hand or to `--remove` the hooks. Argv is
 not baked anywhere; it's typed directly by whoever runs it.
 
 The hook commands carry no `--api-url`: the URL resolves at run time

@@ -27,7 +27,6 @@ import {
   uploadBatch,
 } from "./code-session-upload.js";
 import { resolveGitRemote } from "./git-remote.js";
-import { readHookOutcomes, withHookOutcomes } from "./hook-outcomes.js";
 import { isQuestionnaireSession } from "./questionnaire.js";
 import { readSubAgentFiles } from "./subagents.js";
 import { isProjectEnabled, loadSyncAllowlist } from "./sync-allowlist.js";
@@ -45,8 +44,6 @@ const PARSERS: Record<string, CodeSessionParser> = {
 };
 
 export interface ImportSessionOptions extends UploadFlags {
-  /** The prompt hook's outcome log (default ~/.membral/hook.log); its per-session counts ride the upload. */
-  hookLogPath?: string;
   transcript?: string;
   source?: string;
   /** Overrides ~/.membral/sync.json's default path (tests). */
@@ -187,11 +184,10 @@ async function importSessionInner(opts: ImportSessionOptions): Promise<ChildUplo
     ...(opts.childDeadlineAt !== undefined ? { startBy: opts.childDeadlineAt } : {}),
     ...(opts.uploadAbortAt !== undefined ? { abortAt: opts.uploadAbortAt } : {}),
   });
-  const hookOutcomes = readHookOutcomes(opts.hookLogPath);
   const upload = (s: RawCodeSession, warnPrefix: string, startBy?: number) =>
     uploadBatch(
       config,
-      [withHookOutcomes(s, hookOutcomes)],
+      [s],
       createRateLimitState(startBy),
       (msg) => warn(`${warnPrefix}${msg}`),
       false,

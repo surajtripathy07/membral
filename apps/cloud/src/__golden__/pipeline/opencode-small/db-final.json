@@ -304,6 +304,7 @@
           "outputTokens": 383
         }
       },
+      "scripted": false,
       "source": "opencode",
       "source_session_id": "ses_1403d271dffeWEmI9XDZ6bdCGT",
       "started_at": "2026-06-13T06:54:38.320Z",

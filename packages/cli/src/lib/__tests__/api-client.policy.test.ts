@@ -141,7 +141,6 @@ describe("ENDPOINTS rows", () => {
     expect(row("known")).toEqual(["POST", "/api/code-sessions/known", 30_000, 1, 1, 3, false]);
     expect(row("import")).toEqual(["POST", "/api/import", 310_000, 3, 3, 6, true]);
     expect(row("preamble")).toEqual(["GET", "/api/memory/preamble", 20_000, 1, 1, 1, false]);
-    expect(row("promptRecall")).toEqual(["POST", "/api/memory/prompt-recall", 3_000, 1, 1, 1, false]);
     expect(row("kick")).toEqual(["POST", "/api/memory/extraction/kick", 10_000, 1, 1, 1, false]);
     expect(row("refs")).toEqual(["GET", "/api/memory/branch-state", 20_000, 1, 1, 1, false]);
     expect(row("branchState")).toEqual(["POST", "/api/memory/branch-state", 20_000, 1, 1, 1, false]);

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // .eq("user_id") and .in("source_session_id") filters, so other-user rows
 // are excluded the same way Postgres would exclude them.
 interface Row {
+  id?: string;
+  scripted?: boolean;
   user_id: string;
   source: string;
   source_session_id: string;
@@ -17,6 +19,7 @@ interface Row {
 }
 let table: Row[] = [];
 const inCalls: string[][] = [];
+const flagged: { userId?: string; ids: string[] }[] = [];
 let failQuery = false;
 
 const mockGetUser = vi.fn();
@@ -32,6 +35,17 @@ vi.mock("@supabase/supabase-js", () => ({
       const filters: { userId?: string; ids?: string[] } = {};
       const chain = {
         select: () => chain,
+        update: (values: Record<string, unknown>) => {
+          expect(values).toEqual({ scripted: true });
+          return {
+            eq: (_col: string, userId: string) => ({
+              in: (_c: string, ids: string[]) => {
+                flagged.push({ userId, ids });
+                return Promise.resolve({ error: null });
+              },
+            }),
+          };
+        },
         eq: (col: string, value: string) => {
           if (col === "user_id") filters.userId = value;
           return chain;
@@ -92,6 +106,7 @@ describe("POST /api/code-sessions/known", () => {
     vi.clearAllMocks();
     table = [];
     inCalls.length = 0;
+    flagged.length = 0;
     failQuery = false;
     mockValidateApiKey.mockResolvedValue({
       valid: true,
@@ -162,6 +177,28 @@ describe("POST /api/code-sessions/known", () => {
     const res = await POST(makeRequest({ sessions: [probe("same", 4, "2026-02-01T00:05:00.987Z")] }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ known: [0] });
+  });
+
+  it("flags a stored session the probe reports as scripted, once, and only when it is known", async () => {
+    const at = "2026-07-01T10:05:00.000Z";
+    table = [
+      row("new-flag", 2, at, { id: "id-1", scripted: false }),
+      row("already", 2, at, { id: "id-2", scripted: true }),
+      row("grew", 2, at, { id: "id-3", scripted: false }),
+      row("person", 2, at, { id: "id-4", scripted: false }),
+    ];
+    const res = await POST(
+      makeRequest({
+        sessions: [
+          { ...probe("new-flag", 2, at), scripted: true },
+          { ...probe("already", 2, at), scripted: true },
+          { ...probe("grew", 5, at), scripted: true },
+          probe("person", 2, at),
+        ],
+      }),
+    );
+    expect(await res.json()).toEqual({ known: [0, 1, 3] });
+    expect(flagged).toEqual([{ userId: "user-1", ids: ["id-1"] }]);
   });
 
   it("treats null ended_at on both sides as equal", async () => {

@@ -11,7 +11,7 @@ import { HERO } from "./content";
 // welcome frame, then plays the thread row by row when the plate scrolls into view. `data-live` marks that the
 // effect ran, so the CSS stops drawing the pre-hydration frame. All timing goes through the DOM (no React state),
 // so the markup below is never re-rendered under the animation.
-// The recorded run has no MCP call (the lookup ran in the prompt hook), so none is drawn.
+// The recorded run has no MCP call (the lookup ran in the prompt hook, since removed), so none is drawn.
 // The thread text is the recording itself (Claude Code, 2026-10-08, import-504-retry, with Membral), verbatim.
 // It names api-client.ts:681 and api-client.policy.test.ts:696 because those were the lines on that day.
 

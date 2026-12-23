@@ -4,7 +4,7 @@
 // repeated import only re-sends what the server is missing. The database is
 // the single source of truth for "already uploaded" — no local ledger.
 //
-// Body:     { sessions: [{ source, source_session_id, turn_count, ended_at, actions_version? }] }
+// Body:     { sessions: [{ source, source_session_id, turn_count, ended_at, actions_version?, scripted? }] }
 //           (max KNOWN_SESSIONS_MAX_BATCH = 500)
 // Response: { known: number[] } — indexes into `sessions` whose code_sessions
 //           row (this user, same source + source_session_id) has the same
@@ -19,6 +19,9 @@
 //           parser upgrade never pulls an unchanged archived transcript back.
 //           A row mid-import (content_hash still the "" pending sentinel,
 //           lib/code-sessions/import.ts) is never reported as known.
+//
+// A known session whose probe says `scripted` gets code_sessions.scripted set
+// here: it was stored before the CLI reported that, and will not be sent again.
 //
 // The match rule and the probe derivation live in @membral/core
 // (sessions/known.ts), which the ingest also uses for turn_count.
@@ -51,6 +54,7 @@ const KnownProbeSchema = z.object({
   turn_count: z.number().int().min(0),
   ended_at: z.string().max(64).nullable(),
   actions_version: z.number().int().min(1).optional(),
+  scripted: z.boolean().optional(),
 });
 
 const KnownSessionsRequestSchema = z.object({
@@ -58,6 +62,8 @@ const KnownSessionsRequestSchema = z.object({
 });
 
 interface StoredRow {
+  id: string;
+  scripted: boolean;
   source: string;
   source_session_id: string;
   turn_count: number | null;
@@ -144,6 +150,7 @@ export const POST = withRoute(
     }
 
     const known: number[] = [];
+    const toFlag: string[] = [];
     sessions.forEach((probe, index) => {
       const row = stored.get(`${probe.source}\u0000${probe.source_session_id}`);
       if (!row || !row.content_hash) return; // absent, or mid-import (pending sentinel)
@@ -151,8 +158,22 @@ export const POST = withRoute(
       // An archived, unchanged session is known whatever its parser version: re-sending it for a parser bump would
       // pull its whole transcript back into Postgres (migration 141). Changed content (a resumed session) still re-sends.
       const probeForRow = row.archived_at ? { ...probe, actions_version: undefined } : probe;
-      if (isKnownStoredSession(probeForRow, row)) known.push(index);
+      if (!isKnownStoredSession(probeForRow, row)) return;
+      known.push(index);
+      if (probe.scripted && !row.scripted) toFlag.push(row.id);
     });
+
+    await Promise.all(
+      chunkIds(toFlag).map(async (chunk) => {
+        const { error } = await supabase
+          .from("code_sessions")
+          .update({ scripted: true })
+          .eq("user_id", userId)
+          .in("id", chunk);
+        // The answer stands either way, and the next check tries again.
+        if (error) rlog.warn("flagging scripted sessions failed", { err: error.message });
+      }),
+    );
 
     return NextResponse.json({ known });
   },

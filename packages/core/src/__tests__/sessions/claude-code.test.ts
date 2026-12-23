@@ -39,6 +39,29 @@ describe("claudeCodeParser.parse — small-session fixture", () => {
     expect(parsed.model).toBe("codehub-model-1");
   });
 
+  it("marks a one-prompt `claude -p` session as scripted, and nothing else", () => {
+    const transcript = (entrypoint: string, prompts: number) =>
+      Array.from({ length: prompts }, (_, i) =>
+        JSON.stringify({
+          type: "user",
+          entrypoint,
+          uuid: `u${i}`,
+          timestamp: `2026-01-01T00:00:0${i}.000Z`,
+          message: { role: "user", content: `prompt ${i}` },
+        }),
+      ).join("\n");
+    expect(claudeCodeParser.parse(ref, transcript("sdk-cli", 1)).scripted).toBe(true);
+    expect(claudeCodeParser.parse(ref, transcript("sdk-cli", 5)).scripted).toBeUndefined();
+    expect(claudeCodeParser.parse(ref, transcript("cli", 1)).scripted).toBeUndefined();
+    expect(parsed.scripted).toBeUndefined();
+
+    const agent = { subAgents: [{ agentId: "a1", transcript: transcript("sdk-cli", 1) }] };
+    const childOf = (prompts: number) =>
+      claudeCodeParser.parseSubAgentSessions?.(claudeCodeParser.parse(ref, transcript("sdk-cli", prompts)), agent)[0];
+    expect(childOf(1)?.scripted).toBe(true);
+    expect(childOf(5)?.scripted).toBeUndefined();
+  });
+
   it("computes startedAt/endedAt as min/max timestamp, ignoring unknown-type lines with no timestamp", () => {
     expect(parsed.startedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(parsed.endedAt).toBe("2026-01-01T00:00:20.000Z");

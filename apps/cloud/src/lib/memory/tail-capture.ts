@@ -1916,7 +1916,7 @@ async function blockerChecksPhase(state: RunState, deps: TailCaptureDeps): Promi
       servedVerdicts = await judgeServedRecords(deps.llm, served, lines, evidenceTurns, sessionId);
       extractionCostUsd += servedVerdicts.costUsd;
       // W3b questionnaire judge: the same four questions the session answered
-      // about its injected lines (preamble / prompt hook), over the same tail
+      // about its injected lines (the preamble), over the same tail
       // lines, WITHOUT the self-report. It runs only when a self-report exists
       // (its presence is read, never its answers): agreement needs both, and
       // the self-report is opt-in (dogfood.questionnaire), so sessions nobody

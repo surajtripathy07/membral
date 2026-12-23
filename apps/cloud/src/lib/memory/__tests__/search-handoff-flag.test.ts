@@ -1,5 +1,5 @@
-// MEMBRAL_HANDOFF_SEARCH (off by default): handoff notes join the default kinds of memory_search, memory_recall and
-// prompt recall, are embedded at write time, served truncated, and backfilled. No network, no paid API.
+// MEMBRAL_HANDOFF_SEARCH (off by default): handoff notes join the default kinds of memory_search and memory_recall,
+// are embedded at write time, served truncated, and backfilled. No network, no paid API.
 
 import { createFakeDb, type Row } from "@membral/test-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";

@@ -281,19 +281,6 @@ export interface EmbeddingCreateResultLike {
   usage?: { prompt_tokens?: number } | null;
 }
 
-/** Per-request SDK options for a query-time embed: an abort signal, no SDK retries, an explicit timeout. */
-export interface EmbeddingRequestOptions {
-  signal?: AbortSignal;
-  maxRetries?: number;
-  timeout?: number;
-}
-
-/** MEMBRAL_EMBED_TIMEOUT_MS: the query-time embedding call's own timeout (SDK default is 10 minutes). Default 4000. */
-export function embedTimeoutMs(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.MEMBRAL_EMBED_TIMEOUT_MS);
-  return Number.isFinite(n) && n > 0 ? n : 4_000;
-}
-
 /** callEmbeddingsCreate's result: vectors padded to EMBEDDING_DIMENSIONS, plus the model id actually sent (after any retry). */
 export interface EmbeddingCallResult extends EmbeddingCreateResultLike {
   usedModel: string;
@@ -345,21 +332,15 @@ function isUnknownModelError(err: unknown): boolean {
  * this module to the OpenAI SDK's own response type shape.
  */
 export async function callEmbeddingsCreate(
-  create: (
-    body: {
-      model: string;
-      input: string | string[];
-      dimensions?: number;
-      encoding_format?: "float";
-    },
-    requestOptions?: EmbeddingRequestOptions,
-  ) => Promise<EmbeddingCreateResultLike>,
+  create: (body: {
+    model: string;
+    input: string | string[];
+    dimensions?: number;
+    encoding_format?: "float";
+  }) => Promise<EmbeddingCreateResultLike>,
   config: EmbeddingConfig,
   input: string | string[],
-  requestOptions?: EmbeddingRequestOptions,
 ): Promise<EmbeddingCallResult> {
-  // The second argument is passed only when set, so every caller that sets none sees the one-argument call it always did.
-  const call = (body: Parameters<typeof create>[0]) => (requestOptions ? create(body, requestOptions) : create(body));
   const body = (model: string) => embeddingRequestBody(model, input);
   const finish = (response: EmbeddingCreateResultLike, usedModel: string): EmbeddingCallResult => ({
     ...response,
@@ -368,7 +349,7 @@ export async function callEmbeddingsCreate(
     family: canonicalEmbeddingFamily(usedModel),
   });
   try {
-    return finish(await call(body(config.model)), config.model);
+    return finish(await create(body(config.model)), config.model);
   } catch (err) {
     if (config.baseURL && !config.model.startsWith("openai/") && isUnknownModelError(err)) {
       const fallbackModel = `openai/${config.model}`;
@@ -376,7 +357,7 @@ export async function callEmbeddingsCreate(
         model: config.model,
         base_url: config.baseURL,
       });
-      return finish(await call(body(fallbackModel)), fallbackModel);
+      return finish(await create(body(fallbackModel)), fallbackModel);
     }
     throw err;
   }

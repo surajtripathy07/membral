@@ -38,7 +38,6 @@ import {
   currentEmbeddingFamily,
   EMBEDDINGS_NOT_CONFIGURED_MESSAGE,
   embeddingsConfigured,
-  embedTimeoutMs,
   isDefaultEmbeddingFamily,
 } from "@/lib/llm/embedding-client";
 import { isLocalRuntime, lexicalMinHits, vectorThreshold } from "@/lib/llm/embedding-family";
@@ -46,7 +45,6 @@ import { log } from "@/lib/log";
 import { compactServedRecord } from "@/lib/mcp/served-record-view";
 import { resolveSince } from "@/lib/mcp/since";
 import { selectAllRows } from "@/lib/util/pagination";
-import { type EmbedBreaker, promptRecallEmbedBreaker } from "./embed-breaker";
 import { anchorHits, codeAnchorBoost, extractQueryAnchors } from "./query-anchors";
 import { parseQueryDates, type QueryDateWindow } from "./query-dates";
 import { queryEmbedInput } from "./raw-units/embed";
@@ -433,11 +431,7 @@ const DEGRADED_FEATURE = "AI features are not enabled for this account — keywo
 
 type QueryEmbedResult = { vector: number[] | null; degraded?: string };
 
-async function embedQuery(
-  userId: string,
-  text: string,
-  request?: { signal: AbortSignal; timeoutMs: number },
-): Promise<QueryEmbedResult> {
+async function embedQuery(userId: string, text: string): Promise<QueryEmbedResult> {
   // W7 D3: no embedding key at all (explicit config check, never a catch-all)
   // -> keyword-only, not a "Missing OPENAI_API_KEY" tool error.
   if (!embeddingsConfigured()) return { vector: null, degraded: EMBEDDINGS_NOT_CONFIGURED_MESSAGE };
@@ -454,9 +448,6 @@ async function embedQuery(
         pass: "query_embedding",
         skipCeiling: true,
         waitUntil: offRequestPath,
-        // Only the cancellable prompt-recall embed gets a signal, no SDK retries and an explicit timeout; every other
-        // caller (MCP memory_search, dashboard) keeps the SDK defaults.
-        ...(request ? { signal: request.signal, timeoutMs: request.timeoutMs } : {}),
       }),
     };
   } catch (err) {
@@ -473,42 +464,6 @@ async function embedQuery(
 }
 
 /**
- * A query embedding started ahead of memorySearch (prompt recall starts it at the top of the request, before the
- * project lookup) so its latency overlaps the other work. `abort()` cancels the HTTP call; `breakerOpen` means the
- * embed breaker was open, so no call was made and `promise` is already a keyword-only (null vector) result.
- */
-export interface QueryEmbedding {
-  /** The exact string embedded; memorySearch reuses the handle only when its own query input equals this. */
-  text: string;
-  startedAt: number;
-  promise: Promise<QueryEmbedResult>;
-  breakerOpen: boolean;
-  abort(): void;
-}
-
-export function startQueryEmbedding(
-  userId: string,
-  text: string,
-  opts: { breaker?: EmbedBreaker } = {},
-): QueryEmbedding {
-  const startedAt = Date.now();
-  if ((opts.breaker ?? promptRecallEmbedBreaker).isOpen()) {
-    log.info("memory_search: embedding_breaker: open, dense leg skipped", { user_id: userId });
-    return {
-      text,
-      startedAt,
-      promise: Promise.resolve({ vector: null }),
-      breakerOpen: true,
-      abort: () => undefined,
-    };
-  }
-  const controller = new AbortController();
-  const promise = embedQuery(userId, text, { signal: controller.signal, timeoutMs: embedTimeoutMs() });
-  promise.catch(() => undefined); // an abort after the deadline rejects this; nobody may be listening by then
-  return { text, startedAt, promise, breakerOpen: false, abort: () => controller.abort() };
-}
-
-/**
  * #307 option B (docs/design/current-truth-recall.md section 6): the two stores stay separate, and an empty
  * answer from the records store says where the raw text lives and what that text is. D-074: a raw hit is
  * "true when said", never current truth, so the pointer says so.
@@ -519,7 +474,7 @@ export const RAW_TEXT_POINTER =
 /** Why a memory_search served nothing (memory_recall_events.empty_reason, migration 126). */
 export type RecallEmptyReason = "below_floor" | "no_match";
 
-/** Where a recall event's records were served (migration 113); `prompt_hook` is the UserPromptSubmit push (lib/memory/prompt-recall.ts). */
+/** Where a recall event's records were served (migration 113); `prompt_hook` labels events from the per-prompt lookup, removed in 0.4.7. */
 export type RecallSurface = "mcp" | "preamble" | "prompt_hook";
 
 /**
@@ -561,7 +516,7 @@ export async function recordRecallEvent(
 }
 
 /** memorySearch's W3 behaviours. All default OFF, so callers that did not opt in (the
- * prompt-relevance preamble lines, the dashboard's memory search) behave exactly as
+ * dashboard's memory search) behave exactly as
  * before W3; only the MCP memory_search tool turns them on. */
 export interface MemorySearchOptions {
   /** Injectable clock for tests. */
@@ -578,41 +533,19 @@ export interface MemorySearchOptions {
    * True only for the /memories archive's search, which lists every live record.
    */
   includeStaleBlockers?: boolean;
-  /** L2: collapse paraphrases by embedding too (one extra read). The MCP tool sets it; prompt recall does not (budget). */
+  /** L2: collapse paraphrases by embedding too (one extra read). Only the MCP tool sets it. */
   collapseByMeaning?: boolean;
-  /** I33: also search the raw session excerpts (local runtime only). The MCP tool sets it; prompt recall does not (budget). */
+  /** I33: also search the raw session excerpts (local runtime only). Only the MCP tool sets it. */
   raw?: boolean;
   /**
    * A query that serves no record, sent with an explicit since/days and kind, is answered with the newest records those
-   * filters allow (`mode: "recent"`). Only the MCP tool sets it: prompt recall must stay silent when nothing is relevant.
+   * filters allow (`mode: "recent"`). Only the MCP tool sets it.
    */
   recentFallback?: boolean;
-  /** Optional stage clock (prompt recall's per-stage log): times the query embedding as `embed_query` and the RPC as `search_rpc`. */
-  stages?: { run<T>(name: "embed_query" | "search_rpc", fn: () => Promise<T>): Promise<T> };
-  /**
-   * Prompt recall: an embedding started earlier (startQueryEmbedding). Used only when its text equals the string this
-   * search would embed; otherwise ignored.
-   */
-  queryEmbedding?: QueryEmbedding;
-  /**
-   * Prompt recall: ms (from the embedding's start) the vector may take, capped at hop1BudgetMs minus verifyReserveMs. A keyword-only search runs from the start; if
-   * the vector has not arrived by then, or rejects, the embedding is aborted and the keyword rows are served (floor:
-   * lexical rule only). Unset: wait for the vector, as before.
-   */
-  embedDeadlineMs?: number;
-  /** Deadline mode: the caller's overall cap for this search, ms from the embedding's start (prompt recall passes its hop-1 budget). Default 1500. */
-  hop1BudgetMs?: number;
-  /** Deadline mode: ms kept after the fused RPC for verify/serve; the fused RPC must land by hop1BudgetMs minus this, else the keyword rows are served. Default 500. */
-  verifyReserveMs?: number;
-  /** Breaker fed by deadline misses (default: the process-wide prompt-recall breaker). Injectable for tests. */
-  embedBreaker?: EmbedBreaker;
-  /** Called once with how the embedding went, for the caller's own log line. */
-  onEmbedOutcome?: (o: { embedding_skipped: boolean; embedding_breaker?: "open"; embed_deadline_ms: number }) => void;
 }
 
-const DEFAULT_HOP1_BUDGET_MS = 1_500;
-const DEFAULT_VERIFY_RESERVE_MS = 500;
 const DEGRADED_KEYWORD_FLOOR = "No query embedding, so the relevance floor is off: every keyword match is served";
+
 /** Log one memory_search recall event off the request path -- for callers that set `logEvent: false`. */
 export function logSearchRecall(
   supabase: Db,
@@ -763,12 +696,15 @@ async function* recentRows(supabase: Db, userId: string, f: RecentFilters): Asyn
     Date.parse(b.created_at) - Date.parse(a.created_at) ||
     (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
+  // As in memory_search_scored (migration 144): scripted runs show only in a search of one project.
+  const scripted = f.projectId ? [true, false] : [false];
   const unended = await selectAllRows((from, to) =>
     supabase
       .from("code_sessions")
       .select("id, started_at")
       .eq("user_id", userId)
       .is("ended_at", null)
+      .in("scripted", scripted)
       .order("id", { ascending: true })
       .range(from, to),
   );
@@ -781,7 +717,12 @@ async function* recentRows(supabase: Db, userId: string, f: RecentFilters): Asyn
     .filter((r) => r.observedMs >= sinceMs);
 
   for (let offset = 0, size = RECENT_SESSION_CHUNK; ; offset += size, size = RECENT_SESSION_PAGE) {
-    let q = supabase.from("code_sessions").select("id, ended_at").eq("user_id", userId).not("ended_at", "is", null);
+    let q = supabase
+      .from("code_sessions")
+      .select("id, ended_at")
+      .eq("user_id", userId)
+      .in("scripted", scripted)
+      .not("ended_at", "is", null);
     if (f.sinceIso) q = q.gte("ended_at", f.sinceIso);
     const { data, error } = await q
       .order("ended_at", { ascending: false })
@@ -1009,16 +950,6 @@ export async function memorySearch(
   const prefixRecordQuery = rawLocal && recordQueryPrefixEnabled();
   if (rawLocal && !prefixRecordQuery) embedOnce(queryEmbedInput(searchText, ff.family)).catch(() => undefined);
   const queryInput = prefixRecordQuery ? queryEmbedInput(searchText, ff.family) : searchText;
-  // No deadline: an embedding the caller started earlier simply serves the matching query string instead of a second call.
-  if (
-    opts.embedDeadlineMs === undefined &&
-    opts.queryEmbedding?.text === queryInput &&
-    !opts.queryEmbedding.breakerOpen
-  ) {
-    embeds.set(queryInput, opts.queryEmbedding.promise);
-  }
-  const timed = <T>(name: "embed_query" | "search_rpc", fn: () => Promise<T>) =>
-    opts.stages ? opts.stages.run(name, fn) : fn();
   const baseArgs = {
     p_user_id: userId,
     p_query: searchText,
@@ -1042,121 +973,12 @@ export async function memorySearch(
       ...familyRpcArgs(ff),
     });
 
-  let vector: number[] | null;
-  let degraded: string | undefined;
-  let embeddingSkipped = false;
-  let breakerOpen = false;
-  let rpcStarted = Date.now();
-  let rpcCall: PromiseLike<Awaited<ReturnType<typeof runRpc>>>;
-  const hop1BudgetMs = opts.hop1BudgetMs ?? DEFAULT_HOP1_BUDGET_MS;
-  const verifyReserveMs = opts.verifyReserveMs ?? DEFAULT_VERIFY_RESERVE_MS;
-  // The vector may take as long as the hop-1 cap allows less the time verify needs to serve the keyword rows: past that
-  // point the keyword rows are the answer (an empty reply from the cap would be worse). Fused RPC shares the same cutoff.
-  const deadlineMs =
-    opts.embedDeadlineMs === undefined ? undefined : Math.min(opts.embedDeadlineMs, hop1BudgetMs - verifyReserveMs);
-  if (deadlineMs === undefined) {
-    ({ vector, degraded } = await timed("embed_query", () => embedOnce(queryInput)));
-    rpcStarted = Date.now();
-    rpcCall = runRpc(vector);
-  } else {
-    // Deadline mode (prompt recall): the embedding runs beside a keyword-only search (null vector, migration 121).
-    const breaker = opts.embedBreaker ?? promptRecallEmbedBreaker;
-    const handle =
-      opts.queryEmbedding && opts.queryEmbedding.text === queryInput
-        ? opts.queryEmbedding
-        : startQueryEmbedding(userId, queryInput, { breaker });
-    breakerOpen = handle.breakerOpen;
-    embeds.set(queryInput, handle.promise);
-    rpcStarted = Date.now();
-    // The builder is lazy and every .then() sends a request: wrap it once in a real Promise and reuse that.
-    const keywordCall = Promise.resolve(runRpc(null));
-    keywordCall.catch(() => undefined);
-    type Outcome = { kind: "vector"; r: QueryEmbedResult } | { kind: "late" } | { kind: "error"; err: unknown };
-    const outcome = await timed("embed_query", async (): Promise<Outcome> => {
-      if (handle.breakerOpen) return { kind: "late" };
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const wait = Math.max(0, deadlineMs - (Date.now() - handle.startedAt));
-      const late = new Promise<Outcome>((resolve) => {
-        timer = setTimeout(() => resolve({ kind: "late" }), wait);
-      });
-      const arrived = handle.promise.then(
-        (r): Outcome => ({ kind: "vector", r }),
-        (err): Outcome => ({ kind: "error", err }),
-      );
-      try {
-        return await Promise.race([arrived, late]);
-      } finally {
-        clearTimeout(timer);
-      }
-    });
-    if (outcome.kind === "vector") {
-      ({ vector, degraded } = outcome.r);
-      if (vector === null) {
-        // No key / feature off / ceiling hit: the keyword search already running is the same request.
-        rpcCall = keywordCall;
-      } else {
-        rpcStarted = Date.now();
-        if (!breakerOpen) breaker.recordSuccess();
-        // The fused RPC must land early enough to leave room for verify/serve inside the caller's cap; otherwise
-        // the keyword rows (already running or resolved) are served, as after a deadline skip.
-        const fused = Promise.resolve(runRpc(vector));
-        fused.catch(() => undefined); // a late result or rejection after the race is lost must not go unhandled
-        const rpcBy = handle.startedAt + hop1BudgetMs - verifyReserveMs;
-        let rpcTimer: ReturnType<typeof setTimeout> | undefined;
-        const tooSlow = new Promise<"slow">((resolve) => {
-          rpcTimer = setTimeout(() => resolve("slow"), Math.max(0, rpcBy - Date.now()));
-        });
-        try {
-          const winner = await Promise.race([
-            fused.then(
-              () => "done" as const,
-              () => "done" as const,
-            ),
-            tooSlow,
-          ]);
-          if (winner === "slow") {
-            embeddingSkipped = true;
-            vector = null;
-            rpcCall = keywordCall;
-            notes.push("SEARCH DEGRADED: semantic search ran out of time — keyword-only results");
-          } else {
-            rpcCall = fused;
-          }
-        } finally {
-          clearTimeout(rpcTimer);
-        }
-      }
-    } else {
-      embeddingSkipped = true;
-      vector = null;
-      rpcCall = keywordCall;
-      if (!breakerOpen) {
-        handle.abort();
-        // Only a deadline miss counts toward the breaker; an embedding that failed outright does not.
-        if (outcome.kind === "late") breaker.recordSkip();
-      }
-      if (outcome.kind === "error") {
-        log.warn("memory_search: query embedding failed, serving keyword-only", {
-          user_id: userId,
-          error: outcome.err instanceof Error ? outcome.err.message : String(outcome.err),
-        });
-      }
-      notes.push(
-        breakerOpen
-          ? "SEARCH DEGRADED: embedding breaker open — keyword-only results"
-          : "SEARCH DEGRADED: query embedding missed its deadline — keyword-only results",
-      );
-    }
-    opts.onEmbedOutcome?.({
-      embedding_skipped: embeddingSkipped,
-      ...(breakerOpen ? { embedding_breaker: "open" as const } : {}),
-      embed_deadline_ms: deadlineMs,
-    });
-  }
+  const { vector, degraded } = await embedOnce(queryInput);
   if (degraded) notes.push(degraded);
   const embedMs = Date.now() - started;
 
-  const { data, error } = await timed("search_rpc", async () => rpcCall);
+  const rpcStarted = Date.now();
+  const { data, error } = await runRpc(vector);
   if (error) throw new Error(`memory_search failed: ${error.message}`);
   const rpcMs = Date.now() - rpcStarted;
 
@@ -1164,34 +986,23 @@ export async function memorySearch(
   // The handoff slot's own pool: same query, vector, floor and filters as the main read, handoff kind only.
   let handoffPool: Array<MemoryRow & ScoredSignals> = [];
   if (handoffSlot) {
-    const { data: hData, error: hError } = await timed("search_rpc", async () =>
-      supabase.rpc("memory_search_scored", {
-        ...baseArgs,
-        p_kinds: [HANDOFF_KIND],
-        p_limit: HANDOFF_SLOT_POOL,
-        p_include_retired: false,
-        p_query_embedding: vector ? `[${vector.join(",")}]` : null,
-        p_since: sinceIso ?? null,
-        ...familyRpcArgs(ff),
-      }),
-    );
+    const { data: hData, error: hError } = await supabase.rpc("memory_search_scored", {
+      ...baseArgs,
+      p_kinds: [HANDOFF_KIND],
+      p_limit: HANDOFF_SLOT_POOL,
+      p_include_retired: false,
+      p_query_embedding: vector ? `[${vector.join(",")}]` : null,
+      p_since: sinceIso ?? null,
+      ...familyRpcArgs(ff),
+    });
     if (hError) log.warn("memory_search: handoff slot read failed, serving without it", { error: hError.message });
     else handoffPool = (hData ?? []) as unknown as Array<MemoryRow & ScoredSignals>;
   }
   // The floor needs the cosine leg: keyword-only results keep the pre-W3 behaviour
   // (any lexical match is served) rather than flooring every one away.
-  // A deadline skip is the exception: prompt recall serves into a prompt, so it keeps the lexical rule (b) (at least two
-  // matched lexemes and half the query's lexemes, plus the family's minimum hits) instead of serving every match.
-  const applyFloor = !!opts.floor && (vector !== null || embeddingSkipped);
-  if (opts.floor && vector === null && !embeddingSkipped) notes.push(DEGRADED_KEYWORD_FLOOR);
-  const floorFn = embeddingSkipped
-    ? (row: ScoredSignals) =>
-        passesRelevanceFloor(row, {
-          sem: Number.POSITIVE_INFINITY,
-          mixed: Number.POSITIVE_INFINITY,
-          lexMinHits: lexicalMinHits(ff.family),
-        })
-    : ff.floor;
+  const applyFloor = !!opts.floor && vector !== null;
+  if (opts.floor && vector === null) notes.push(DEGRADED_KEYWORD_FLOOR);
+  const floorFn = ff.floor;
   const aboveFloor = applyFloor && floorFn ? candidates.filter((r) => floorFn(r) || strongHitsOf(r) > 0) : candidates;
   // #436: an old blocker is old on every surface — dropped here, in TS after
   // the RPC (migration 116's function is untouched), and counted.
@@ -1318,9 +1129,6 @@ export async function memorySearch(
     user_id: userId,
     embed_ms: embedMs,
     rpc_ms: rpcMs,
-    embedding_skipped: embeddingSkipped,
-    embed_deadline_ms: deadlineMs ?? null,
-    ...(breakerOpen ? { embedding_breaker: "open" } : {}),
     ...timings,
     candidates: candidates.length,
     above_floor: aboveFloor.length,

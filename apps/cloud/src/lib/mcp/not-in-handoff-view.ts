@@ -58,7 +58,7 @@ async function readLiveNote(db: Db, userId: string, sessionId: string): Promise<
 }
 
 /**
- * The note as served: same <handoff> delimiters, header and cut pointer as the preamble/prompt-hook serve
+ * The note as served: same <handoff> delimiters, header and cut pointer as the preamble serve
  * (session-handoff-serve.ts), so a stored note cannot pass as part of the surrounding tool output, nor the reverse.
  */
 function handoffBlock(note: LiveNote, budget: number): NonNullable<NotInHandoffSection["handoff"]> {

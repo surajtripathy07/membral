@@ -273,14 +273,6 @@
     ]
   },
   {
-    "file": "memory/prompt-recall/route.ts",
-    "method": "import",
-    "segment": {},
-    "handlers": [
-      "POST"
-    ]
-  },
-  {
     "file": "memory/questionnaire/route.ts",
     "method": "import",
     "segment": {},

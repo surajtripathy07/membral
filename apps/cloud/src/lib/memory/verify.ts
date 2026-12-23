@@ -713,7 +713,7 @@ export async function rankAndServe(
     /**
      * L2: also collapse paraphrases by meaning (embedding cosine at the family's semantic_dedup cut, plus the text
      * rule's guards). One extra batched read of the best-ranked rows' vectors, so only the MCP tools ask for it;
-     * prompt recall and the preamble keep their latency budgets and collapse on text alone.
+     * the preamble keeps its latency budget and collapses on text alone.
      */
     collapseByMeaning?: boolean;
     /** L2: collapse same-fact paraphrases to one line (newest session wins). Default true. */

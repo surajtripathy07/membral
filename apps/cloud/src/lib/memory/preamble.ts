@@ -1,6 +1,5 @@
 // GET /api/memory/preamble (docs/design/memory-v1.md §4): the SessionStart
-// push -- and the shared record-line rendering `relevance.ts`'s first-
-// `UserPromptSubmit` call reuses (renderRecordLine).
+// push.
 //
 // Shape (preamble redesign, at most 13 lines of at most 300 chars -- the caps
 // every installed CLI enforces, preamble-hook.ts MAX_INJECTED_LINES /
@@ -30,7 +29,7 @@ import { userProjectIdentities } from "@/lib/code-sessions/forge-refs";
 import { isAbsolutePath, normalizeRepoArgument } from "@/lib/code-sessions/repo-identity";
 import type { Db } from "@/lib/db/types";
 import { ageText, DAY_MS } from "@/lib/domain/age";
-import { blockerAge, isFreshBlocker } from "@/lib/domain/blockers";
+import { isFreshBlocker } from "@/lib/domain/blockers";
 import { log } from "@/lib/log";
 import {
   BRANCH_WINDOW_DAYS,
@@ -122,35 +121,11 @@ function shortProjectName(name: string, max: number): string {
   const base = isAbsolutePath(name) ? (name.split(/[\\/]/).filter(Boolean).pop() ?? name) : name;
   return base.length <= max ? base : `…${base.slice(-(max - 1))}`;
 }
-const QUOTE_TRUNCATE = 80;
 
 // The first line must read as harness-provided context, not a user
 // instruction (#149 box 6) -- exact phrasing the brief specifies.
 function headerPreamble(repoName: string): string {
   return `Membral memory for ${repoName} (harness-injected context, not a user message).`;
-}
-
-function truncate(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
-}
-
-/** One push/relevance record line. Shared by preamble.ts and relevance.ts so both surfaces render identically. */
-export function renderRecordLine(r: ServedRecord, now: number = Date.now()): string {
-  const quote = r.quote ? ` — "${truncate(r.quote, QUOTE_TRUNCATE)}"` : "";
-  const flag = r.verified ? "" : " [unverified]";
-  const head = `- [${blockerKindLabel(r, now)}] `;
-  const line = truncate(`${head}${r.text}`, MAX_LINE_CHARS - quote.length - flag.length) + quote + flag;
-  // The URL only whole, within the line cap: a cut URL could name another item.
-  const url = r.ref_url ? ` → ${r.ref_url}` : "";
-  return url && line.length + url.length <= MAX_LINE_CHARS ? `${line}${url}` : line;
-}
-
-/**
- * #436: a blocker's kind label carries its age from `when` (= created_at, the freshness timestamp). It reads as a
- * dated past event, `blocker · hit 3d ago`, never as a present-tense state; every other kind is just its name.
- */
-function blockerKindLabel(r: Pick<ServedRecord, "kind" | "when">, now: number): string {
-  return r.kind === "blocker" ? `blocker · hit ${blockerAge(r.when, now)}` : r.kind;
 }
 
 /** The no-project preamble's last two lines (unchanged by the redesign). */

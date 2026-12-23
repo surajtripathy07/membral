@@ -31,7 +31,6 @@ const signals = (days: number) =>
           created_at: "2026-10-08T00:00:00Z",
         },
       ],
-      hooks: [],
     },
     days,
     "x",
@@ -50,7 +49,7 @@ describe("DogfoodPanel", () => {
   });
 
   it("shows the empty state for a fresh user or a failed read", () => {
-    const empty = summarizeDogfood({ events: [], verdicts: [], feedback: [], hooks: [] }, 7, "x");
+    const empty = summarizeDogfood({ events: [], verdicts: [], feedback: [] }, 7, "x");
     expect(renderToStaticMarkup(<DogfoodPanel data={{ week: empty, month: empty }} />)).toContain("dogfood-empty");
     expect(renderToStaticMarkup(<DogfoodPanel data={null} />)).toContain("dogfood-empty");
   });

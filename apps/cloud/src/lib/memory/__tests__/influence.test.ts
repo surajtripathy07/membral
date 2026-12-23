@@ -149,10 +149,10 @@ describe("reconcileRecallInfluence", () => {
     expect(res.influencedQuote).toBe(1);
   });
 
-  it("preamble event: every turn of the session counts, whatever its ts (or none)", async () => {
+  it("preamble event: turns from before it was served do not count, nor do turns with no ts", async () => {
     const db = setup({
       turns: [
-        turn(1, "2026-10-01T08:00:00.000Z", { text: QUOTE }), // hours "before" served_at
+        turn(1, "2026-10-01T08:00:00.000Z", { text: QUOTE }),
         turn(2, null as unknown as string, {
           kind: "tool_use",
           tool_name: "Edit",
@@ -161,8 +161,44 @@ describe("reconcileRecallInfluence", () => {
       ],
     });
     const res = await reconcileRecallInfluence(db.client, USER, SESSION);
-    expect(res).toEqual({ checked: 1, influencedQuote: 1, influencedEdit: 1 });
-    expect(db.getRows("memory_recall_events")[0].matched_turn_idx).toBe(1);
+    expect(res).toEqual({ checked: 1, influencedQuote: 0, influencedEdit: 0 });
+    expect(db.getRows("memory_recall_events")[0].matched_turn_idx).toBeNull();
+  });
+
+  it("preamble served mid-session (resume): only the turn after it is the match", async () => {
+    const db = setup({
+      turns: [
+        turn(1, "2026-10-01T08:00:00.000Z", { text: QUOTE }),
+        turn(9, "2026-10-01T10:03:00.000Z", { text: QUOTE }),
+      ],
+    });
+    const res = await reconcileRecallInfluence(db.client, USER, SESSION);
+    expect(res.influencedQuote).toBe(1);
+    expect(db.getRows("memory_recall_events")[0].matched_turn_idx).toBe(9);
+  });
+
+  it("a served record that came from this same session never counts; one from another session does", async () => {
+    const record = { user_id: USER, quote: QUOTE, paths: ["apps/cloud/src/lib/cache.ts"] };
+    const turns = [
+      turn(1, "2026-10-01T10:03:00.000Z", { text: QUOTE }),
+      turn(2, "2026-10-01T10:04:00.000Z", {
+        kind: "tool_use",
+        tool_name: "Edit",
+        file_path: "/r/apps/cloud/src/lib/cache.ts",
+      }),
+    ];
+    const own = setup({ records: [{ ...record, id: "rec-1", code_session_id: SESSION }], turns });
+    expect(await reconcileRecallInfluence(own.client, USER, SESSION)).toEqual({
+      checked: 1,
+      influencedQuote: 0,
+      influencedEdit: 0,
+    });
+    const other = setup({ records: [{ ...record, id: "rec-1", code_session_id: "sess-row-0" }], turns });
+    expect(await reconcileRecallInfluence(other.client, USER, SESSION)).toEqual({
+      checked: 1,
+      influencedQuote: 1,
+      influencedEdit: 1,
+    });
   });
 
   it("an MCP event echoing this session's preamble recall_token is reconciled; another token is not", async () => {

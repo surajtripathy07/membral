@@ -2,7 +2,7 @@
 // bullet: "Session-end questionnaire, verifiable answers only").
 //
 // Two answers to the same four questions about the context injected into a
-// session (preamble and prompt-hook lines):
+// session (the preamble lines):
 //
 // * self  — the session itself answers, through a forked `claude -p --resume`
 //   the CLI runs after SessionEnd (packages/cli/src/questionnaire.ts) and

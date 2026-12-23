@@ -15,7 +15,9 @@ vi.mock("@/lib/api-keys", () => ({ validateApiKey: (...a: unknown[]) => mockVali
 const mockBuildPreamble = vi.fn();
 vi.mock("@/lib/memory/preamble", () => ({ buildPreamble: (...a: unknown[]) => mockBuildPreamble(...a) }));
 const mockSelf = vi.fn();
-vi.mock("@/lib/memory/prompt-recall", () => ({ buildSessionStartSelfRecall: (...a: unknown[]) => mockSelf(...a) }));
+vi.mock("@/lib/memory/session-start-recall", () => ({
+  buildSessionStartSelfRecall: (...a: unknown[]) => mockSelf(...a),
+}));
 const mockHandoff = vi.fn();
 const mockPrevious = vi.fn();
 vi.mock("@/lib/memory/session-handoff-serve", () => ({

@@ -276,7 +276,7 @@ export function handoffSynthesisEnabled(): boolean {
 
 /**
  * True when MEMBRAL_HANDOFF_SEARCH is "1" or "true" (call-time read). OFF by default: when ON, handoff notes are
- * embedded at write time and `memory_search`, `memory_recall` and prompt recall include `handoff` in their default kinds.
+ * embedded at write time and `memory_search` and `memory_recall` include `handoff` in their default kinds.
  */
 export function handoffSearchEnabled(): boolean {
   const raw = process.env.MEMBRAL_HANDOFF_SEARCH?.trim().toLowerCase();

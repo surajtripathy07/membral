@@ -92,10 +92,10 @@ const detectToolsMock = vi.fn();
 vi.mock("../detect.js", () => ({ detectTools: (...a: unknown[]) => detectToolsMock(...a) }));
 
 const configureMCPServerMock = vi.fn();
-const configureUserPromptSubmitHookMock = vi.fn(async (..._a: unknown[]) => ({ success: true, message: "removed" }));
+const removePromptHookMock = vi.fn(async (..._a: unknown[]) => ({ success: true, message: "removed" }));
 vi.mock("../configure.js", () => ({
   configureMCPServer: (...a: unknown[]) => configureMCPServerMock(...a),
-  configureUserPromptSubmitHook: (...a: unknown[]) => configureUserPromptSubmitHookMock(...a),
+  removePromptHook: (...a: unknown[]) => removePromptHookMock(...a),
   resolveCliInvocation: () => ({ argv: ["/usr/bin/node", "/opt/membral/dist/index.js"] }),
 }));
 
@@ -110,18 +110,6 @@ vi.mock("../first-import.js", () => ({
   orderSourcesByRecency: (sources: readonly string[]) => [...sources],
   oneShotInvocation: (inv: unknown) => inv,
   spawnFirstImport: (...a: unknown[]) => spawnFirstImportMock(...a),
-}));
-
-// Prompt recall's stored choice (~/.membral/config.json), in memory.
-const cliConfigState = vi.hoisted(() => ({ promptRecall: true as boolean, writes: [] as boolean[] }));
-vi.mock("../cli-config.js", () => ({
-  defaultCliConfigPath: () => "/home/test/.membral/config.json",
-  promptRecallEnabled: () => cliConfigState.promptRecall,
-  setPromptRecall: (enabled: boolean) => {
-    cliConfigState.promptRecall = enabled;
-    cliConfigState.writes.push(enabled);
-    return true;
-  },
 }));
 
 // Step 6 (session-end hook) — mocked one level deep, same as every other
@@ -212,8 +200,6 @@ const CREDS = { email: "a@b.com", apiUrl: "https://membral.me", apiKey: "lls_key
 
 describe("setup", () => {
   beforeEach(() => {
-    cliConfigState.promptRecall = true;
-    cliConfigState.writes.length = 0;
     existsSyncMock.mockReturnValue(false);
     loadCredentialsMock.mockReturnValue(CREDS);
     resolveApiUrlMock.mockReturnValue("https://membral.me");
@@ -397,17 +383,6 @@ describe("setup", () => {
     expect(installSessionHookMock).not.toHaveBeenCalled();
   });
 
-  it("--dry-run --no-prompt-recall says the prompt hook would be removed, and stores nothing", async () => {
-    detectToolsMock.mockResolvedValue([{ name: "Claude Code", id: "claude-code", detected: true }]);
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    cliConfigState.writes.length = 0;
-    await setup({ dryRun: true, noPromptRecall: true });
-    const out = log.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(out).toContain("remove the Membral UserPromptSubmit hook (prompt recall off)");
-    expect(cliConfigState.writes).toEqual([]);
-    expect(installSessionHookMock).not.toHaveBeenCalled();
-  });
-
   // Step 6 — session-end hook (2026-09-12 refocus goal, W4/D5: PRODUCT.md's
   // user flow step 2, "sessions are captured at session end", is only true
   // once setup actually calls the installer instead of leaving it as a
@@ -428,23 +403,6 @@ describe("setup", () => {
       await setup({ yes: true });
 
       expect(installSessionHookMock).toHaveBeenCalledTimes(1);
-      expect(installSessionHookMock).toHaveBeenCalledWith({ promptRecall: true });
-
-      // --no-prompt-recall is stored, and a later plain setup keeps it off.
-      installSessionHookMock.mockClear();
-      cliConfigState.writes.length = 0;
-      await setup({ yes: true, noPromptRecall: true });
-      expect(installSessionHookMock).toHaveBeenCalledWith({ promptRecall: false });
-      expect(cliConfigState.writes).toEqual([false]);
-      installSessionHookMock.mockClear();
-      await setup({ yes: true });
-      expect(installSessionHookMock).toHaveBeenCalledWith({ promptRecall: false });
-      // --prompt-recall turns it back on, and that is stored too.
-      installSessionHookMock.mockClear();
-      await setup({ yes: true, promptRecall: true });
-      expect(installSessionHookMock).toHaveBeenCalledWith({ promptRecall: true });
-      expect(cliConfigState.writes).toEqual([false, true]);
-      expect(cliConfigState.promptRecall).toBe(true);
     });
 
     it("skips the Claude Code hooks and MCP when the Membral plugin is installed, and says so", async () => {
@@ -464,19 +422,17 @@ describe("setup", () => {
       expect(out).toContain("the Membral plugin (membral@membral) is installed");
     });
 
-    it("with the plugin installed, --no-prompt-recall still removes only our prompt hook from settings.json", async () => {
+    it("with the plugin installed, still removes the old prompt hook from settings.json, but not on --dry-run", async () => {
       detectToolsMock.mockResolvedValue([{ name: "Claude Code", id: "claude-code", detected: true }]);
       vi.spyOn(console, "log").mockImplementation(() => {});
       findMembralPluginMock.mockResolvedValueOnce("membral@membral");
-      await setup({ yes: true });
-      expect(configureUserPromptSubmitHookMock).not.toHaveBeenCalled();
+      await setup({ dryRun: true });
+      expect(removePromptHookMock).not.toHaveBeenCalled();
 
       findMembralPluginMock.mockResolvedValueOnce("membral@membral");
-      await setup({ yes: true, noPromptRecall: true });
+      await setup({ yes: true });
       expect(installSessionHookMock).not.toHaveBeenCalled();
-      expect(configureUserPromptSubmitHookMock).toHaveBeenCalledWith("/home/test/.claude/settings.json", {
-        remove: true,
-      });
+      expect(removePromptHookMock).toHaveBeenCalledWith("/home/test/.claude/settings.json");
     });
 
     it("installs the Claude Code hooks and MCP when no Membral plugin is installed", async () => {
@@ -582,7 +538,6 @@ describe("setup", () => {
       await setup({ yes: true });
 
       expect(installSessionHookMock).toHaveBeenCalledTimes(1);
-      expect(installSessionHookMock).toHaveBeenCalledWith({ promptRecall: true });
     });
 
     it("skips the hook (and does not error) when no Claude Code is detected", async () => {

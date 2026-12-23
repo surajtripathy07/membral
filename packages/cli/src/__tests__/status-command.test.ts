@@ -323,7 +323,6 @@ describe("statusCommand membral-on-membral line", () => {
         used: 2,
         contradicted: 1,
         empty: 3,
-        hook: { budget_hit: 1, timeout: 1 },
         feedback: { total: 4, stale: 4 },
       },
       quotes: [],
@@ -336,7 +335,7 @@ describe("statusCommand membral-on-membral line", () => {
     await statusCommand({}, { fetchImpl });
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
     expect(lines.filter((l) => l.startsWith("membral on membral: "))).toEqual([
-      "membral on membral: served 5 · used 2 · contradicted 1 · feedback 4 · empty 3 · budget-hit 2 (7 days)",
+      "membral on membral: served 5 · used 2 · contradicted 1 · feedback 4 · empty 3 (7 days)",
     ]);
   });
 

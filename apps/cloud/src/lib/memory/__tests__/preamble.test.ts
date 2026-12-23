@@ -2,7 +2,7 @@ import { RECALL_VS_STATE_SHORT } from "@membral/core";
 import { makeMemoryFakeSupabase as makeFakeSupabase, type Row } from "@membral/test-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dismissBlocker, undoBlockerDismissal } from "../blocker-dismiss";
-import { buildPreamble, ROUTING_LINE, renderRecordLine } from "../preamble";
+import { buildPreamble, ROUTING_LINE } from "../preamble";
 import type { ServedRecord } from "../verify";
 
 const USER = "user-1";
@@ -371,29 +371,5 @@ describe("buildPreamble", () => {
     const text = result.lines.join("\n");
     expect(text).toContain("Another session ran here 3h ago on branch flags-cleanup (session older-1111).");
     expect(text).not.toContain("mine…");
-  });
-});
-
-describe("renderRecordLine", () => {
-  const rec = (o: Partial<ServedRecord>) =>
-    ({
-      id: "r",
-      kind: "decision",
-      text: "kept the queue",
-      quote: null,
-      verified: true,
-      when: "2026-10-06T00:00:00Z",
-      ...o,
-    }) as ServedRecord;
-  const url = "https://github.com/acme/codehub/issues/12";
-
-  it("appends the ref's URL when it fits", () => {
-    expect(renderRecordLine(rec({ ref_url: url }))).toBe(`- [decision] kept the queue → ${url}`);
-  });
-
-  it("caps the text at 300 chars and drops a URL that would pass the cap", () => {
-    const line = renderRecordLine(rec({ text: "word ".repeat(100), ref_url: url }));
-    expect(line.length).toBeLessThanOrEqual(300);
-    expect(line).not.toContain("→");
   });
 });

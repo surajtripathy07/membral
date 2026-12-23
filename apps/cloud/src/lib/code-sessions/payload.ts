@@ -141,16 +141,6 @@ const MAX_TURNS_PER_SESSION = 20_000;
 // request — 137 sub-agents was the entire founder-1k corpus (ADR 0026 §1.3).
 const MAX_SUBAGENTS_PER_SESSION = 2_000;
 
-const hookCount = z.number().int().min(0).max(1_000_000);
-export const HookOutcomesSchema = z.object({
-  calls: hookCount,
-  injected: hookCount,
-  empty: hookCount,
-  budget_hit: hookCount,
-  timeout: hookCount,
-  errors: hookCount,
-});
-
 export const RawCodeSessionSchema = z.object({
   source: z.string().min(1),
   sourceSessionId: z.string().min(1),
@@ -171,15 +161,14 @@ export const RawCodeSessionSchema = z.object({
   // turns' actions were looked for; absent => a pre-W3 CLI. Stored as
   // code_sessions.props.actions_version.
   actionsVersion: z.number().int().min(1).max(1000).optional(),
+  // A program ran it (core isScriptedRun). Stored as code_sessions.scripted.
+  scripted: z.boolean().optional(),
   subAgents: z.array(RawSubAgentSchema).max(MAX_SUBAGENTS_PER_SESSION).optional(), // D3
   // A sub-agent's own session: the spawning session's sourceSessionId
   // (stored in code_sessions.parent_source_session_id, migration 089) and
   // the spawn's metadata. Absent on every top-level session.
   parentSessionId: z.string().min(1).max(MAX_SUBAGENT_ID_FIELD_CHARS).optional(),
   subAgent: RawSubAgentSchema.optional(),
-  // Recall-precision W3b: the CLI prompt hook's outcome counts for this
-  // session (old CLIs send nothing). Stored as code_sessions.props.hook_outcomes.
-  hookOutcomes: HookOutcomesSchema.optional(),
 });
 
 export type RawCodeSessionPayload = z.infer<typeof RawCodeSessionSchema>;

@@ -1,6 +1,6 @@
 // Code-session id resolution for the MCP session tools (get_code_session,
-// session_summary). Agents copy the 8-char short id a prompt-recall line or
-// the preamble shows (`session abcd1234`), so a unique prefix of at least
+// session_summary). Agents copy the 8-char short id a
+// session-start line shows (`session abcd1234`), so a unique prefix of at least
 // SESSION_ID_PREFIX_MIN hex chars resolves to the full id. The prefix may be of
 // the Membral id (code_sessions.id) or of the harness's own session id
 // (code_sessions.source_session_id, what Claude Code's hooks and transcript

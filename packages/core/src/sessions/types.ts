@@ -141,24 +141,10 @@ export interface RawCodeSession {
    * for, so none means none happened; absent => a pre-W3 CLI (no action data).
    */
   actionsVersion?: number;
+  /** True when a program ran this session (`claude -p`), not a person: see isScriptedRun. Absent when unknown. */
+  scripted?: boolean;
   /** Set only on a sub-agent's own session: the spawn's metadata (agentType, description, toolUseId, model, …), same shape as the parent's `subAgents[]` entry. */
   subAgent?: RawSubAgent;
-  /**
-   * Recall-precision W3b: the CLI prompt hook's outcomes for this session,
-   * summed from the client-only outcome log. Absent from older CLIs and when
-   * the hook never ran for the session. Stored as code_sessions.props.hook_outcomes.
-   */
-  hookOutcomes?: HookOutcomeSummary;
-}
-
-/** Per-session prompt-hook outcome counts (recall-precision W3b). `calls` = every other field summed. */
-export interface HookOutcomeSummary {
-  calls: number;
-  injected: number;
-  empty: number;
-  budget_hit: number;
-  timeout: number;
-  errors: number;
 }
 
 export interface RawTurn {

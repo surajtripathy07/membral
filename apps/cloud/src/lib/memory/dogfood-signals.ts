@@ -13,9 +13,6 @@
 //       that did not run the floor) counts in `empty` only.
 //   confirmed / contradicted — served_record_verdicts (migration 125), the
 //       extraction pass's verdict per served record. Week = created_at.
-//   hook (calls / injected / empty / budget_hit / timeout / errors) —
-//       code_sessions.props.hook_outcomes, the CLI prompt hook's per-session
-//       summary sent with the upload (old CLIs send none). Week = ended_at.
 //   feedback by sentiment — session_feedback (migration 125). Week = created_at.
 //
 // A missing table or column (a database before 125/126) reads as zero for
@@ -27,8 +24,6 @@ import { selectAllRows } from "@/lib/util/pagination";
 
 export const DOGFOOD_SENTIMENTS = ["wrong", "stale", "missing", "noise", "slow", "useful"] as const;
 export type DogfoodSentiment = (typeof DOGFOOD_SENTIMENTS)[number];
-const HOOK_KEYS = ["calls", "injected", "empty", "budget_hit", "timeout", "errors"] as const;
-export type HookCounts = Record<(typeof HOOK_KEYS)[number], number>;
 export const DOGFOOD_QUOTE_LIMIT = 10;
 
 export interface DogfoodCounts {
@@ -43,7 +38,6 @@ export interface DogfoodCounts {
   empty: number;
   empty_below_floor: number;
   empty_no_match: number;
-  hook: HookCounts;
   feedback: Record<DogfoodSentiment, number> & { total: number };
 }
 
@@ -93,11 +87,6 @@ export interface VerdictRow {
   created_at: string;
 }
 export interface FeedbackRow extends DogfoodQuote {}
-export interface HookRow {
-  id: string;
-  ended_at: string | null;
-  hook_outcomes: unknown;
-}
 
 export const zeroCounts = (): DogfoodCounts => ({
   served: 0,
@@ -110,7 +99,6 @@ export const zeroCounts = (): DogfoodCounts => ({
   empty: 0,
   empty_below_floor: 0,
   empty_no_match: 0,
-  hook: { calls: 0, injected: 0, empty: 0, budget_hit: 0, timeout: 0, errors: 0 },
   feedback: { wrong: 0, stale: 0, missing: 0, noise: 0, slow: 0, useful: 0, total: 0 },
 });
 
@@ -124,11 +112,9 @@ export function isoWeek(at: string | Date): string {
   return `${thursday.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
-
 /** Pure aggregation over already-read rows, exported for tests. */
 export function summarizeDogfood(
-  input: { events: EventRow[]; verdicts: VerdictRow[]; feedback: FeedbackRow[]; hooks: HookRow[] },
+  input: { events: EventRow[]; verdicts: VerdictRow[]; feedback: FeedbackRow[] },
   days: number,
   since: string,
 ): DogfoodSignals {
@@ -182,11 +168,6 @@ export function summarizeDogfood(
       if ((DOGFOOD_SENTIMENTS as readonly string[]).includes(s)) c.feedback[s] += 1;
       c.feedback.total += 1;
     }
-  }
-  for (const h of input.hooks) {
-    if (!h.ended_at || !h.hook_outcomes || typeof h.hook_outcomes !== "object") continue;
-    const o = h.hook_outcomes as Record<string, unknown>;
-    for (const c of buckets(h.ended_at, h.id)) for (const k of HOOK_KEYS) c.hook[k] += num(o[k]);
   }
 
   const quotes = [...input.feedback]
@@ -267,7 +248,7 @@ export async function getDogfoodSignalsWindows(
           .order("id", { ascending: true })
           .range(from, to) as unknown as PromiseLike<{ data: EventRow[] | null; error: { message: string } | null }>,
     );
-  const [events, verdicts, feedback, hooks, questionnaires] = await Promise.all([
+  const [events, verdicts, feedback, questionnaires] = await Promise.all([
     // Before migration 126 the empty_reason column is absent: read without it.
     readEvents(`${eventCols}, empty_reason`).catch((err) => {
       if (isMissingRelation(err)) return readEvents(eventCols);
@@ -298,20 +279,6 @@ export async function getDogfoodSignalsWindows(
           .range(from, to),
       ),
     ),
-    orEmpty(() =>
-      selectAllRows<HookRow>(
-        (from, to) =>
-          db
-            .from("code_sessions")
-            .select("id, ended_at, hook_outcomes:props->hook_outcomes")
-            .eq("user_id", userId)
-            .gte("ended_at", since)
-            .not("props->hook_outcomes", "is", null)
-            .order("ended_at", { ascending: true })
-            .order("id", { ascending: true })
-            .range(from, to) as unknown as PromiseLike<{ data: HookRow[] | null; error: { message: string } | null }>,
-      ),
-    ),
     // Before migration 127: no rows, agreement n=0.
     orEmpty(() =>
       selectAllRows<QuestionnaireRow>(
@@ -340,7 +307,6 @@ export async function getDogfoodSignalsWindows(
           events: inWindow(events, (r) => r.served_at),
           verdicts: inWindow(verdicts, (r) => r.created_at),
           feedback: inWindow(feedback, (r) => r.created_at),
-          hooks: inWindow(hooks, (r) => r.ended_at),
         },
         days,
         from,

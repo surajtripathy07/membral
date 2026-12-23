@@ -15,6 +15,7 @@
     "branch": "main",
     "path": "/private/tmp/claude-1000/-Users-CodeHub-dev-codehub-api/00000000-0000-4000-8000-000000000001/scratchpad/e2e/R/src/billing-s09"
   },
+  "scripted": true,
   "source": "claude-code",
   "sourceSessionId": "r-nohook-medium-1",
   "startedAt": "2026-09-25T22:32:44.372Z",

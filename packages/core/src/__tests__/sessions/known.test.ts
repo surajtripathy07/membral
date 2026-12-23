@@ -98,4 +98,8 @@ describe("parser-version refresh (issue #171)", () => {
     expect(knownSessionProbe({ ...session(1, ended), actionsVersion: 2 }).actions_version).toBe(2);
     expect("actions_version" in knownSessionProbe(session(1, ended))).toBe(false);
   });
+  it("the probe says scripted only for a scripted run", () => {
+    expect(knownSessionProbe({ ...session(1, ended), scripted: true }).scripted).toBe(true);
+    expect("scripted" in knownSessionProbe(session(1, ended))).toBe(false);
+  });
 });

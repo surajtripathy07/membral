@@ -20,9 +20,9 @@ import { getServiceClient } from "@/lib/db/clients";
 import { handoffSynthesisEnabled } from "@/lib/env";
 import { log } from "@/lib/log";
 import { buildPreamble } from "@/lib/memory/preamble";
-import { buildSessionStartSelfRecall } from "@/lib/memory/prompt-recall";
 import { recordRecallEvent } from "@/lib/memory/search";
 import { loadPreviousSessionHandoff, loadServedHandoff } from "@/lib/memory/session-handoff-serve";
+import { buildSessionStartSelfRecall } from "@/lib/memory/session-start-recall";
 import { keyBucket } from "@/lib/rate-limit";
 
 // #361: the harness's own session id (Claude Code's SessionStart

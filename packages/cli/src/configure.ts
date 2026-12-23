@@ -56,14 +56,10 @@ export const SESSION_END_HOOK_TIMEOUT_SEC = 10;
 // runs `preamble --hook` to inject the memory preamble as additionalContext
 // at the start of every session.
 const PREAMBLE_HOOK_MARKER = "preamble --hook";
-// Prompt-time recall (docs/design/prompt-time-recall.md): the
-// UserPromptSubmit entry, installed alongside the other two by the same
-// `installSessionHook` call. `membral prompt-hook` answers in about 4 s or
-// prints nothing; the timeout is headroom for a slow node start.
+// The per-prompt lookup older versions installed as a UserPromptSubmit hook; setup removes it.
 // Matched as the command's exact last word, never a substring: a user's own
 // `~/.claude/hooks/user-prompt-hook.sh` is not ours to rewrite or remove.
 const PROMPT_HOOK_MARKER = (command: string): boolean => /(?:^|\s)prompt-hook$/.test(command.trimEnd());
-export const PROMPT_HOOK_TIMEOUT_SEC = 5;
 // Stop hook (Lever 2): `session-end-hook --stop` uploads the still-open session's transcript so far.
 // Own marker (exact tail) so it never matches, upgrades or removes the SessionEnd entry.
 const STOP_HOOK_MARKER = (command: string): boolean => /(?:^|\s)session-end-hook --stop$/.test(command.trimEnd());
@@ -254,10 +250,6 @@ function buildPreambleHookCommand(invocation: CliInvocation): string {
 
 function buildStopHookCommand(invocation: CliInvocation): string {
   return `${quoteArgv(invocation.argv)} session-end-hook --stop`;
-}
-
-function buildPromptHookCommand(invocation: CliInvocation): string {
-  return `${quoteArgv(invocation.argv)} prompt-hook`;
 }
 
 // Hook commands run through a shell (we don't use the "args" exec-form
@@ -510,23 +502,15 @@ export async function configureSessionStartHook(
   );
 }
 
-/**
- * Install or remove the Membral UserPromptSubmit hook (prompt-time recall) in
- * a Claude Code settings.json. Same idempotency, upgrade and removal behaviour
- * as the two above; an older entry without the `timeout` floor is upgraded.
- */
-export async function configureUserPromptSubmitHook(
-  settingsPath: string,
-  opts: SessionHookOptions = {},
-): Promise<ConfigureResult> {
+/** Remove the UserPromptSubmit hook older versions installed; the user's own hooks on that event stay. */
+export async function removePromptHook(settingsPath: string): Promise<ConfigureResult> {
   return configureCommandHook(
     settingsPath,
     "UserPromptSubmit",
     PROMPT_HOOK_MARKER,
     "user-prompt-submit (prompt recall)",
-    opts,
-    buildPromptHookCommand,
-    { timeout: PROMPT_HOOK_TIMEOUT_SEC },
+    { remove: true },
+    () => "",
   );
 }
 

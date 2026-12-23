@@ -32,7 +32,6 @@ import {
 } from "./code-session-upload.js";
 import { createGitRemoteCache, resolveGitRemote } from "./git-remote.js";
 import type { HarnessId } from "./harness-scan.js";
-import { readHookOutcomes, withHookOutcomes } from "./hook-outcomes.js";
 import {
   formatElapsed,
   formatParseLine,
@@ -91,8 +90,6 @@ function defaultRootFor(source: string): string {
 }
 
 export interface ImportSessionsOptions extends UploadFlags {
-  /** The prompt hook's outcome log (default ~/.membral/hook.log); its per-session counts ride the upload. */
-  hookLogPath?: string;
   root?: string;
   since?: string;
   dryRun?: boolean;
@@ -802,11 +799,8 @@ export async function importSessions(opts: ImportSessionsOptions, client?: ApiCl
   // project's list feeding it was already sorted descending) — newest
   // batch, from any project, goes first.
   const pending: { key: string; batch: RawCodeSession[]; newestMs: number }[] = [];
-  // Recall-precision W3b: each session carries its prompt-hook outcome counts (hook-outcomes.ts).
-  const hookOutcomes = readHookOutcomes(opts.hookLogPath);
   for (const [key, sessions] of byProject) {
-    const withHooks = sessions.map((s) => withHookOutcomes(s, hookOutcomes));
-    for (const batch of splitIntoBatches(sortSessionsNewestFirst(withHooks))) {
+    for (const batch of splitIntoBatches(sortSessionsNewestFirst(sessions))) {
       pending.push({ key, batch, newestMs: Date.parse(batch[0].endedAt) });
     }
   }

@@ -6,7 +6,7 @@
 // (rulings, measured results, the file a finding was about); the store kept
 // them when the session was uploaded earlier.
 //
-// Data layer only: the session-scoped read and the ranking. prompt-recall.ts
+// Data layer only: the session-scoped read and the ranking. session-start-recall.ts
 // collapses, caps and renders (it owns the line shape), so this file has no
 // import back into it.
 //
@@ -154,58 +154,4 @@ export async function loadSessionSelfRecords(
   // The stored `verified` flag is the extraction-time receipt check; this path does not re-read turns.
   const records = ranked.map((r) => toServedRecord(r, { verified: r.verified, turn_idx: r.turn_idx }, ctx));
   return { found: true, sessions: allIds.length, records };
-}
-
-/** The topic-search fallback's query is cut to this. */
-export const CONTINUATION_FOCUS_MAX_CHARS = 800;
-
-/** A section heading in a continuation summary: `4. Pending items:`, `## Next steps`, `**Current work**:`. */
-const HEADING_RE =
-  /^(?:\d+[.)]\s+([A-Z][^\n]{0,80}?):\s*$|#{1,6}\s+([^\n]{1,80}?)\s*:?\s*$|\*\*([^*\n]{1,80}?):?\*\*:?\s*$)/;
-/** Section titles the fallback reads, in the order it reads them: what is next, then what is open, then what was in hand. */
-const FOCUS_TITLES: readonly RegExp[] = [/\bnext\b/i, /\bpending\b/i, /\bcurrent work\b/i];
-/** The harness's closing instructions (where the transcript lives, how to resume) are not the work. */
-const TRAILER_RE = /full transcript at:|^continue the conversation from where it left off/i;
-
-/**
- * The part of a continuation summary the topic-search fallback searches on: the bodies of its "next step", "pending"
- * and "current work" sections, in that order, cut to CONTINUATION_FOCUS_MAX_CHARS; with no such section, the last
- * CONTINUATION_FOCUS_MAX_CHARS characters before the harness's closing instructions. Idempotent on its own output
- * (a heading-free text under the cap comes back unchanged), so the CLI and the route may both apply it. Pure;
- * mirrored in packages/cli/src/prompt-hook.ts.
- */
-export function continuationFocusText(summary: string): string {
-  const lines = summary.split(/\r?\n/);
-  // The harness's closing instructions sit at the END; an earlier quoted pointer in the body must not cut it short.
-  const lastIndex = (re: RegExp) => {
-    for (let i = lines.length - 1; i >= 0; i--) if (re.test(lines[i].trim())) return i;
-    return -1;
-  };
-  const pointerAt = lastIndex(/full transcript at:/i);
-  const end = pointerAt >= 0 ? pointerAt : lastIndex(TRAILER_RE);
-  const body = end >= 0 ? lines.slice(0, end) : lines;
-  const sections: { title: string; text: string[] }[] = [];
-  let cur: { title: string; text: string[] } | null = null;
-  for (const line of body) {
-    const m = HEADING_RE.exec(line);
-    if (m) {
-      cur = { title: (m[1] ?? m[2] ?? m[3] ?? "").trim(), text: [] };
-      sections.push(cur);
-    } else if (cur) {
-      cur.text.push(line);
-    }
-  }
-  const picked: string[] = [];
-  for (const title of FOCUS_TITLES) {
-    // The LAST non-empty matching section: a summary can quote an earlier one in its body.
-    for (let i = sections.length - 1; i >= 0; i--) {
-      if (!title.test(sections[i].title)) continue;
-      const text = sections[i].text.join("\n").trim();
-      if (!text) continue;
-      if (!picked.includes(text)) picked.push(text);
-      break;
-    }
-  }
-  if (picked.length > 0) return picked.join("\n").slice(0, CONTINUATION_FOCUS_MAX_CHARS).trim();
-  return body.join("\n").trim().slice(-CONTINUATION_FOCUS_MAX_CHARS).trim();
 }

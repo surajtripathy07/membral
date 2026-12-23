@@ -15,8 +15,6 @@ export interface Harness {
   name: string;
   description: string;
   intro: string;
-  /** README "Supported agents" row: the per-prompt lookup is Claude Code only. */
-  promptLookup: boolean;
   connectHint: string;
   snippet: string;
 }
@@ -46,7 +44,6 @@ export const HARNESSES: Harness[] = [
       "Membral keeps your Claude Code sessions in one store on your machine and lets Claude Code search them over MCP, with each record linked to its session.",
     intro:
       "Membral reads Claude Code's transcripts from disk, keeps the sessions in one store on your machine, and extracts decisions, learnings and outcomes, each with its quote and a link to the session. Claude Code searches the store over MCP.",
-    promptLookup: true,
     connectHint:
       "Run in your shell with the claude CLI on your PATH. Replace YOUR_API_KEY with the key npx membral local up printed.",
     snippet: `claude mcp add-json membral '${claudeEntry}' --scope user`,
@@ -58,7 +55,6 @@ export const HARNESSES: Harness[] = [
       "Membral keeps your opencode sessions in one store on your machine and lets opencode search them over MCP, with each record linked to its session.",
     intro:
       "Membral reads opencode's transcripts from disk, keeps the sessions in one store on your machine, and extracts decisions, learnings and outcomes, each with its quote and a link to the session. opencode searches the store over MCP.",
-    promptLookup: false,
     connectHint:
       "Merge into ~/.config/opencode/opencode.json. Replace YOUR_API_KEY with the key npx membral local up printed.",
     snippet: opencodeEntry,
@@ -70,7 +66,6 @@ export const HARNESSES: Harness[] = [
       "Membral keeps your Codex CLI sessions in one store on your machine and lets Codex search them over MCP, with each record linked to its session.",
     intro:
       "Membral reads Codex CLI's transcripts from disk, keeps the sessions in one store on your machine, and extracts decisions, learnings and outcomes, each with its quote and a link to the session. Codex searches the store over MCP.",
-    promptLookup: false,
     connectHint: "With the stack running, run the CLI's setup command. It is listed under Commands in the README.",
     snippet: "membral setup",
   },
@@ -87,11 +82,5 @@ export function capabilityRows(h: Harness): { k: string; v: string }[] {
     { k: "Sync", v: "membral sessions, plus a 20-minute sweep" },
     { k: "MCP", v: `${h.name} searches with memory_search, memory_recall and get_code_session` },
     { k: "Preamble", v: "Added at session start" },
-    {
-      k: "Prompt lookup",
-      v: h.promptLookup
-        ? "Matching records arrive with each prompt, in Claude Code only"
-        : "Not available here: the per-prompt lookup is Claude Code only",
-    },
   ];
 }

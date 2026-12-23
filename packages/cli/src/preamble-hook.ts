@@ -55,7 +55,6 @@ import { dirname, join } from "node:path";
 import { createUploadClient, resolveUploadConfig } from "./code-session-upload.js";
 import { resolveGitBranch, resolveGitRemote } from "./git-remote.js";
 import type { ApiClient } from "./lib/api-client.js";
-import { resetInjectedIds } from "./prompt-recall-state.js";
 import { isQuestionnaireRun } from "./questionnaire.js";
 
 // 20s (temporary, 2026-09-25): production answered in ~2-3s from a client far from the function region (functions iad1, DB Singapore) and
@@ -76,7 +75,7 @@ export const MAX_INJECTED_LINES = 13;
 export const MAX_LINE_CHARS = 300;
 /** Self-recall lines: header, at most six records (the route's cap) and the footer; their own cap, beside MAX_INJECTED_LINES. */
 export const MAX_SELF_LINES = 8;
-/** A self-recall line carries a record's full text plus ref and link, as prompt-recall lines do (prompt-hook.ts MAX_PROMPT_LINE_CHARS). */
+/** A self-recall line carries a record's full text plus ref and link. */
 export const MAX_SELF_LINE_CHARS = 720;
 /**
  * The session's handoff note (`handoff_text`), shown whole up to this many characters: a ceiling above the server's
@@ -376,20 +375,6 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
   if (input.cwd !== undefined && typeof input.cwd !== "string") {
     debug("hook input cwd is not a string — skipping");
     return;
-  }
-
-  // DEDUPE RESET: after `/compact` or `/clear` the records prompt-hook injected are gone from the context, so the
-  // session may be served them again. Local disk only: done before the credentials and network steps.
-  const startSource = (input as { source?: unknown }).source;
-  const startSessionId = (input as { session_id?: unknown }).session_id;
-  if (
-    (opts.format ?? "claude-code") === "claude-code" &&
-    (startSource === "compact" || startSource === "clear") &&
-    typeof startSessionId === "string" &&
-    startSessionId.length > 0 &&
-    startSessionId.length <= 200
-  ) {
-    resetInjectedIds(opts.hookLogPath ?? join(homedir(), ".membral", "hook.log"), startSessionId);
   }
 
   // Same shared credential resolver every other command uses (flags > env >

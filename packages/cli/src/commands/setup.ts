@@ -15,8 +15,6 @@ export const setupCommand: Command = {
       deviceName: stringFlag(flags, "device-name"),
       dryRun: boolFlag(flags, "dry-run"),
       noSweep: boolFlag(flags, "no-sweep"),
-      noPromptRecall: boolFlag(flags, "no-prompt-recall"),
-      promptRecall: boolFlag(flags, "prompt-recall"),
       copilot: boolFlag(flags, "copilot"),
       copilotCli: boolFlag(flags, "copilot-cli"),
       agy: boolFlag(flags, "agy"),

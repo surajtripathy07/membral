@@ -14,6 +14,7 @@ import {
   parseSlashCommandMessage,
   toolResultText,
 } from "./forge-actions.js";
+import { isScriptedRun } from "./headless-runs.js";
 import { buildInputDigest, type InputDigestConfig } from "./input-digest.js";
 import { redactFileSecrets, redactSecrets } from "./redact.js";
 import type {
@@ -251,6 +252,8 @@ export interface CCEvent {
   message?: CCMessage;
   cwd?: string;
   gitBranch?: string;
+  /** How Claude Code was started: "cli" (typed), "sdk-cli" (`claude -p`), ... */
+  entrypoint?: string;
   timestamp?: string;
   isMeta?: boolean | null;
   /** The compaction summary Claude Code writes as a user message after `/compact` or an auto-compact. */
@@ -469,6 +472,8 @@ export const claudeCodeParser: CodeSessionParser = {
       );
       child.parentSessionId = parent.sourceSessionId;
       child.subAgent = meta;
+      // A sub-agent always has one prompt, so its own count says nothing.
+      child.scripted = parent.scripted;
       // A child with no cwd/branch of its own resolves to the parent's
       // project (same repo identity) rather than "Unassigned".
       child.repo = {
@@ -523,6 +528,7 @@ function parseTranscript(
   const timestamps: string[] = [];
   let cwd: string | undefined;
   let gitBranch: string | undefined;
+  let entrypoint: string | undefined;
   let model: string | undefined;
   let sessionUsage: RawUsage | undefined;
   const modelsSeen = new Set<string>();
@@ -578,6 +584,7 @@ function parseTranscript(
 
     if (typeof event.cwd === "string" && event.cwd) cwd = event.cwd;
     if (typeof event.gitBranch === "string" && event.gitBranch) gitBranch = event.gitBranch;
+    if (typeof event.entrypoint === "string" && event.entrypoint) entrypoint = event.entrypoint;
     if (typeof event.timestamp === "string" && event.timestamp) timestamps.push(event.timestamp);
 
     if (event.type === "assistant") {
@@ -784,6 +791,8 @@ function parseTranscript(
   const startedAt = timestamps.length > 0 ? timestamps.reduce((a, b) => (a < b ? a : b)) : "";
   const endedAt = timestamps.length > 0 ? timestamps.reduce((a, b) => (a > b ? a : b)) : "";
 
+  const userPrompts = turns.filter((t) => t.role === "user" && t.kind === "prose").length;
+
   return {
     source: "claude-code",
     sourceSessionId,
@@ -798,6 +807,7 @@ function parseTranscript(
     usage: sessionUsage,
     models: modelsSeen.size > 0 ? [...modelsSeen] : undefined,
     actionsVersion: FORGE_ACTIONS_VERSION,
+    ...(isScriptedRun(entrypoint, userPrompts) ? { scripted: true } : {}),
   };
 }
 

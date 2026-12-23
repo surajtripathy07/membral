@@ -308,6 +308,7 @@
           "version": 1
         }
       },
+      "scripted": false,
       "source": "claude-code",
       "source_session_id": "22222222-2222-4222-8222-222222222222",
       "started_at": "2026-01-01T00:00:00.000Z",

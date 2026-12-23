@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Sessions a program ran (`claude -p`) are now marked as scripted. They stay stored and you can still search them from their own project, but they no longer appear in searches across projects or in lists of the newest records, and their raw text is no longer indexed. Sessions already stored are marked the next time the updated CLI checks them. Their indexed text stays.
+
+### Removed
+
+- The per-prompt lookup in Claude Code, which was off by default. `membral setup` and `membral install-session-hook` remove the hook an older version added, and `membral prompt-hook` now does nothing. `--prompt-recall` and `--no-prompt-recall` are ignored. The session-start note and search over MCP are unchanged.
+
+### Fixed
+
+- The usage numbers no longer count a record as used when the matching words came before the record was served. Recall events checked under the old rule show as unchecked until their session is imported again.
+
 ## [0.4.6] - 2026-12-23
 
 ### Added

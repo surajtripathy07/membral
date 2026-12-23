@@ -20,3 +20,12 @@ export function isMembralHeadlessRunDir(path: string | null | undefined): boolea
   if (!HEADLESS_RUN_SEGMENT.test(last)) return false;
   return segments.slice(0, -1).some((s) => TEMP_SEGMENT.test(s));
 }
+
+// `claude -p "..."` sends one prompt, plus at most one the harness adds. A chat front end built on `claude -p --resume`
+// carries the same entrypoint, and its longer conversations are a person's.
+const SCRIPTED_MAX_PROMPTS = 2;
+
+/** Whether a Claude Code session was run by a program: its transcript's `entrypoint` and its number of user prompts. */
+export function isScriptedRun(entrypoint: string | undefined, userPrompts: number): boolean {
+  return entrypoint === "sdk-cli" && userPrompts <= SCRIPTED_MAX_PROMPTS;
+}
