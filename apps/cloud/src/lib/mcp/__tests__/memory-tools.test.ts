@@ -139,7 +139,7 @@ describe("registerMemoryTools", () => {
       USER,
       PROJECT_SCOPE,
       { query: "cache key" },
-      { floor: true, dateHints: true, logEvent: false, collapseByMeaning: true, raw: true },
+      { floor: true, dateHints: true, logEvent: false, collapseByMeaning: true, raw: true, recentFallback: true },
     );
   });
 

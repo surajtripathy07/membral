@@ -66,7 +66,7 @@ const toolResult = async (fn: () => Promise<unknown>) => {
   }
 };
 
-async function callSearch(rows: Row[], args: Record<string, unknown>) {
+async function callSearch(rows: Row[], args: Record<string, unknown>, tables: Record<string, Row[]> = {}) {
   const events: Row[] = [];
   currentDb = makeMemoryFakeSupabase(
     {
@@ -75,6 +75,7 @@ async function callSearch(rows: Row[], args: Record<string, unknown>) {
       memory_branch_state: [],
       conversations: [],
       code_session_issues: [],
+      ...tables,
     },
     {
       rpc: { memory_search_scored: () => ({ data: rows, error: null }) },
@@ -147,5 +148,65 @@ describe("memory_search tool: scored rows through compaction and the token budge
     const fits = await callSearch([record("a"), record("b")], { query: "cache key" });
     expect(fits.data.left_out_ids).toBeUndefined();
     expect(fits.data.dropped_for_budget).toBeUndefined();
+  });
+});
+
+describe("memory_search tool: newest records", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const tables = () => ({
+    code_sessions: [
+      { id: "s-new", user_id: USER, started_at: hoursAgo(2), ended_at: null },
+      { id: "s-prev", user_id: USER, started_at: hoursAgo(20), ended_at: null },
+    ],
+    session_memories: [
+      record("prev", {
+        user_id: USER,
+        code_session_id: "s-prev",
+        kind: "blocker",
+        text: "invoice export needs a finance sign-off",
+        created_at: hoursAgo(19),
+      }),
+      record("new", {
+        user_id: USER,
+        code_session_id: "s-new",
+        kind: "handoff",
+        text: "Next: rotate the staging token.",
+        created_at: hoursAgo(1),
+      }),
+    ],
+  });
+  const filters = { kind: ["blocker", "handoff"], days: 2 };
+
+  beforeEach(() => {
+    mockGenerateEmbedding.mockReset();
+    mockGenerateEmbedding.mockResolvedValue(new Array(1536).fill(0));
+    vi.stubEnv("MEMBRAL_LOCAL", "");
+    vi.stubEnv("VERCEL", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hosted: records newest first, and the event names them", async () => {
+    const { data, events } = await callSearch([], filters, tables());
+    expect(data.mode).toBe("recent");
+    expect(data.records.map((r: { id: string }) => r.id)).toEqual(["new", "prev"]);
+    expect(data.served).toBeUndefined();
+    expect(events[0].record_ids).toEqual(["new", "prev"]);
+    expect(events[0].query).toBeNull();
+  });
+
+  it("local: the same records as served lines", async () => {
+    vi.stubEnv("MEMBRAL_LOCAL", "1");
+    const { data } = await callSearch([], filters, tables());
+    expect(data.records).toBeUndefined();
+    const lines = String(data.served).split("\n");
+    expect(lines[0]).toContain("rotate the staging token");
+    expect(lines[1]).toContain("finance sign-off");
+  });
+
+  it("a query whose words match nothing says so and serves the newest records instead", async () => {
+    const { data } = await callSearch([], { query: "blockers and handoffs", ...filters }, tables());
+    expect(data.mode).toBe("recent");
+    expect(data.reason).toMatch(/^No record matched the words "blockers and handoffs"; these are the newest/);
+    expect(data.records.map((r: { id: string }) => r.id)).toEqual(["new", "prev"]);
   });
 });
