@@ -84,6 +84,12 @@ lib/db/types.ts (Db, TypedDb)   lib/db/clients.ts (service role)   lib/supabase/
 | `memory_search` | `session_memories` via `memory_search_scored` | an extracted, quote-verified, versioned record (decision, learning, outcome, blocker, preference) | extraction runs on sessions within about 30 days of upload; older extracted records stay searchable |
 | `search_conversations` | `mcp_search_unified` over raw chat messages and code-session turns | what was said, unchecked and unversioned: true when said, not current | everything uploaded |
 
+`memory_search` also lists the newest records. Leave out `query` and pass at least one of `kind`, `project`, `path`,
+`since` or `days`. This mode uses no embedding and no raw search. A record is dated by its session's last activity, and
+a session gets at most three places while other sessions have records to show. Handoff notes are listed when `kind`
+names them. A query with both a `kind` and a time filter that matches nothing gets the same list, with
+`mode: "recent"` and a `reason` that says so.
+
 A fact that was said but never extracted (older than the extraction window, or not a record kind) answers only
 from the second. The link between them: an empty `memory_search` answer carries a reason that names
 `search_conversations` (`RAW_TEXT_POINTER` in `apps/cloud/src/lib/memory/search.ts`), both tool descriptions state their coverage,

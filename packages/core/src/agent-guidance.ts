@@ -57,7 +57,7 @@ export const RECALL_VS_STATE_LINES: readonly string[] = [
 
 /** Tool names for instruction files only; MCP instructions name tools per key scope instead. */
 export const RECALL_VS_STATE_TOOLS_LINE =
-  "Tools: `memory_search` for decisions, learnings and outcomes; `search_conversations` or `list_recent_conversations` to find the session that did something; `get_code_session` to read what was said.";
+  "Tools: `memory_search` for decisions, learnings and outcomes (for what was blocked, decided or handed off lately, omit `query` and pass `kind` + `days`); `search_conversations` or `list_recent_conversations` to find the session that did something; `get_code_session` to read what was said.";
 
 /** The full rule as Markdown: Copilot instructions and the Codex AGENTS.md block. */
 export const RECALL_VS_STATE_FULL = [

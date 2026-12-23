@@ -1,6 +1,6 @@
--- Manual check for migrations 131 and 132 (outputs of memory_raw_pools / memory_raw_cover, memory_raw_term_stats and the
+-- Manual check for migrations 131, 132 and 142 (outputs of memory_raw_pools / memory_raw_cover, memory_raw_term_stats and the
 -- lab tokenizer session_raw_unit_terms); i33-port PR 4. Run it against a throwaway database
--- that has migrations 001-132 applied. Runs inside begin ... rollback, so it leaves no data. Each check raises on
+-- that has migrations 001-142 applied. Runs inside begin ... rollback, so it leaves no data. Each check raises on
 -- failure; a clean run ends with ROLLBACK.
 --
 --   PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres \
@@ -92,6 +92,31 @@ begin
   if r.session_time <> '2026-10-12T20:00:00Z'::timestamptz then
     raise exception 'CHECK 1b FAILED: session_time % is not ended_at', r.session_time; end if;
   raise notice 'CHECK 1b ok: r2 idf score, title lexeme and ended_at session_time';
+
+  -- 1c. p_since (142): the session start (2026-10-10) decides, not its end (2026-10-12), and the idf counts are scoped.
+  insert into public.code_sessions (id, user_id, code_project_id, source, source_session_id, content_hash, started_at)
+    values ('00000000-0000-4000-8000-0000000a3132', a_user, '00000000-0000-4000-8000-0000000a2131', 'claude-code',
+            'sql-check-131-a-old', '', '2026-09-01T08:00:00Z');
+  insert into public.session_raw_units
+    (id, user_id, code_session_id, code_project_id, unit, ord, turn_idx, turn_from, turn_to, text, embedding,
+     embedding_model, text_hash, units_version, source_hash)
+    values ('00000000-0000-4000-8000-0000000a4200', a_user, '00000000-0000-4000-8000-0000000a3132',
+            '00000000-0000-4000-8000-0000000a2131', 'win', 0, 0, 0, 0, 'an older zebra note', pg_temp.onehot(1), 'm',
+            'h-aold', 1, 's-aold');
+  select count(*) into n from public.memory_raw_pools(a_user, 'zebra', pg_temp.onehot(1), 'm', 0, null, true)
+    where id = '00000000-0000-4000-8000-0000000a4200';
+  if n <> 1 then raise exception 'CHECK 1c FAILED: without p_since the older window must be returned'; end if;
+  select count(*) into n from public.memory_raw_pools(a_user, 'zebra', pg_temp.onehot(1), 'm', 0, null, true, '2026-10-10T08:00:00Z')
+    where code_session_id <> '00000000-0000-4000-8000-0000000a3131';
+  if n <> 0 then raise exception 'CHECK 1c FAILED: % rows older than p_since', n; end if;
+  select * into r from public.memory_raw_pools(a_user, 'quokka zebra', pg_temp.onehot(1), 'm', 0, null, true, '2026-10-10T08:00:00Z')
+    where pool = 'r2' and id = '00000000-0000-4000-8000-0000000a4100';
+  if not found then raise exception 'CHECK 1c FAILED: the window inside p_since is missing'; end if;
+  if abs(r.lex_score - 2 * ln(2)) > 1e-9 then
+    raise exception 'CHECK 1c FAILED: idf not scoped to p_since, lex_score %', r.lex_score; end if;
+  select count(*) into n from public.memory_raw_pools(a_user, 'zebra', pg_temp.onehot(1), 'm', 0, null, true, '2026-10-11T00:00:00Z');
+  if n <> 0 then raise exception 'CHECK 1c FAILED: % rows from a session that only ended after p_since', n; end if;
+  raise notice 'CHECK 1c ok: p_since scopes rows and idf by session start';
 
   -- 2. Cover: the window's own turn row and its STORED neighbours (0 and 7, across the gaps), once each, with turn_len.
   select count(*) into n from public.memory_raw_cover(a_user, array['00000000-0000-4000-8000-0000000a4100']::uuid[], '{}')

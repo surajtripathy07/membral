@@ -68,11 +68,12 @@ export function registerMemoryTools(
     "memory_search",
     {
       description:
-        "Search past sessions' learnings, decisions, blockers and other memory records by TOPIC (Postgres full-text search fused with semantic similarity) -- the tool for 'what did we decide/learn about X'. Filter by kind, scope, project, path, or since/days. " +
-        'A date phrase in the query ("last week", "yesterday", "Sept 20") is read as a time hint: it is taken out of the search text and records from that window rank higher, but older matches still come back (date_hint shows the reading); since/days are hard filters. Newer records win near-ties. ' +
-        "since/days filter on the session's start time; each record's `when` is its session's end time (else start). " +
+        "Search past sessions' learnings, decisions, blockers and other memory records by TOPIC (full-text plus semantic) -- the tool for 'what did we decide/learn about X'. " +
+        "For 'what is blocked / decided / handed off lately', omit query, pass kind + days. " +
+        'A date phrase in the query ("last week", "yesterday", "Sept 20") is read as a time hint: records from that window rank higher, but older matches still come back (date_hint shows the reading); since/days are hard filters ' +
+        "on the session's start (without query: its last activity); each record's `when` is its session's end (else start). " +
         "Covers extracted, quote-verified records (extraction runs on sessions within about 30 days of upload; older extracted records stay searchable); a fact that was said but never extracted is only in the raw turns (search_conversations). " +
-        "When nothing is relevant enough, reason says why -- that is the answer, not an error. " +
+        'When nothing is relevant enough, reason says why -- that is the answer, not an error; with kind + since/days you get the newest such records (mode: "recent"). ' +
         REPLACED_CLAUSE +
         `Local installs return \`served\`: lines (records as JSON, raw session excerpts marked "raw excerpt") packed whole to max_tokens (default ${SEARCH_DEFAULT_MAX_TOKENS}). ` +
         "Else (hosted; raw_reason says why) ranked `records` cut at max_tokens (dropped_for_budget). " +
@@ -81,7 +82,12 @@ export function registerMemoryTools(
         "Expand with memory_get(ids). " +
         RECALL_RESULTS_CLAUSE,
       inputSchema: {
-        query: z.string().describe("What to search for"),
+        query: z
+          .string()
+          .optional()
+          .describe(
+            "The topic to search for. Omit it to list the newest records instead; then pass at least one of kind, project, path, since or days",
+          ),
         kind: z
           .union([z.string(), z.array(z.string())])
           .optional()
@@ -146,7 +152,7 @@ export function registerMemoryTools(
       } as any,
     },
     async (args: {
-      query: string;
+      query?: string;
       kind?: string | string[];
       scope?: "project" | "global";
       project?: string;
@@ -169,6 +175,7 @@ export function registerMemoryTools(
           logEvent: false,
           collapseByMeaning: true,
           raw: true,
+          recentFallback: true,
         });
         const budget = max_tokens ?? SEARCH_DEFAULT_MAX_TOKENS;
         const { empty_reason, served, raw_reason, ...visible } = result;
@@ -181,7 +188,7 @@ export function registerMemoryTools(
           );
           const kept = served.slice(0, packed.lines.length);
           logSearchRecall(supabase, userId, {
-            query: searchArgs.query,
+            query: searchArgs.query?.trim() || undefined,
             recordIds: kept.filter((l) => l.type !== "raw").flatMap((l) => l.members),
             recallToken: searchArgs.recall_token,
             emptyReason: empty_reason ?? null,
@@ -197,7 +204,7 @@ export function registerMemoryTools(
         const compact = await compactServedRecords(supabase, result.records, userId);
         const fitted = fitToTokenBudget(compact, budget);
         logSearchRecall(supabase, userId, {
-          query: searchArgs.query,
+          query: searchArgs.query?.trim() || undefined,
           recordIds: fitted.records.map((r) => r.id),
           recallToken: searchArgs.recall_token,
           emptyReason: empty_reason ?? null,

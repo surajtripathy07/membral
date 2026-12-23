@@ -22,6 +22,7 @@ import {
   passesRelevanceFloor,
   RAW_SEED_RECORDS,
   RAW_TEXT_POINTER,
+  RECENT_NEEDS_FILTER_MESSAGE,
   recordQueryPrefixEnabled,
   resolveProjectId,
 } from "../search";
@@ -367,7 +368,7 @@ describe("memorySearch", () => {
 
   it("throws for an empty query rather than silently returning everything", async () => {
     const supabase = makeFakeSupabase({}, { rpc: makeRpc([]) });
-    await expect(memorySearch(supabase, USER, null, { query: "   " })).rejects.toThrow(/query is required/);
+    await expect(memorySearch(supabase, USER, null, { query: "   " })).rejects.toThrow(RECENT_NEEDS_FILTER_MESSAGE);
   });
 });
 
@@ -1325,6 +1326,52 @@ describe("memorySearch raw excerpts (I33)", () => {
     expect(seeded).toHaveLength(10);
   });
 
+  it("a note from the raw search is reported and its lines are still served", async () => {
+    const pools = (args: Record<string, unknown>) =>
+      args.p_query === ""
+        ? { data: [poolRow()], error: null }
+        : { data: null, error: { message: "canceling statement due to statement timeout", code: "57014" } };
+    const supabase = makeFakeSupabase(seed(), { rpc: rawRpc({ memory_raw_pools: pools }) });
+    const r = await memorySearch(supabase, USER, null, { query: "sync client retry" }, { now: NOW, raw: true });
+    expect(r.degraded).toContain("matched by meaning only");
+    expect(r.raw_reason).toBeUndefined();
+    expect(r.served.map((l) => l.type)).toContain("raw");
+  });
+
+  it("fallback records alternate with the raw excerpts, which did match, even past the limit", async () => {
+    const supabase = makeFakeSupabase(
+      {
+        ...seed(),
+        code_sessions: [{ id: "s-1", user_id: USER, started_at: "2026-10-03T08:00:00Z", ended_at: null }],
+        session_memories: ["a", "b"].map((id) =>
+          baseRecord({
+            id,
+            user_id: USER,
+            code_session_id: "s-1",
+            kind: "decision",
+            text: `${id} chose ${id}`,
+            created_at: "2026-10-03T09:00:00Z",
+          }),
+        ),
+      },
+      { rpc: rawRpc() },
+    );
+    const r = await memorySearch(
+      supabase,
+      USER,
+      null,
+      { query: "sync client retry", kind: "decision", days: 2, limit: 1 },
+      { now: NOW, floor: true, raw: true, recentFallback: true },
+    );
+    expect(r.mode).toBe("recent");
+    expect(r.records).toHaveLength(1);
+    expect(r.served[0].type).toBe("record");
+    expect(r.served.length).toBeGreaterThan(1);
+    expect(r.served[1].type).toBe("raw");
+    expect(r.reason).toMatch(/The raw excerpts did match\.$/);
+    expect(rawCalls.memory_raw_pools[0]).toMatchObject({ p_since: "2026-10-01T12:00:00.000Z" });
+  });
+
   it("records and raw lines are fused by rank and cut at the limit", async () => {
     const rows = [baseRecord({ id: "rec-1" }), baseRecord({ id: "rec-2" })];
     const supabase = makeFakeSupabase(seed(), {
@@ -1335,5 +1382,257 @@ describe("memorySearch raw excerpts (I33)", () => {
     expect(result.served).toHaveLength(2);
     // Rank 1 of each side ties: the record (card) side first, then the raw excerpt.
     expect(result.served.map((l) => l.type)).toEqual(["record", "raw"]);
+  });
+});
+
+describe("memorySearch recent mode", () => {
+  const NOW = new Date("2026-12-23T12:00:00Z");
+  const session = (id: string, started_at: string | null, over: Partial<Row> = {}): Row => ({
+    id,
+    user_id: USER,
+    started_at,
+    ended_at: null,
+    ...over,
+  });
+  const SESSIONS = [
+    session("s-old", "2026-12-01T08:00:00Z"),
+    session("s-mon", "2026-12-21T14:00:00Z"),
+    session("s-tue", "2026-12-22T08:00:00Z"),
+    session("s-wed", "2026-12-23T08:00:00Z"),
+    session("s-undated", null),
+  ];
+  const TEXTS: Record<string, string> = {
+    wed: "staging deploy waits on the registry login",
+    tue: "invoice export needs a finance sign-off",
+    mon: "flaky websocket test hides a reconnect race",
+  };
+  const mem = (id: string, code_session_id: string, over: Partial<Row> = {}): Row =>
+    baseRecord({
+      id,
+      user_id: USER,
+      code_session_id,
+      kind: "blocker",
+      text: TEXTS[id] ?? `${id} entry about ${id} alone`,
+      created_at: "2026-12-23T09:00:00Z",
+      ...over,
+    });
+  const run = (
+    memories: Row[],
+    args: Parameters<typeof memorySearch>[3],
+    opts: Parameters<typeof memorySearch>[4] = {},
+    {
+      scored = [],
+      codeScope = null,
+      sessions = SESSIONS,
+    }: { scored?: Row[]; codeScope?: string | null; sessions?: Row[] } = {},
+  ) =>
+    memorySearch(
+      makeFakeSupabase(
+        {
+          session_memories: memories,
+          code_sessions: sessions,
+          code_session_turns: [],
+          code_projects: [
+            { id: PROJECT_A, user_id: USER, repo_identity: "github.com/acme/payments", display_name: null },
+            { id: PROJECT_B, user_id: USER, repo_identity: "github.com/acme/web", display_name: null },
+          ],
+          memory_branch_state: [],
+          conversations: [],
+          memory_recall_events: [],
+        },
+        { rpc: makeRpc(scored) },
+      ),
+      USER,
+      codeScope,
+      args,
+      { now: NOW, ...opts },
+    );
+  const ids = (r: { records: { id: string }[] }) => r.records.map((x) => x.id);
+
+  beforeEach(() => {
+    rpcCalls.length = 0;
+    mockGenerateEmbedding.mockReset();
+    mockGenerateEmbedding.mockResolvedValue(new Array(1536).fill(0.01));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("no query: newest session first, whatever order the records were written or verified in, with no embedding or search", async () => {
+    const rows = [
+      mem("mon", "s-mon", { verified: true, created_at: "2026-12-23T11:00:00Z" }),
+      mem("wed", "s-wed", { created_at: "2026-12-23T09:00:00Z" }),
+      mem("tue", "s-tue", { created_at: "2026-12-23T10:00:00Z" }),
+    ];
+    const r = await run(rows, { kind: "blocker", days: 7 });
+    expect(ids(r)).toEqual(["wed", "tue", "mon"]);
+    expect(r.mode).toBe("recent");
+    expect(r.reason).toBeUndefined();
+    expect(mockGenerateEmbedding).not.toHaveBeenCalled();
+    expect(rpcCalls).toHaveLength(0);
+    expect(ids(await run(rows, { query: "  ", kind: "blocker", limit: 1 }))).toEqual(["wed"]);
+  });
+
+  it("a session still active today counts as today, however long ago it started", async () => {
+    const open = session("s-old", "2026-12-01T08:00:00Z", { ended_at: "2026-12-23T11:30:00Z" });
+    const closed = session("s-wed", "2026-12-23T08:00:00Z", { ended_at: "2026-12-23T09:00:00Z" });
+    const r = await run(
+      [mem("wed", "s-wed"), mem("mon", "s-old")],
+      { kind: "blocker", days: 2 },
+      {},
+      {
+        sessions: [closed, open],
+      },
+    );
+    expect(ids(r)).toEqual(["mon", "wed"]);
+  });
+
+  it("a misspelled kind is an error, not a list of every kind", async () => {
+    await expect(run([mem("wed", "s-wed")], { kind: "blockers", days: 7 })).rejects.toThrow(/unknown kind "blockers"/);
+  });
+
+  it("one busy session leaves room for the others, and fills the list when there are none", async () => {
+    const busy = ["alpha", "bravo", "carol", "delta", "eagle"].map((id) => mem(id, "s-wed"));
+    const shared = ids(await run([...busy, mem("tue", "s-tue"), mem("mon", "s-mon")], { kind: "blocker", limit: 5 }));
+    expect(shared.slice(3)).toEqual(["tue", "mon"]);
+    expect(shared).toHaveLength(5);
+    expect(ids(await run(busy, { kind: "blocker", limit: 5 }))).toHaveLength(5);
+  });
+
+  it("since/days falls back to the start of a session with no end, then to the record's created_at", async () => {
+    const rows = [
+      mem("backfilled", "s-old"),
+      mem("tue", "s-tue"),
+      mem("undated", "s-undated", { created_at: "2026-12-22T20:00:00Z" }),
+      mem("undated-old", "s-undated", { created_at: "2026-12-18T20:00:00Z" }),
+      mem("wed", "s-wed"),
+    ];
+    expect(ids(await run(rows, { days: 2 }))).toEqual(["wed", "undated", "tue"]);
+    expect(ids(await run(rows, { kind: "blocker" }))).toEqual(["wed", "undated", "tue", "undated-old", "backfilled"]);
+  });
+
+  it("honours kind, scope, path and project, and the key's project bound over the asked project", async () => {
+    const rows = [
+      mem("wed", "s-wed", { scope: "global" }),
+      mem("tue", "s-tue", { kind: "decision", paths: ["src/a.ts"] }),
+      mem("mon", "s-mon", { code_project_id: PROJECT_B }),
+    ];
+    expect(ids(await run(rows, { kind: "decision", days: 7 }))).toEqual(["tue"]);
+    expect(ids(await run(rows, { scope: "global", days: 7 }))).toEqual(["wed"]);
+    expect(ids(await run(rows, { path: "src/a.ts" }))).toEqual(["tue"]);
+    expect(ids(await run(rows, { project: "acme/web" }))).toEqual(["mon"]);
+    expect(ids(await run(rows, { project: "acme/web" }, {}, { codeScope: PROJECT_A }))).toEqual(["wed", "tue"]);
+  });
+
+  it("no query and no filter is an error; scope alone is not a filter", async () => {
+    await expect(run([mem("wed", "s-wed")], {})).rejects.toThrow(RECENT_NEEDS_FILTER_MESSAGE);
+    await expect(run([mem("wed", "s-wed")], { scope: "global", project: " " })).rejects.toThrow(/at least one of kind/);
+  });
+
+  it("an unresolvable project serves nothing, with or without a query to fall back from", async () => {
+    const r = await run([mem("wed", "s-wed")], { project: "acme/nowhere", days: 7 });
+    expect(r.records).toEqual([]);
+    expect(r.reason).toMatch(/No project matches "acme\/nowhere"/);
+    const args = { query: "blockers", project: "acme/nowhere", kind: "blocker", days: 7 };
+    expect(ids(await run([mem("wed", "s-wed")], args, { recentFallback: true, floor: true }))).toEqual([]);
+  });
+
+  it("resolved and stale blockers are not listed; stale ones are counted", async () => {
+    const rows = [
+      mem("resolved", "s-wed", { retired_at: "2026-12-23T10:00:00Z", resolved_by_session_id: "s-wed" }),
+      mem("stale", "s-old", { created_at: "2026-12-01T09:00:00Z" }),
+      mem("tue", "s-tue"),
+    ];
+    for (const include_superseded of [false, true]) {
+      const r = await run(rows, { kind: "blocker", include_superseded });
+      expect(ids(r)).toEqual(["tue"]);
+      expect(r.stale_blockers_hidden).toBe(1);
+    }
+  });
+
+  it("a replaced record is hidden, or marked with include_superseded", async () => {
+    const rows = [
+      mem("mon", "s-mon", { kind: "decision" }),
+      mem("wed", "s-wed", { kind: "decision", supersedes: "mon" }),
+    ];
+    expect(ids(await run(rows, { kind: "decision" }))).toEqual(["wed"]);
+    const all = await run(rows, { kind: "decision", include_superseded: true });
+    expect(ids(all)).toEqual(["wed", "mon"]);
+    expect(JSON.stringify(all.records[1])).toContain('"wed"');
+  });
+
+  it("a repeated record is served once, so it does not fill the list", async () => {
+    const same = "the nightly job fails because the registry token expired";
+    const rows = [...["s-wed", "s-tue", "s-mon"].map((s) => mem(`dup-${s}`, s, { text: same })), mem("mon", "s-mon")];
+    expect(ids(await run(rows, { days: 7, limit: 2 }))).toEqual(["dup-s-wed", "mon"]);
+  });
+
+  it("walks past the first page of sessions when none of them has a match", async () => {
+    const extra = Array.from({ length: 130 }, (_, i) =>
+      session(`busy-${i}`, new Date(Date.parse("2026-12-23T09:00:00Z") + i * 1000).toISOString()),
+    );
+    SESSIONS.push(...extra);
+    try {
+      expect(ids(await run([mem("tue", "s-tue"), mem("wed", "s-wed")], { kind: "blocker" }))).toEqual(["wed", "tue"]);
+    } finally {
+      SESSIONS.splice(-extra.length);
+    }
+  });
+
+  it("lists handoff notes named by kind while handoff search is off", async () => {
+    vi.stubEnv("MEMBRAL_HANDOFF_SEARCH", "");
+    const rows = [
+      mem("note", "s-wed", { kind: "handoff", quote: null, text: "Next: finish the export." }),
+      mem("blank", "s-wed", { kind: "handoff", quote: null, text: " " }),
+      mem("tue", "s-tue"),
+    ];
+    expect(ids(await run(rows, { kind: "handoff", days: 2 }))).toEqual(["note"]);
+    expect(ids(await run(rows, { kind: ["blocker", "handoff"], days: 2 }))).toEqual(["note", "tue"]);
+  });
+
+  describe("fallback from a query", () => {
+    const rows = [mem("tue", "s-tue"), mem("wed", "s-wed")];
+    const args = { query: "blockers and handoffs", kind: ["blocker", "handoff"], days: 2 };
+    const weak = [mem("weak", "s-wed", { similarity: 0.1, lex_hits: 0, query_lexemes: 2 })];
+    const mcp = { recentFallback: true, floor: true, dateHints: true };
+
+    it("serves the newest records, labelled, when nothing matches or clears the floor", async () => {
+      for (const scored of [[], weak]) {
+        const r = await run(rows, args, mcp, { scored });
+        expect(ids(r)).toEqual(["wed", "tue"]);
+        expect(r.mode).toBe("recent");
+        expect(r.reason).toBe(
+          'No record matched the words "blockers and handoffs"; these are the newest blocker and handoff records since 2026-12-21.',
+        );
+        expect(r.empty_reason).toBeUndefined();
+      }
+    });
+
+    it("a query that does match is served as before", async () => {
+      const r = await run(rows, args, mcp, { scored: [mem("hit", "s-wed")] });
+      expect(ids(r)).toEqual(["hit"]);
+      expect(r.mode).toBeUndefined();
+    });
+
+    it("needs both a time filter and a known kind, and the option", async () => {
+      const cases: [Parameters<typeof memorySearch>[3], Parameters<typeof memorySearch>[4]][] = [
+        [{ query: args.query, kind: "blocker" }, mcp],
+        [{ query: args.query, days: 2 }, mcp],
+        [{ query: args.query, days: 2, kind: "blockers" }, mcp],
+        [args, { floor: true, dateHints: true }],
+      ];
+      for (const [a, o] of cases) {
+        const r = await run(rows, a, o, { scored: weak });
+        expect(r.records).toEqual([]);
+        expect(r.mode).toBeUndefined();
+      }
+    });
+
+    it("handoff alone with handoff search off: the notes, or the unsearchable reason when there are none", async () => {
+      vi.stubEnv("MEMBRAL_HANDOFF_SEARCH", "");
+      const a = { query: "handoffs", kind: "handoff", days: 2 };
+      const r = await run([mem("note", "s-wed", { kind: "handoff", text: "Next: finish the export." })], a, mcp);
+      expect(ids(r)).toEqual(["note"]);
+      expect(r.mode).toBe("recent");
+      expect((await run(rows, a, mcp)).reason).toBe(HANDOFF_NOT_SEARCHABLE_REASON);
+    });
   });
 });

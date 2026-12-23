@@ -45,6 +45,7 @@ import { isLocalRuntime, lexicalMinHits, vectorThreshold } from "@/lib/llm/embed
 import { log } from "@/lib/log";
 import { compactServedRecord } from "@/lib/mcp/served-record-view";
 import { resolveSince } from "@/lib/mcp/since";
+import { selectAllRows } from "@/lib/util/pagination";
 import { type EmbedBreaker, promptRecallEmbedBreaker } from "./embed-breaker";
 import { anchorHits, codeAnchorBoost, extractQueryAnchors } from "./query-anchors";
 import { parseQueryDates, type QueryDateWindow } from "./query-dates";
@@ -53,7 +54,13 @@ import { fuseCardsRaw, type ServedCard, type ServedLine, searchRawUnits } from "
 import { fetchValidity, mergeOldest } from "./reconcile/validity";
 import { HANDOFF_KIND, MEMORY_KINDS, type MemoryKind } from "./schema";
 import { currentOnly, markSuperseded } from "./serve-filter";
-import { type MemoryRow, type RankAndServeTimings, rankAndServe, type ServedRecord } from "./verify";
+import {
+  MEMORY_ROW_COLUMNS,
+  type MemoryRow,
+  type RankAndServeTimings,
+  rankAndServe,
+  type ServedRecord,
+} from "./verify";
 
 /**
  * W1: a metrics write that must land but must not hold up the response.
@@ -74,7 +81,8 @@ function offRequestPath(p: Promise<unknown>): void {
 }
 
 export interface MemorySearchArgs {
-  query: string;
+  /** Omitted or blank: recent mode (searchRecent), which needs at least one of kind, project, path, since or days. */
+  query?: string;
   kind?: string | string[];
   scope?: "project" | "global";
   project?: string;
@@ -100,7 +108,9 @@ export interface MemorySearchResult {
   raw_reason?: string;
   /** Set when the semantic leg was skipped (ceiling/feature gate) -- FTS-only results, never a hard failure. */
   degraded?: string;
-  /** Why `records` is empty: nothing cleared the relevance floor, or nothing was left to search for. */
+  /** Set when `records` are the newest ones the filters allow, not matches for a query. */
+  mode?: "recent";
+  /** Why `records` is empty, or (with mode "recent") why they are not matches for the query. */
   reason?: string;
   /** Machine form of `reason` (migration 126's memory_recall_events.empty_reason). */
   empty_reason?: RecallEmptyReason;
@@ -307,19 +317,25 @@ function clampLimit(limit: number | undefined, fallback = 10, max = 20): number 
   return Math.min(Math.max(Math.trunc(limit ?? fallback), 1), max);
 }
 
+/** The known kinds the caller named; unknown names are dropped. */
+function namedKinds(kind: string | string[] | undefined): (MemoryKind | typeof HANDOFF_KIND)[] {
+  return (kind ? [kind].flat() : []).filter(
+    (k): k is MemoryKind | typeof HANDOFF_KIND => k === HANDOFF_KIND || (MEMORY_KINDS as readonly string[]).includes(k),
+  );
+}
+
 /**
  * The kinds to read: those asked for, else (a handoff flag on) every extracted kind, which keeps `handoff` notes out of
  * the default list unless MEMBRAL_HANDOFF_SEARCH is on (a null `p_kinds` means ALL kinds in the RPC, migration 136).
  * Both flags off: null, exactly as before handoff existed. `handoff` named explicitly is accepted only when
- * MEMBRAL_HANDOFF_SEARCH is on.
+ * MEMBRAL_HANDOFF_SEARCH is on, or always with `namedHandoff` (recent mode lists notes, it does not search them).
  */
-function normalizeKinds(kind: string | string[] | undefined): (MemoryKind | typeof HANDOFF_KIND)[] | null {
-  const list = kind ? (Array.isArray(kind) ? kind : [kind]) : [];
+function normalizeKinds(
+  kind: string | string[] | undefined,
+  { namedHandoff = false }: { namedHandoff?: boolean } = {},
+): (MemoryKind | typeof HANDOFF_KIND)[] | null {
   const searchOn = handoffSearchEnabled();
-  const valid = list.filter(
-    (k): k is MemoryKind | typeof HANDOFF_KIND =>
-      (k === HANDOFF_KIND && searchOn) || (MEMORY_KINDS as readonly string[]).includes(k),
-  );
+  const valid = namedKinds(kind).filter((k) => k !== HANDOFF_KIND || searchOn || namedHandoff);
   if (valid.length) return valid;
   if (searchOn) return [...MEMORY_KINDS, HANDOFF_KIND];
   return handoffFeatureEnabled() ? [...MEMORY_KINDS] : null;
@@ -566,6 +582,11 @@ export interface MemorySearchOptions {
   collapseByMeaning?: boolean;
   /** I33: also search the raw session excerpts (local runtime only). The MCP tool sets it; prompt recall does not (budget). */
   raw?: boolean;
+  /**
+   * A query that serves no record, sent with an explicit since/days and kind, is answered with the newest records those
+   * filters allow (`mode: "recent"`). Only the MCP tool sets it: prompt recall must stay silent when nothing is relevant.
+   */
+  recentFallback?: boolean;
   /** Optional stage clock (prompt recall's per-stage log): times the query embedding as `embed_query` and the RPC as `search_rpc`. */
   stages?: { run<T>(name: "embed_query" | "search_rpc", fn: () => Promise<T>): Promise<T> };
   /**
@@ -596,7 +617,7 @@ const DEGRADED_KEYWORD_FLOOR = "No query embedding, so the relevance floor is of
 export function logSearchRecall(
   supabase: Db,
   userId: string,
-  opts: { query: string; recordIds: string[]; recallToken?: string | null; emptyReason?: RecallEmptyReason | null },
+  opts: { query?: string; recordIds: string[]; recallToken?: string | null; emptyReason?: RecallEmptyReason | null },
 ): void {
   offRequestPath(
     recordRecallEvent(supabase, userId, "memory_search", {
@@ -648,6 +669,262 @@ export async function fetchReplacements(
   return out;
 }
 
+/**
+ * Drops (or, with includeSuperseded / asOfMs, marks) the rows a live record replaced. `readReplacements` is for pools
+ * that may hold replaced rows: both lookups then fail closed, so a replaced row is never served unmarked.
+ */
+async function filterSuperseded<T extends MemoryRow>(
+  supabase: Db,
+  userId: string,
+  pool: readonly T[],
+  opts: { readReplacements: boolean; includeSuperseded: boolean; asOfMs?: number },
+): Promise<{ current: T[]; supersededBy: Map<string, { id: string; at: string }> }> {
+  const ids = pool.map((r) => r.id);
+  const replacements = opts.readReplacements ? await fetchReplacements(supabase, userId, ids) : new Map();
+  // L1 (migration 124): the projection of write-time links. No columns => nothing.
+  const validity = await fetchValidity(supabase, userId, ids);
+  if (validity.failed && opts.readReplacements)
+    throw new Error("memory_search: history needs the validity lookup, which failed");
+  const linkReplacements = new Map<string, { id: string; at: string }>();
+  for (const [id, v] of validity.map) linkReplacements.set(id, { id: v.superseded_by, at: v.valid_to });
+  const poolWithLinks = pool.map((r) => {
+    const v = validity.map.get(r.id);
+    return v ? { ...r, valid_to: v.valid_to, superseded_by: v.superseded_by, supersede_kind: v.supersede_kind } : r;
+  });
+  const marked = markSuperseded(poolWithLinks, mergeOldest(replacements, linkReplacements));
+  const supersededBy = new Map<string, { id: string; at: string }>();
+  for (const r of marked) if (r.supersededBy) supersededBy.set(r.id, r.supersededBy);
+  const current = currentOnly(marked, { includeSuperseded: opts.includeSuperseded, asOfMs: opts.asOfMs });
+  return { current, supersededBy };
+}
+
+/** I33: records as served lines (no card format exists in the product: compact JSON lines). */
+function toRecordLines(records: readonly ServedRecord[], now: Date): ServedLine[] {
+  return records.map((r) => ({
+    type: "record",
+    id8: r.session_id.slice(0, 8),
+    span: [r.turn_idx, r.turn_idx],
+    members: [r.id],
+    text: JSON.stringify(compactServedRecord(r, undefined, undefined, now.getTime())),
+  }));
+}
+
+export const RECENT_NEEDS_FILTER_MESSAGE =
+  'memory_search: without a query, pass at least one of kind, project, path, since or days (for example kind: "blocker", days: 7) to get the newest records, or pass a query to search by topic.';
+
+/** Sessions whose records are read in one request: their ids travel in the URL. */
+const RECENT_SESSION_CHUNK = 100;
+/** Sessions read per step after the first one, which is a single chunk because it usually fills the pool. */
+const RECENT_SESSION_PAGE = 500;
+/** One busy session (often the caller's own) would otherwise fill the whole list; spare places still go to it. */
+const RECENT_PER_SESSION = 3;
+
+interface RecentFilters {
+  projectId: string | null;
+  kinds: (MemoryKind | typeof HANDOFF_KIND)[] | null;
+  scope?: "project" | "global";
+  path?: string;
+  sinceIso?: string;
+}
+
+type RecentRow = MemoryRow & { observedMs: number };
+
+/**
+ * Live rows matching the filters, newest first, in batches. The clock is the session's last activity, the `when` a
+ * served record shows. Not its start, the scored search's clock: a session open for days would hide what it recorded
+ * today. Not the record's created_at: that is its import time and would put a backfilled old session on top.
+ */
+async function* recentRows(supabase: Db, userId: string, f: RecentFilters): AsyncGenerator<RecentRow[]> {
+  const readRows = async (sessionIds: string[]): Promise<MemoryRow[]> => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < sessionIds.length; i += RECENT_SESSION_CHUNK)
+      chunks.push(sessionIds.slice(i, i + RECENT_SESSION_CHUNK));
+    const read = await Promise.all(
+      chunks.map((ids) =>
+        selectAllRows((from, to) => {
+          let q = supabase
+            .from("session_memories")
+            .select(MEMORY_ROW_COLUMNS)
+            .eq("user_id", userId)
+            .is("retired_at", null)
+            .in("code_session_id", ids);
+          if (f.projectId) q = q.eq("code_project_id", f.projectId);
+          if (f.kinds) q = q.in("kind", f.kinds);
+          if (f.scope) q = q.eq("scope", f.scope);
+          if (f.path) q = q.contains("paths", [f.path]);
+          return q.order("id", { ascending: true }).range(from, to);
+        }),
+      ),
+    );
+    return (read.flat() as unknown as MemoryRow[]).filter((r) => r.text.trim() !== "");
+  };
+  const newestFirst = (a: RecentRow, b: RecentRow) =>
+    b.observedMs - a.observedMs ||
+    Date.parse(b.created_at) - Date.parse(a.created_at) ||
+    (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+  const unended = await selectAllRows((from, to) =>
+    supabase
+      .from("code_sessions")
+      .select("id, started_at")
+      .eq("user_id", userId)
+      .is("ended_at", null)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  const unendedStart = new Map(
+    (unended as unknown as Array<{ id: string; started_at: string | null }>).map((s) => [s.id, s.started_at]),
+  );
+  const sinceMs = f.sinceIso ? Date.parse(f.sinceIso) : Number.NEGATIVE_INFINITY;
+  let waiting: RecentRow[] = (await readRows([...unendedStart.keys()]))
+    .map((r) => ({ ...r, observedMs: Date.parse(unendedStart.get(r.code_session_id) ?? r.created_at) }))
+    .filter((r) => r.observedMs >= sinceMs);
+
+  for (let offset = 0, size = RECENT_SESSION_CHUNK; ; offset += size, size = RECENT_SESSION_PAGE) {
+    let q = supabase.from("code_sessions").select("id, ended_at").eq("user_id", userId).not("ended_at", "is", null);
+    if (f.sinceIso) q = q.gte("ended_at", f.sinceIso);
+    const { data, error } = await q
+      .order("ended_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + size - 1);
+    if (error) throw new Error(`memory_search: recent sessions read failed: ${error.message}`);
+    const sessions = (data ?? []) as Array<{ id: string; ended_at: string }>;
+    const endOf = new Map(sessions.map((s) => [s.id, Date.parse(s.ended_at)]));
+    const rows = await readRows([...endOf.keys()]);
+    waiting.push(...rows.map((r) => ({ ...r, observedMs: endOf.get(r.code_session_id) as number })));
+    const done = sessions.length < size;
+    // The record of a session with no end waits until the walk has passed its time: older sessions may still outrank it.
+    const reached = done ? Number.NEGATIVE_INFINITY : Math.min(...endOf.values());
+    yield waiting.filter((r) => r.observedMs >= reached).sort(newestFirst);
+    if (done) return;
+    waiting = waiting.filter((r) => r.observedMs < reached);
+  }
+}
+
+/** The first `limit` rows with at most RECENT_PER_SESSION of a session, topped up from the rest; order is kept. */
+function spreadOverSessions(rows: readonly ServedRecord[], limit: number): ServedRecord[] {
+  const taken = new Map<string, number>();
+  const first: ServedRecord[] = [];
+  const spare: ServedRecord[] = [];
+  for (const r of rows) {
+    const n = taken.get(r.session_id) ?? 0;
+    taken.set(r.session_id, n + 1);
+    (n < RECENT_PER_SESSION ? first : spare).push(r);
+  }
+  const chosen = new Set([...first, ...spare].slice(0, limit));
+  return rows.filter((r) => chosen.has(r));
+}
+
+/**
+ * Recent mode: the newest records the filters allow, no relevance involved, so no embedding call and no raw search.
+ * `unmatchedQuery` is set when it stands in for a topic search that served nothing; the reason then says so.
+ */
+async function searchRecent(
+  supabase: Db,
+  userId: string,
+  codeScopeId: string | null,
+  args: MemorySearchArgs,
+  opts: MemorySearchOptions,
+  unmatchedQuery?: string,
+): Promise<MemorySearchResult> {
+  const now = opts.now ?? new Date();
+  const started = Date.now();
+  const sinceIso = resolveSince({ since: args.since, days: args.days }, now) ?? undefined;
+  const project = args.project?.trim();
+  if (!sinceIso && !project && !args.path && namedKinds(args.kind).length === 0)
+    throw new Error(RECENT_NEEDS_FILTER_MESSAGE);
+  const named = args.kind ? [args.kind].flat() : [];
+  // Dropping a misspelled kind would list every kind as if it were the one asked for.
+  if (named.length > 0 && namedKinds(args.kind).length === 0)
+    throw new Error(
+      `memory_search: unknown kind ${named.map((k) => `"${k}"`).join(", ")}. Use one of: ${[...MEMORY_KINDS, HANDOFF_KIND].join(", ")}.`,
+    );
+
+  const limit = clampLimit(args.limit);
+  const poolSize = Math.min(limit * 3, 60);
+  const includeSuperseded = args.include_superseded === true;
+  const kinds = normalizeKinds(args.kind, { namedHandoff: true });
+  const projectId = await resolveProjectId(supabase, userId, project, codeScopeId);
+  // A null project id means "every project" to the reads below.
+  const unknownProject = !!project && projectId === null;
+
+  const pool = new Map<string, RecentRow>();
+  const supersededBy = new Map<string, { id: string; at: string }>();
+  const perSession = new Map<string, number>();
+  let spread = 0;
+  let staleHidden = 0;
+  if (!unknownProject) {
+    const filters = { projectId, kinds, scope: args.scope, path: args.path, sinceIso };
+    walk: for await (const batch of recentRows(supabase, userId, filters)) {
+      for (let i = 0; i < batch.length; i += poolSize) {
+        const part = batch.slice(i, i + poolSize).filter((r) => (perSession.get(r.code_session_id) ?? 0) < limit);
+        if (part.length === 0) continue;
+        const split = opts.includeStaleBlockers
+          ? { fresh: part, staleHidden: 0 }
+          : partitionStaleBlockers(part, now.getTime());
+        staleHidden += split.staleHidden;
+        const live = await filterSuperseded(supabase, userId, split.fresh, {
+          readReplacements: true,
+          includeSuperseded,
+        });
+        for (const r of live.current) {
+          pool.set(r.id, r);
+          const n = (perSession.get(r.code_session_id) ?? 0) + 1;
+          perSession.set(r.code_session_id, n);
+          if (n <= RECENT_PER_SESSION) spread++;
+        }
+        for (const [id, by] of live.supersededBy) supersededBy.set(id, by);
+        if (spread >= poolSize) break walk;
+      }
+    }
+  }
+
+  const observed = (id: string) => pool.get(id)?.observedMs ?? 0;
+  const position = new Map([...pool.keys()].map((id, i) => [id, i]));
+  // rankAndServe puts verified records first and cuts at its limit, so it gets the whole pool and the time order is
+  // restored before the real cut.
+  const collapsed = await rankAndServe(supabase, userId, [...pool.values()], "tool", Math.max(pool.size, 1), {
+    supersededBy: includeSuperseded ? supersededBy : undefined,
+    collapseByMeaning: opts.collapseByMeaning,
+    relevance: (r) => observed(r.id),
+  });
+  const newestFirst = collapsed.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
+  const records = spreadOverSessions(newestFirst, limit);
+
+  const emptyReason: RecallEmptyReason | undefined = records.length === 0 ? "no_match" : undefined;
+  if (opts.logEvent !== false) {
+    logSearchRecall(supabase, userId, {
+      query: args.query?.trim() || undefined,
+      recordIds: records.map((r) => r.id),
+      recallToken: args.recall_token,
+      emptyReason,
+    });
+  }
+  log.info("memory_search recent timings", {
+    user_id: userId,
+    fallback: unmatchedQuery !== undefined,
+    pool: pool.size,
+    stale_blockers_hidden: staleHidden,
+    served: records.length,
+    total_ms: Date.now() - started,
+  });
+
+  const what = `${kinds && args.kind ? `${new Intl.ListFormat("en-GB").format(kinds)} ` : "memory "}records`;
+  const since = sinceIso ? ` since ${sinceIso.slice(0, 10)}` : "";
+  const result: MemorySearchResult = { records, served: opts.raw ? toRecordLines(records, now) : [], mode: "recent" };
+  if (sinceIso) result.since = sinceIso;
+  if (staleHidden > 0) result.stale_blockers_hidden = staleHidden;
+  if (emptyReason) {
+    result.empty_reason = emptyReason;
+    result.reason = unknownProject
+      ? `No project matches "${project}", so no records are served. Pass the repo's remote URL or owner/repo.`
+      : `No ${what}${since} match these filters.`;
+  } else if (unmatchedQuery !== undefined) {
+    result.reason = `No record matched the words "${unmatchedQuery}"; these are the newest ${what}${since}.`;
+  }
+  return result;
+}
+
 export async function memorySearch(
   supabase: Db,
   userId: string,
@@ -656,8 +933,12 @@ export async function memorySearch(
   opts: MemorySearchOptions = {},
 ): Promise<MemorySearchResult> {
   const query = args.query?.trim();
-  if (!query) throw new Error("memory_search: query is required");
+  if (!query) return searchRecent(supabase, userId, codeScopeId, args, opts);
   const now = opts.now ?? new Date();
+  const recentFallback =
+    opts.recentFallback === true &&
+    namedKinds(args.kind).length > 0 &&
+    resolveSince({ since: args.since, days: args.days }, now) !== null;
 
   // Handoff named and nothing else searchable: say where the notes are read instead of searching other kinds.
   const askedKinds = args.kind ? [args.kind].flat() : [];
@@ -666,6 +947,10 @@ export async function memorySearch(
     !handoffSearchEnabled() &&
     !askedKinds.some((k) => (MEMORY_KINDS as readonly string[]).includes(k))
   ) {
+    if (recentFallback) {
+      const recent = await searchRecent(supabase, userId, codeScopeId, args, { ...opts, now }, query);
+      if (recent.records.length > 0) return recent;
+    }
     return { records: [], served: [], reason: HANDOFF_NOT_SEARCHABLE_REASON };
   }
 
@@ -918,31 +1203,11 @@ export async function memorySearch(
   // History reads replaced rows, so every pool row's replacement is looked up OUTSIDE the pool (a user-scoped read of
   // live rows whose `supersedes` points at pool ids): a replaced record never reaches the answer unmarked.
   const pool = history ? rows.filter((r) => !r.retired_at) : rows;
-  const replacements = history
-    ? await fetchReplacements(
-        supabase,
-        userId,
-        pool.map((r) => r.id),
-      )
-    : new Map();
-  // L1 (migration 124): the projection of write-time links, read outside the RPC. No columns => nothing; a failed read
-  // fails closed in history mode (replaced rows must carry their marker) and serves unfiltered otherwise.
-  const validity = await fetchValidity(
-    supabase,
-    userId,
-    pool.map((r) => r.id),
-  );
-  if (validity.failed && history) throw new Error("memory_search: history needs the validity lookup, which failed");
-  const linkReplacements = new Map<string, { id: string; at: string }>();
-  for (const [id, v] of validity.map) linkReplacements.set(id, { id: v.superseded_by, at: v.valid_to });
-  const poolWithLinks = pool.map((r) => {
-    const v = validity.map.get(r.id);
-    return v ? { ...r, valid_to: v.valid_to, superseded_by: v.superseded_by, supersede_kind: v.supersede_kind } : r;
+  const { current, supersededBy } = await filterSuperseded(supabase, userId, pool, {
+    readReplacements: history,
+    includeSuperseded,
+    asOfMs,
   });
-  const marked = markSuperseded(poolWithLinks, mergeOldest(replacements, linkReplacements));
-  const supersededBy = new Map<string, { id: string; at: string }>();
-  for (const r of marked) if (r.supersededBy) supersededBy.set(r.id, r.supersededBy);
-  const current = currentOnly(marked, { includeSuperseded, asOfMs });
   const boost = !!opts.dateHints;
   // Relevance leads (after verified): the RPC's fused lexical+semantic score
   // (migration 091) -- times the bounded recency boost above when dateHints is
@@ -990,16 +1255,15 @@ export async function memorySearch(
   });
   const ranked = await mergeHandoffSlot(rankedMain);
 
-  // I33: the records as served lines (no card format exists in the product: compact JSON lines), then the raw excerpts.
-  const recordLines: ServedLine[] = !rawWanted
-    ? []
-    : ranked.map((r) => ({
-        type: "record",
-        id8: r.session_id.slice(0, 8),
-        span: [r.turn_idx, r.turn_idx],
-        members: [r.id],
-        text: JSON.stringify(compactServedRecord(r, undefined, undefined, now.getTime())),
-      }));
+  const recent =
+    recentFallback && ranked.length === 0
+      ? await searchRecent(supabase, userId, codeScopeId, args, { ...opts, now, logEvent: false }, searchText || query)
+      : undefined;
+  const fellBack = recent !== undefined && recent.records.length > 0;
+  const answer = fellBack ? recent.records : ranked;
+  const hiddenBlockers = Math.max(staleHidden, recent?.stale_blockers_hidden ?? 0);
+
+  const recordLines: ServedLine[] = rawWanted ? toRecordLines(answer, now) : [];
   let rawLines: ServedLine[] = [];
   let rawReason: string | undefined;
   if (rawLocal) {
@@ -1018,6 +1282,7 @@ export async function memorySearch(
       family: ff.family,
       limit,
       projectId,
+      sinceIso,
       anchors,
       records: seed.map((r) => ({ id: r.id, similarity: similarity.get(r.id) ?? null })),
       cards,
@@ -1026,6 +1291,7 @@ export async function memorySearch(
     rawLines = raw.lines;
     rawReason = raw.reason;
     if (raw.reason && raw.reason.startsWith("raw search failed")) notes.push("RAW SEARCH DEGRADED"); // detail stays in log.warn / raw_reason
+    if (raw.note) notes.push(raw.note);
   }
 
   // W1: the event row is a metrics log (a failed write never failed the
@@ -1033,7 +1299,7 @@ export async function memorySearch(
   // caller's next step (memory-tools.ts's session_refs lookup) runs
   // alongside it instead of after it.
   const emptyReason: RecallEmptyReason | undefined =
-    ranked.length === 0 && (opts.floor || opts.dateHints)
+    answer.length === 0 && (opts.floor || opts.dateHints)
       ? candidates.length === 0
         ? "no_match"
         : "below_floor"
@@ -1041,7 +1307,7 @@ export async function memorySearch(
   if (opts.logEvent !== false) {
     logSearchRecall(supabase, userId, {
       query,
-      recordIds: ranked.map((r) => r.id),
+      recordIds: answer.map((r) => r.id),
       recallToken: args.recall_token,
       emptyReason,
     });
@@ -1060,16 +1326,26 @@ export async function memorySearch(
     above_floor: aboveFloor.length,
     anchors: anchors.length,
     stale_blockers_hidden: staleHidden,
-    served: ranked.length,
+    served: answer.length,
+    recent_fallback: fellBack,
     total_ms: Date.now() - started,
   });
 
-  const result: MemorySearchResult = { records: ranked, served: fuseCardsRaw(recordLines, rawLines).slice(0, limit) };
+  const result: MemorySearchResult = {
+    records: answer,
+    // Fallback records did not match the query and the raw excerpts did, so no cut at `limit` here; alternating them
+    // keeps the caller's token budget from being spent on either kind alone.
+    served: fellBack ? fuseCardsRaw(recordLines, rawLines) : fuseCardsRaw(recordLines, rawLines).slice(0, limit),
+  };
+  if (fellBack) {
+    result.mode = recent.mode;
+    result.reason = rawLines.length ? `${recent.reason} The raw excerpts did match.` : recent.reason;
+  }
   if (rawReason) result.raw_reason = rawReason;
   if (date_hint) result.date_hint = date_hint;
   if (sinceIso) result.since = sinceIso;
   if (notes.length) result.degraded = notes.join("; ");
-  if (staleHidden > 0) result.stale_blockers_hidden = staleHidden;
+  if (hiddenBlockers > 0) result.stale_blockers_hidden = hiddenBlockers;
   if (emptyReason) {
     result.empty_reason = emptyReason;
     const scope = sinceIso ? ` since ${sinceIso.slice(0, 10)}` : "";

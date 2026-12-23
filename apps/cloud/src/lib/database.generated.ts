@@ -2575,6 +2575,7 @@ export type Database = {
           p_min_similarity?: number
           p_query: string
           p_query_embedding?: string
+          p_since?: string
           p_user_id: string
           p_want_r23?: boolean
         }

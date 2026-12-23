@@ -1,8 +1,10 @@
 // The I33 read path against the database (docs/design/i33-port.md section 5, PR 4): embeds the query, calls the three
-// RPCs (`memory_raw_pools`, `memory_raw_cover`, `memory_raw_term_stats`, migration 131), applies the family's cuts and
-// hands the rows to the pure assembly. Never throws (repo rule 3): any failure returns no raw lines and a reason.
+// RPCs (`memory_raw_pools`, `memory_raw_cover`, `memory_raw_term_stats`, migrations 131, 132, 142),
+// applies the family's cuts and hands the rows to the pure assembly. Never throws (repo rule 3): any failure returns no
+// raw lines and a reason.
 
 import type { Db } from "@/lib/db/types";
+import { embeddedStoreEnabled } from "@/lib/env";
 import { rawUnitCuts } from "@/lib/llm/embedding-family";
 import { log } from "@/lib/log";
 import type { QueryAnchor } from "@/lib/memory/query-anchors";
@@ -33,6 +35,8 @@ export interface RawSearchContext {
   /** Items to serve (the limit). */
   limit: number;
   projectId: string | null;
+  /** Only sessions started at or after this time; absent or null searches all of them. */
+  sinceIso?: string | null;
   anchors: readonly QueryAnchor[];
   /** The ranked records, best first, with the cosine the records RPC returned. */
   records: readonly { id: string; similarity: number | null }[];
@@ -46,15 +50,63 @@ export interface RawSearchOutcome {
   lines: ServedLine[];
   /** Why no raw line was served because of a failure or a missing calibration; absent on a normal (possibly empty) run. */
   reason?: string;
+  /** What the lines were matched by when that is less than usual; the lines still stand. */
+  note?: string;
 }
 
 const NO_STATS: TermStats = { n: 0, df: () => 0 };
 
+/** How long the full pools call runs alone before the meaning-only one starts beside it. */
+export const POOLS_HEDGE_MS = 2500;
+export const MEANING_ONLY_NOTE = "raw excerpts matched by meaning only (word match timed out)";
+
+const STATEMENT_TIMEOUT = "57014"; // Postgres query_canceled
+
+class RpcError extends Error {
+  constructor(
+    fn: string,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(`${fn} failed: ${message}`);
+  }
+}
+
 /** Throws on an RPC error: the caller turns it into a degraded outcome. */
-async function rpcRows<T>(supabase: Db, fn: string, args: Record<string, unknown>): Promise<T[]> {
-  const { data, error } = await supabase.rpc(fn, args);
-  if (error) throw new Error(`${fn} failed: ${error.message}`);
+async function rpcRows<T>(supabase: Db, fn: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T[]> {
+  const call = supabase.rpc(fn, args);
+  const { data, error } = await (signal && typeof call.abortSignal === "function" ? call.abortSignal(signal) : call);
+  if (error) throw new RpcError(fn, error.message, error.code);
   return (data ?? []) as T[];
+}
+
+/**
+ * The pools, hedged: the word match is what can outlast the statement timeout, so once the full call is slow (or has
+ * timed out) the same call with an empty query runs too, and the first to succeed is used.
+ */
+async function hedgedPools(supabase: Db, args: Record<string, unknown>): Promise<{ rows: PoolRow[]; note?: string }> {
+  // The embedded store runs one query at a time and cannot cancel one: a second call would only queue behind the first.
+  if (embeddedStoreEnabled()) return { rows: await rpcRows<PoolRow>(supabase, "memory_raw_pools", args) };
+  const abandoned = new AbortController();
+  const run = (a: Record<string, unknown>) => rpcRows<PoolRow>(supabase, "memory_raw_pools", a, abandoned.signal);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const full = run(args).then((rows) => ({ rows }));
+  try {
+    const slow = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), POOLS_HEDGE_MS);
+    });
+    const first = await Promise.race([full, slow]).catch((err: unknown) => {
+      if (err instanceof RpcError && err.code === STATEMENT_TIMEOUT) return null;
+      throw err;
+    });
+    if (first) return first;
+    const meaningOnly = run({ ...args, p_query: "" }).then((rows) => ({ rows, note: MEANING_ONLY_NOTE }));
+    // Both failed: report the full call's error.
+    return await Promise.any([full, meaningOnly]).catch(() => full);
+  } finally {
+    clearTimeout(timer);
+    abandoned.abort();
+  }
 }
 
 /** A pool row as the assembly reads it (the caller-side columns come from migration 131). */
@@ -122,7 +174,7 @@ export async function searchRawUnits(supabase: Db, userId: string, ctx: RawSearc
     const vector = await ctx.embed(queryEmbedInput(ctx.query, ctx.family));
     if (!vector) return { lines: [], reason: "no query embedding for the raw search" };
 
-    const poolRows = await rpcRows<PoolRow>(supabase, "memory_raw_pools", {
+    const { rows: poolRows, note } = await hedgedPools(supabase, {
       p_user_id: userId,
       p_query: ctx.query,
       p_query_embedding: `[${vector.join(",")}]`,
@@ -130,7 +182,9 @@ export async function searchRawUnits(supabase: Db, userId: string, ctx: RawSearc
       p_min_similarity: cuts.sql_cut,
       p_code_project_id: ctx.projectId,
       p_want_r23: triggered(ctx.records, ctx.anchors.length, cuts),
+      ...(ctx.sinceIso ? { p_since: ctx.sinceIso } : {}),
     });
+    const noted = note ? { note } : {};
     const lists = gatePools({
       pools: splitPools(poolRows),
       records: ctx.records,
@@ -139,7 +193,7 @@ export async function searchRawUnits(supabase: Db, userId: string, ctx: RawSearc
       cuts,
     });
     const unitIds = [...lists.r1, ...lists.r2, ...lists.r3].map((c) => c.id);
-    if (unitIds.length === 0) return { lines: [] };
+    if (unitIds.length === 0) return { lines: [], ...noted };
 
     const coverRows = await rpcRows<CoverRow>(supabase, "memory_raw_cover", {
       p_user_id: userId,
@@ -166,7 +220,7 @@ export async function searchRawUnits(supabase: Db, userId: string, ctx: RawSearc
       qterms,
       total: ctx.limit,
     });
-    return { lines: items.map(rawServedLine) };
+    return { lines: items.map(rawServedLine), ...noted };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log.warn("memory_search: raw search failed, serving records only", { user_id: userId, error: message });

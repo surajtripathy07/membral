@@ -248,7 +248,7 @@ export const MCP_TOOL_MANIFEST = [
   },
   {
     description:
-      "Search past sessions' learnings, decisions, blockers and other memory records by TOPIC (Postgres full-text search fused with semantic similarity) -- the tool for 'what did we decide/learn about X'. Filter by kind, scope, project, path, or since/days. A date phrase in the query (\"last week\", \"yesterday\", \"Sept 20\") is read as a time hint: it is taken out of the search text and records from that window rank higher, but older matches still come back (date_hint shows the reading); since/days are hard filters. Newer records win near-ties. since/days filter on the session's start time; each record's `when` is its session's end time (else start). Covers extracted, quote-verified records (extraction runs on sessions within about 30 days of upload; older extracted records stay searchable); a fact that was said but never extracted is only in the raw turns (search_conversations). When nothing is relevant enough, reason says why -- that is the answer, not an error. Records a newer record replaced are hidden unless include_superseded is true or the query names a past date; paraphrases of one fact are served as one record with seen_in (the number of sessions that said it); every record carries as_of, the day its session recorded it (true when recorded, not current state). Local installs return `served`: lines (records as JSON, raw session excerpts marked \"raw excerpt\") packed whole to max_tokens (default 3000). Else (hosted; raw_reason says why) ranked `records` cut at max_tokens (dropped_for_budget). A record's session_id is a code session: read the turns around it with get_code_session id=<session_id> turn=<turn_idx>, or session_summary session_id=<session_id>. Records carry links to their sources when known: sha (the commit the session was on), paths (files it names, up to 5), ref_url (the ref's forge page). Open them directly; they locate sources, they do not report current state. Expand with memory_get(ids). Results are dated records of what sessions did, not the current state of a PR or issue; check that live.",
+      "Search past sessions' learnings, decisions, blockers and other memory records by TOPIC (full-text plus semantic) -- the tool for 'what did we decide/learn about X'. For 'what is blocked / decided / handed off lately', omit query, pass kind + days. A date phrase in the query (\"last week\", \"yesterday\", \"Sept 20\") is read as a time hint: records from that window rank higher, but older matches still come back (date_hint shows the reading); since/days are hard filters on the session's start (without query: its last activity); each record's `when` is its session's end (else start). Covers extracted, quote-verified records (extraction runs on sessions within about 30 days of upload; older extracted records stay searchable); a fact that was said but never extracted is only in the raw turns (search_conversations). When nothing is relevant enough, reason says why -- that is the answer, not an error; with kind + since/days you get the newest such records (mode: \"recent\"). Records a newer record replaced are hidden unless include_superseded is true or the query names a past date; paraphrases of one fact are served as one record with seen_in (the number of sessions that said it); every record carries as_of, the day its session recorded it (true when recorded, not current state). Local installs return `served`: lines (records as JSON, raw session excerpts marked \"raw excerpt\") packed whole to max_tokens (default 3000). Else (hosted; raw_reason says why) ranked `records` cut at max_tokens (dropped_for_budget). A record's session_id is a code session: read the turns around it with get_code_session id=<session_id> turn=<turn_idx>, or session_summary session_id=<session_id>. Records carry links to their sources when known: sha (the commit the session was on), paths (files it names, up to 5), ref_url (the ref's forge page). Open them directly; they locate sources, they do not report current state. Expand with memory_get(ids). Results are dated records of what sessions did, not the current state of a PR or issue; check that live.",
     inputSchema: {
       $schema: "http://json-schema.org/draft-07/schema#",
       properties: {
@@ -302,7 +302,8 @@ export const MCP_TOOL_MANIFEST = [
           type: "string",
         },
         query: {
-          description: "What to search for",
+          description:
+            "The topic to search for. Omit it to list the newest records instead; then pass at least one of kind, project, path, since or days",
           type: "string",
         },
         recall_token: {
@@ -322,7 +323,6 @@ export const MCP_TOOL_MANIFEST = [
           type: "string",
         },
       },
-      required: ["query"],
       type: "object",
     },
     name: "memory_search",
