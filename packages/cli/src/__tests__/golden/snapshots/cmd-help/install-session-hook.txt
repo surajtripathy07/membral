@@ -5,9 +5,10 @@ Usage
 
 Install (or --remove to uninstall) the Claude Code SessionEnd hook (uploads
 each session and, through a Stop hook, the open one) and SessionStart hook
-(injects the memory preamble) in ~/.claude/settings.json. Idempotent — safe
-to run more than once. Also removes the UserPromptSubmit hook older versions
-installed. 'membral setup' calls this itself for every machine with Claude
-Code detected; run it directly only to reinstall by hand or to --remove.
+(injects the memory preamble) in ~/.claude/settings.json. The
+UserPromptSubmit hook (injects past work related to each prompt) is added
+only if 'membral setup --prompt-recall' turned it on. Idempotent — safe to
+run more than once. 'membral setup' calls this itself for every machine with
+Claude Code detected; run it directly only to reinstall by hand or to --remove.
 
 --- STDERR ---

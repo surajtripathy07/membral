@@ -149,7 +149,7 @@ describe("Antigravity (agy)", () => {
       process.env.HOME = root;
       await mkdir(join(root, ".gemini", "config"), { recursive: true });
       await expect(
-        installSessionHook({ settings: join(root, "settings.json"), cliInvocation: INVOCATION }),
+        installSessionHook({ settings: join(root, "settings.json"), cliInvocation: INVOCATION, promptRecall: false }),
       ).resolves.toBeUndefined();
       await expect(stat(hooksPath)).rejects.toThrow();
     });
@@ -159,6 +159,7 @@ describe("Antigravity (agy)", () => {
       await installSessionHook({
         settings: join(root, "settings.json"),
         cliInvocation: INVOCATION,
+        promptRecall: false,
         agy: true,
       });
       expect(JSON.parse(await readFile(hooksPath, "utf8")).membral).toBeDefined();

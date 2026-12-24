@@ -70,10 +70,10 @@
 //   within its existing 5xx budget". With, verbatim from the recorded answer: "I didn't add a retry for the 504.
 //   Earlier sessions deliberately decided against one", and from demos/with-membral-answer.png.
 // - Still/clip dimensions: with 1028x268, without 1028x616.
-// - RULE "The decision" / "Why": packages/cli/src/lib/api-client.ts:738 (`status === 504 && !idempotent`, import
+// - RULE "The decision" / "Why": packages/cli/src/lib/api-client.ts:754 (`status === 504 && !idempotent`, import
 //   is not idempotent); rubric fact "no-retry-reason" in tasks.json ("server may have saved the first attempt,
 //   not idempotent"); the with answer: "the server may have already saved this batch".
-// - RULE "In the code": api-client.ts:738 and packages/cli/src/lib/__tests__/api-client.policy.test.ts:705
+// - RULE "In the code": api-client.ts:754 and packages/cli/src/lib/__tests__/api-client.policy.test.ts:706
 //   ("a 504 is not retried for import").
 // - TEST_LIMITS: one repository, one developer, Claude Code only: 2026-10-09-power-value.md (limits) and
 //   2026-10-09-value.md ("Method"); the import request, 5 runs per side in four sets: the four results files
@@ -91,10 +91,11 @@
 //   (recent work on the branch and in the repo, last 7 days; fresh blockers; gotchas) and the previous session's
 //   handoff note (preamble.ts:303-304, session-handoff-serve.ts loadPreviousSessionHandoff); README.md "Supported
 //   agents" (preamble: yes for every agent).
-// - The per-prompt lookup (Claude Code's UserPromptSubmit hook) was removed after 0.4.6 (CHANGELOG.md). The October
-//   2026 recordings were made while it existed, and the Fig. 1 run used it, so the copy beside them says so. Every
-//   connected agent gets MCP search and a session-start note (packages/cli/src/setup.ts). Every eval ran in Claude
-//   Code only (2026-10-09-power-value.md limits).
+// - The lookup that arrives with a request is Claude Code only and off by default since 0.3.2 (CHANGELOG.md 0.3.2:
+//   "Turn it on with membral setup --prompt-recall"): packages/cli/src/setup.ts:90 and :504 (the
+//   UserPromptSubmit recall hook is installed for Claude Code only); every connected agent gets MCP search
+//   (setup.ts:678, :692; Codex :625; Copilot :572) and a session-start note (Claude Code :504, Copilot :558,
+//   Codex :625, opencode :447). Every eval ran in Claude Code only (2026-10-09-power-value.md limits).
 // What it is not
 // - Not a live view; it gives the link and the agent checks: README.md "Not for".
 // - The rules-file contrast is told once, in HERO_ALTERNATIVE.
@@ -141,6 +142,9 @@
 // - Node 22.5 or newer: packages/cli/package.json "engines". Built from packages/cli: apps/cloud/package.json
 //   "prebuild" (packages/cli/scripts/pack.mjs --out public/membral-cli.tgz). MIT: LICENSE.
 // - membral status "shows your account, this device and what synced last": packages/cli/src/help.ts ("status").
+// - What you see next (Claude Code): each prompt-recall line starts `[<kind> · <age> · session <first 8 of the
+//   id>]` (apps/cloud/src/lib/memory/session-start-recall.ts renderRecordLine; ageText in lib/domain/age.ts);
+//   sessions are listed at membral.me (apps/cloud/src/app/(dashboard)/code).
 // - Start step 2: sign-in opens the browser (login-command.ts:146); setup then shows the project checklist in the
 //   terminal, all boxes checked for new projects (setup.ts:191-217, :415) and connects the agents it finds.
 // - Antigravity: setup installs its hooks and MCP entry when its install root exists (setup.ts:511-521); sessions
@@ -157,7 +161,7 @@ export const PROOF_LABEL = "README, Proof";
 // - Fig. 1 caption and leader: the recorded import-504-retry run (see "The pair" above); 2026-10-08.
 // - Fig. 2 (session-start note): see "Session-start note" above.
 // - Fig. 3: the hand recount, results/2026-10-10-hand-recount.md (5 runs x 2 arms; 5/5 vs 0/5).
-// - Fig. 4 measured row: the 2026-11-06 latency run (memory_search p50 1,017 ms, p95 1,753 ms, 30 calls; store of 2,536
+// - Fig. 4 measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
 //   main sessions and 302,385 excerpts), recorded in the build brief; full method belongs on /proof.
 // - Fig. 5 record: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
 // - Start steps: README.md "Run it locally". The model comes first because the server reads .env only when it starts
@@ -229,8 +233,7 @@ export const PAIR_TITLE = "A rule that was written down. In this recording, one 
 // Verbatim prompt of the frozen task (tasks.json, import-504-retry), typed into both recorded sessions.
 export const PAIR_PROMPT = "membral import sometimes fails with a 504. Add a retry for it, with tests.";
 
-export const PAIR_NOTE =
-  "Recorded in Claude Code, same repository, one take per side. The side with Membral used a per-prompt lookup that Membral has since removed.";
+export const PAIR_NOTE = "Recorded in Claude Code, same repository, one take per side.";
 
 // The point of the pair in plain words, above the two takes. The rule itself is told once, in RULE.
 export const PAIR_LEDE =
@@ -295,12 +298,12 @@ export const RULE = {
   code: {
     label: "In the code",
     rule: {
-      text: "packages/cli/src/lib/api-client.ts:738",
-      href: `${REPO_URL}/blob/main/packages/cli/src/lib/api-client.ts#L738`,
+      text: "packages/cli/src/lib/api-client.ts:754",
+      href: `${REPO_URL}/blob/main/packages/cli/src/lib/api-client.ts#L754`,
     },
     test: {
-      text: "api-client.policy.test.ts:705",
-      href: `${REPO_URL}/blob/main/packages/cli/src/lib/__tests__/api-client.policy.test.ts#L705`,
+      text: "api-client.policy.test.ts:706",
+      href: `${REPO_URL}/blob/main/packages/cli/src/lib/__tests__/api-client.policy.test.ts#L706`,
     },
   },
 };
@@ -325,7 +328,7 @@ export const HERO = {
   needs: "Needs Node 22.5 or newer on macOS or Linux. Docker is optional.",
   readLink: "Read what it runs",
   caption:
-    "Asked to add a retry for a 504, the agent finds that earlier sessions decided against one and keeps that decision. It improves the error message and its test instead. Recorded 2026-10-08 in Claude Code; condensed and replayed here in about 9\u00a0s. That run used a per-prompt lookup that Membral has since removed. ",
+    "Asked to add a retry for a 504, the agent finds that earlier sessions decided against one and keeps that decision. It improves the error message and its test instead. Recorded 2026-10-08 in Claude Code; condensed and replayed here in about 9\u00a0s. ",
   captionLink: "Watch both recordings",
   leader: "decided in sessions of 5–6 Oct 2026",
   transcriptPrompt: "membral import sometimes fails with a 504. Add a retry for it, with tests.",
@@ -349,7 +352,7 @@ export const STORE_FIG = {
   agent: "your agent",
   agentSub: "session-start note, MCP search",
   measured:
-    "A memory_search call on a store of 2,536 sessions and 302,385 excerpts: 1,017 ms median, 1,753 ms p95 over 30 calls. Measured 2026-11-06 on one laptop.",
+    "Per-prompt lookup (Claude Code, opt-in) on a store of 2,536 sessions and 302,385 excerpts: 88 ms median, 192 ms p95 over 30 calls. Measured 2026-11-06 on one laptop.",
 };
 
 // A harness name in the store figure links to its page when it has one (the slugs of /claude-code, /opencode, /codex).
@@ -467,7 +470,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Will my agent actually use it?",
-    a: "Every connected agent gets the session-start note, so recent work and decisions arrive without a tool call, and can search the rest over MCP. The run in Fig. 1 got its answer from a third route, a lookup on every prompt, which Membral has since removed.",
+    a: "Every connected agent gets the session-start note, so recent work and decisions arrive without a tool call, and can search the rest over MCP. In Claude Code you can also add a lookup on every prompt with membral setup --prompt-recall; it is off by default, and the run in Fig. 1 used it.",
   },
   {
     q: "What leaves my machine?",
@@ -503,11 +506,11 @@ export const FOOTER = { email: "founder@membral.me", emailHref: "mailto:founder@
 export const PROOF_PAGE = {
   kicker: "Proof",
   heading: "Recorded runs, with and without Membral",
-  lede: "Three figures, each with the method used to produce it and what it does not show. P1 is a question only past sessions could answer. P2 is the same request recorded twice in Claude Code. P3 is how long a search takes, and how it was timed. The runs in P1 and P2 are from October 2026, when Membral could also look records up on every prompt. That lookup has since been removed.",
+  lede: "Three figures, each with the method used to produce it and what it does not show. P1 is a question only past sessions could answer. P2 is the same request recorded twice in Claude Code. P3 is how long a lookup takes, and how it was timed.",
   toc: [
     { href: "#outage", label: "Fig. P1 · outage recall" },
     { href: "#pair", label: "Fig. P2 · the recorded pair" },
-    { href: "#latency", label: "Fig. P3 · search time" },
+    { href: "#latency", label: "Fig. P3 · lookup time" },
   ],
   cta: "Run it locally",
 };
@@ -549,16 +552,19 @@ export const PROOF_P2 = {
 
 export const PROOF_P3 = {
   label: "measured on one laptop",
-  heading: "On a store of 2,536 sessions, a search takes about one second at the median.",
-  body: "This is the MCP memory_search tool, the call an agent makes when it searches the store.",
-  scaleNote: "Both bars share one scale. Longest bar: 1,753 ms.",
-  rows: [{ endpoint: "MCP memory_search", note: "tool call", p50: 1017, p95: 1753 }],
+  heading: "On a store of 2,536 sessions, the per-prompt lookup takes 88 ms at the median.",
+  body: "An agent reaches the store two ways: the lookup Claude Code runs on each prompt, and the MCP memory_search tool the agent calls itself. Both were timed against the same store.",
+  scaleNote: "Bars share one scale. Longest bar: 1,753 ms.",
+  rows: [
+    { endpoint: "POST /api/memory/prompt-recall", note: "per-prompt lookup", p50: 88, p95: 192 },
+    { endpoint: "MCP memory_search", note: "tool call", p50: 1017, p95: 1753 },
+  ],
   max: 1753,
-  caption: "Median (p50) and 95th percentile (p95) over 30 timed calls. Measured 2026-11-06.",
+  caption: "Median (p50) and 95th percentile (p95) over 30 timed calls per endpoint. Measured 2026-11-06.",
   method: [
-    { k: "Endpoint", v: "MCP memory_search." },
+    { k: "Endpoints", v: "POST /api/memory/prompt-recall and MCP memory_search." },
     { k: "Prompts", v: "10 fixed prompts." },
-    { k: "Passes", v: "1 warm-up pass, discarded. Then 3 timed passes, so 30 timed calls." },
+    { k: "Passes", v: "1 warm-up pass, discarded. Then 3 timed passes, so 30 timed calls per endpoint." },
     { k: "Order", v: "Sequential, with a new connection for each call." },
     { k: "Store", v: "2,536 main sessions, 222,642 turns, 4,860 records, 302,385 excerpts." },
     { k: "Machine", v: "Apple M1 Max, 32 GB. Docker VM with 6 CPU and 14 GB." },

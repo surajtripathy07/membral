@@ -1,5 +1,6 @@
 // Same-fact detection shared by every serve surface (L2, docs/design/current-truth-recall.md section 3): the token
-// Jaccard / containment rule with its identifier, lifecycle-verb and environment/outcome guards, so memory_search, memory_recall and the preamble collapse paraphrases one way.
+// Jaccard / containment rule with its identifier, lifecycle-verb and environment/outcome guards, so
+// memory_search, memory_recall, the preamble and prompt recall collapse paraphrases one way.
 // Pure; no I/O.
 
 export function oneLine(s: string): string {

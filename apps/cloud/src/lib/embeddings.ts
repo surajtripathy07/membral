@@ -7,6 +7,8 @@ import { embedCostUsd } from "./llm/client";
 import {
   callEmbeddingsCreate,
   EMBEDDING_DIMENSIONS,
+  type EmbeddingRequestOptions,
+  embedTimeoutMs,
   isBundledEmbeddingConfig,
   resolveEmbeddingConfig,
 } from "./llm/embedding-client";
@@ -252,6 +254,15 @@ export function createEmbeddingGuardContext(userId: string): EmbeddingGuardConte
 
 export interface GenerateEmbeddingOpts {
   userId: string;
+  /**
+   * Query-time embeds: the call gets this abort signal, no SDK retries (maxRetries 0) and an explicit timeout
+   * (`timeoutMs`, default MEMBRAL_EMBED_TIMEOUT_MS = 4000) instead of the SDK's retries and 10-minute default.
+   * An aborted or timed-out call throws before the spend ledger is touched, so it is never recorded as a success.
+   * Unset (batch writers, every other caller): the SDK defaults, unchanged.
+   */
+  signal?: AbortSignal;
+  /** Query-time embeds: the call's timeout in ms; setting it (or `signal`) selects the no-retry request options. */
+  timeoutMs?: number;
   /** Distinguishes ingest-time vs query-time spend in the llm_spend ledger (issue #92). */
   pass: EmbeddingPass;
   /**
@@ -361,13 +372,23 @@ export async function generateEmbedding(text: string, opts: GenerateEmbeddingOpt
   const openai = bundled ? null : getOpenAI();
   let attemptText = text;
   let lastErr: unknown;
+  const requestOptions: EmbeddingRequestOptions | undefined =
+    opts.signal || opts.timeoutMs !== undefined
+      ? { ...(opts.signal ? { signal: opts.signal } : {}), maxRetries: 0, timeout: opts.timeoutMs ?? embedTimeoutMs() }
+      : undefined;
 
   for (let attempt = 0; attempt <= MAX_HALVINGS; attempt++) {
     try {
       const response = await callEmbeddingsCreate(
-        (body) => (openai === null ? bundledEmbeddingsCreate(body) : openai.embeddings.create(body)),
+        (body, reqOpts) =>
+          openai === null
+            ? bundledEmbeddingsCreate(body, reqOpts)
+            : reqOpts
+              ? openai.embeddings.create(body, reqOpts)
+              : openai.embeddings.create(body),
         embeddingConfig,
         attemptText,
+        requestOptions,
       );
 
       if (guardSupabase) {

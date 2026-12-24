@@ -24,13 +24,14 @@
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { findMembralPlugin } from "./claude-plugin.js";
+import { defaultCliConfigPath, promptRecallEnabled, setPromptRecall } from "./cli-config.js";
 import { DEFAULT_API_URL } from "./code-session-upload.js";
 import { CODEX_APPROVE_HOOK_ACTION, detectCodex, setupCodex } from "./codex-setup.js";
 import {
   configureAgyHooks,
   configureMCPServer,
+  configureUserPromptSubmitHook,
   type McpClientId,
-  removePromptHook,
   resolveCliInvocation,
 } from "./configure.js";
 import { installCopilotCliHooks } from "./copilot-cli-hooks.js";
@@ -95,6 +96,12 @@ export interface SetupOptions {
   dryRun?: boolean;
   /** --no-sweep — don't schedule the backstop sweep (launchd / systemd / cron). */
   noSweep?: boolean;
+  /** --no-prompt-recall — turn the Claude Code UserPromptSubmit recall hook off (removed, and kept off in ~/.membral/config.json). */
+  noPromptRecall?: boolean;
+  /** --prompt-recall — turn it back on after a --no-prompt-recall. */
+  promptRecall?: boolean;
+  /** ~/.membral/config.json override — tests only. */
+  cliConfigPath?: string;
   /** --copilot — also commit Copilot config into this repo for teammates (.vscode/mcp.json + .github/copilot-instructions.md). */
   copilot?: boolean;
   /** --agy — install the Antigravity hooks + MCP even if Antigravity is not detected. */
@@ -480,28 +487,42 @@ export async function setup(opts: SetupOptions = {}): Promise<SetupOutcome | und
     // server (claude-plugin.ts); writing setup's own copies would fire each
     // hook twice.
     const claudePlugin = hasClaudeCode ? await findMembralPlugin() : null;
+    // Prompt recall (docs/design/prompt-time-recall.md §4): an explicit flag is
+    // remembered in ~/.membral/config.json; without one the stored choice holds.
+    const cliConfigPath = opts.cliConfigPath ?? defaultCliConfigPath();
+    if (!opts.dryRun && (opts.noPromptRecall || opts.promptRecall)) {
+      setPromptRecall(!opts.noPromptRecall, cliConfigPath);
+    }
+    const promptRecallOn = opts.noPromptRecall ? false : opts.promptRecall ? true : promptRecallEnabled(cliConfigPath);
     if (claudePlugin) {
       console.log(
         `  Claude Code: the Membral plugin (${claudePlugin}) is installed and already provides the hooks and MCP server — skipping both.`,
       );
       summary.push(`Claude Code: hooks + MCP from the ${claudePlugin} plugin (setup skipped them)`);
-      // An older setup may have written the prompt hook to settings.json.
-      if (!opts.dryRun) {
-        const removed = await removePromptHook(defaultSettingsPath());
-        if (!removed.success || removed.message.startsWith("Removed")) console.log(`  ${removed.message}`);
+      // The plugin does not carry the prompt hook, but an earlier setup may have
+      // written ours to settings.json: turning recall off still removes it.
+      if (!promptRecallOn && !opts.dryRun) {
+        const removed = await configureUserPromptSubmitHook(defaultSettingsPath(), { remove: true });
+        console.log(`  ${removed.message}`);
       }
     } else if (opts.dryRun) {
       if (hasClaudeCode) {
         console.log(
-          `  [dry-run] would install/update the Claude Code SessionEnd + SessionStart hooks (${defaultSettingsPath()}).`,
+          promptRecallOn
+            ? `  [dry-run] would install/update the Claude Code SessionEnd + SessionStart + UserPromptSubmit hooks (${defaultSettingsPath()}).`
+            : `  [dry-run] would install/update the Claude Code SessionEnd + SessionStart hooks and remove the Membral UserPromptSubmit hook (prompt recall off) (${defaultSettingsPath()}).`,
         );
         summary.push("Claude Code hooks: would install (dry-run)");
       } else {
         console.log("  [dry-run] no Claude Code sessions detected — nothing to hook.");
       }
     } else if (hasClaudeCode) {
-      await installSessionHook();
-      summary.push("Claude Code hooks: SessionEnd upload + SessionStart preamble");
+      await installSessionHook({ promptRecall: promptRecallOn });
+      summary.push(
+        !promptRecallOn
+          ? "Claude Code hooks: SessionEnd upload + SessionStart preamble (prompt recall off)"
+          : "Claude Code hooks: SessionEnd upload + SessionStart preamble + UserPromptSubmit recall",
+      );
     } else {
       console.log("  No Claude Code detected on this machine — nothing to hook.");
       summary.push("Claude Code hooks: skipped (Claude Code not found)");

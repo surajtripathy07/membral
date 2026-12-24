@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatAgreementLine, parseDogfood, renderDigest } from "../dogfood.js";
 import type { ApiClient } from "../lib/api-client.js";
 import { preambleHook } from "../preamble-hook.js";
+import { promptHook } from "../prompt-hook.js";
 import {
   buildQuestionnaireEnv,
   buildQuestionnairePrompt,
@@ -444,8 +445,11 @@ describe("session-end hook trigger and recursion guard", () => {
     const env = { MEMBRAL_QUESTIONNAIRE: "1" };
     await sessionEndHook({ stdin: input(transcript), hookLogPath: log, cliConfigPath: cfg, spawnDeferred, env });
     expect(spawnDeferred).not.toHaveBeenCalled();
+    const write = vi.fn();
     const fetchImpl = vi.fn();
+    await promptHook({ stdin: Readable.from(["{}"]), hookLogPath: log, env, write, fetchImpl } as never);
     await preambleHook({ hookLogPath: log, env, fetchImpl } as never);
+    expect(write).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
     await expect(readFile(log, "utf8")).rejects.toThrow();
   });

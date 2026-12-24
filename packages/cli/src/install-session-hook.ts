@@ -7,6 +7,7 @@
 // defaults and prints the result.
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promptRecallEnabled } from "./cli-config.js";
 import {
   type CliInvocation,
   type ConfigureResult,
@@ -14,7 +15,7 @@ import {
   configureSessionEndHook,
   configureSessionStartHook,
   configureStopHook,
-  removePromptHook,
+  configureUserPromptSubmitHook,
 } from "./configure.js";
 import { agyHooksConfigPath } from "./detect.js";
 
@@ -25,11 +26,19 @@ export interface InstallSessionHookOptions {
   remove?: boolean;
   /** Overrides the resolved node+entry invocation — tests only; see configure.ts's resolveCliInvocation. */
   cliInvocation?: CliInvocation;
+  /** False removes only the UserPromptSubmit hook. Omitted: the stored choice in ~/.membral/config.json (default off). */
+  promptRecall?: boolean;
   /** Also install the Antigravity hooks (`~/.gemini/config/hooks.json`). Removal always includes them. */
   agy?: boolean;
   /** Antigravity hooks.json override — tests only. */
   agyHooksPath?: string;
+  /** ~/.membral/config.json override — tests only. */
+  cliConfigPath?: string;
 }
+
+/** Printed whenever the prompt hook is registered (docs/design/prompt-time-recall.md §6). */
+export const PROMPT_RECALL_DISCLOSURE =
+  "Prompt recall: prompts of 4+ words (up to 2,000 chars), with the repo and session id, are sent to your Membral server, which embeds them with its configured model provider to find related past work; the prompt is not stored. Turn off: membral setup --no-prompt-recall";
 
 export function defaultSettingsPath(): string {
   return join(homedir(), ".claude", "settings.json");
@@ -71,8 +80,14 @@ export async function installSessionHook(opts: InstallSessionHookOptions = {}): 
   });
   console.log(stopResult.message);
 
-  const promptResult = await removePromptHook(settingsPath);
-  if (!promptResult.success || promptResult.message.startsWith("Removed")) console.log(promptResult.message);
+  // Prompt-time recall (docs/design/prompt-time-recall.md): Claude Code only.
+  const promptOn = opts.promptRecall ?? promptRecallEnabled(opts.cliConfigPath);
+  const promptResult = await configureUserPromptSubmitHook(settingsPath, {
+    remove: opts.remove || !promptOn,
+    cliInvocation: opts.cliInvocation,
+  });
+  console.log(promptResult.message);
+  if (promptOn && !opts.remove && promptResult.success) console.log(PROMPT_RECALL_DISCLOSURE);
 
   // Antigravity hooks are installed by `membral setup` (which detects Antigravity) or here with
   // `agy: true`; `--remove` always sweeps them, which deletes only the `membral` key.

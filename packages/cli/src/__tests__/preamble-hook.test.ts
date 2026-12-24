@@ -661,3 +661,52 @@ describe("preambleHook agy (once per conversation)", () => {
     expect(String(g.mock.calls[0][0])).toContain("session=s1");
   });
 });
+
+describe("preambleHook resets the prompt-hook dedupe state (source compact/clear)", () => {
+  let root: string;
+  const originalEnv = { ...process.env };
+  const ID_A = "0a1b2c3d-1111-4222-8333-444455556666";
+  const stateFile = () => join(root, "hook-state", "prompt-recall", "s1.json");
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    root = await mkdtemp(join(tmpdir(), "membral-preamble-reset-"));
+    process.env.HOME = root;
+    delete process.env.MEMBRAL_API_KEY;
+    await mkdir(join(root, "hook-state", "prompt-recall"), { recursive: true });
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+    vi.restoreAllMocks();
+    process.env = { ...originalEnv };
+  });
+  // No API key: the reset is local and must happen before the credentials step.
+  const run = (input: string, format?: "copilot" | "text") =>
+    preambleHook({
+      stdin: stdinWith(input),
+      fetchImpl: vi.fn(),
+      hookLogPath: join(root, "hook.log"),
+      ...(format ? { format } : {}),
+    });
+
+  it.each(["compact", "clear"])("%s deletes that session's file and leaves another session's", async (source) => {
+    await writeFile(stateFile(), JSON.stringify({ ids: [ID_A] }));
+    const other = join(root, "hook-state", "prompt-recall", "s2.json");
+    await writeFile(other, JSON.stringify({ ids: [ID_A] }));
+    await run(hookInput({ source }));
+    await expect(stat(stateFile())).rejects.toThrow();
+    await expect(stat(other)).resolves.toBeTruthy();
+  });
+
+  it.each(["startup", "resume"])("%s keeps the file", async (source) => {
+    await writeFile(stateFile(), JSON.stringify({ ids: [ID_A] }));
+    await run(hookInput({ source }));
+    await expect(stat(stateFile())).resolves.toBeTruthy();
+  });
+
+  it("the copilot format never resets", async () => {
+    await writeFile(stateFile(), JSON.stringify({ ids: [ID_A] }));
+    await run(hookInput({ source: "clear" }), "copilot");
+    await expect(stat(stateFile())).resolves.toBeTruthy();
+  });
+});

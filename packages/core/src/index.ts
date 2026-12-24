@@ -164,6 +164,7 @@ export type { ImportableHarnessId } from "./sessions/registry.js";
 export { HARNESS_IDS, PARSERS } from "./sessions/registry.js";
 export type {
   CodeSessionParser,
+  HookOutcomeSummary,
   NonOwnerKind,
   ParseExtras,
   RawCodeSession,

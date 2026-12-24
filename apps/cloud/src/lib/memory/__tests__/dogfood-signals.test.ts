@@ -61,6 +61,14 @@ describe("summarizeDogfood", () => {
           created_at: "2026-10-08T12:00:00Z",
         },
       ],
+      hooks: [
+        {
+          id: "s1",
+          ended_at: "2026-10-08T13:00:00Z",
+          hook_outcomes: { calls: 5, injected: 2, empty: 1, budget_hit: 1, timeout: 1, errors: 0 },
+        },
+        { id: "s3", ended_at: "2026-10-08T13:00:00Z", hook_outcomes: null },
+      ],
     },
     7,
     "2026-10-03T00:00:00Z",
@@ -76,13 +84,14 @@ describe("summarizeDogfood", () => {
     expect(s.totals.contradicted).toBe(1);
     expect(s.totals.confirmed).toBe(1);
     expect(s.totals.feedback).toMatchObject({ stale: 1, total: 1 });
+    expect(s.totals.hook).toEqual({ calls: 5, injected: 2, empty: 1, budget_hit: 1, timeout: 1, errors: 0 });
   });
 
   it("splits per ISO week and per session", () => {
     expect(s.weeks.map((w) => w.week)).toEqual(["2026-W40", "2026-W41"]);
     expect(s.weeks[0]).toMatchObject({ empty: 1, served: 0 });
     const s1 = s.sessions.find((x) => x.code_session_id === "s1");
-    expect(s1).toMatchObject({ served: 3, contradicted: 1, empty: 1, last_at: "2026-10-08T12:00:00Z" });
+    expect(s1).toMatchObject({ served: 3, contradicted: 1, empty: 1, last_at: "2026-10-08T13:00:00Z" });
     expect(s.sessions.find((x) => x.code_session_id === "s2")).toMatchObject({ confirmed: 1 });
     expect(s.sessions[0]?.code_session_id).toBe("s2");
   });
@@ -101,7 +110,7 @@ describe("summarizeDogfood", () => {
       turn_idx: i,
       created_at: `2026-10-0${(i % 9) + 1}T00:00:${String(i).padStart(2, "0")}Z`,
     }));
-    const out = summarizeDogfood({ events: [], verdicts: [], feedback }, 30, "x");
+    const out = summarizeDogfood({ events: [], verdicts: [], feedback, hooks: [] }, 30, "x");
     expect(out.quotes).toHaveLength(10);
     expect(out.quotes[0]?.id).toBe("f8");
   });
@@ -131,7 +140,7 @@ describe("getDogfoodSignals", () => {
     // biome-ignore lint/suspicious/noExplicitAny: minimal client double
     const out = await getDogfoodSignals(db as any, "user-1", 7, new Date("2026-10-10T00:00:00Z"));
     expect(out.since).toBe("2026-10-03T00:00:00.000Z");
-    const tables = ["memory_recall_events", "served_record_verdicts", "session_feedback"];
+    const tables = ["memory_recall_events", "served_record_verdicts", "session_feedback", "code_sessions"];
     for (const t of tables) {
       expect(calls).toContainEqual({ table: t, method: "eq", args: ["user_id", "user-1"] });
     }
@@ -226,6 +235,7 @@ describe("windows and unlinked", () => {
         ],
         verdicts: [],
         feedback: [],
+        hooks: [],
       },
       7,
       new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),

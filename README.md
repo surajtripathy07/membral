@@ -83,7 +83,7 @@ flowchart LR
   api <-->|text in, vectors out| emb
   agents <-->|MCP tool calls| mcp
   mcp <-->|search| db
-  api -->|session-start preamble| cli
+  api -->|session-start preamble · prompt lookup if on| cli
   cli -->|added to the agent's context| agents
   api -->|dashboard| you
 
@@ -98,8 +98,9 @@ new turns to an extraction model and stores the decisions, learnings and outcome
 model turns text into vectors so search can compare meaning.
 
 **Back to your agent.** At session start the CLI adds a short preamble: what was done on this branch and in this
-repo in the last 7 days, fresh blockers and the repo's newest gotchas; recent work names the session to open. Agents
-also search over MCP. The dashboard shows everything stored.
+repo in the last 7 days, fresh blockers and the repo's newest gotchas; recent work names the session to open. Agents also
+search over MCP. In Claude Code, matching records at each prompt are available but off by default
+(`membral setup --prompt-recall`). The dashboard shows everything stored.
 
 ## What it does
 
@@ -200,8 +201,8 @@ It syncs ChatGPT and Claude.ai chats to your local stack.
 | Antigravity | yes | yes | yes | yes |
 
 Capture reads the agent's transcripts. Sync is `membral sessions` plus the sweep. MCP is search by the agent. The
-preamble is added at session start. A Claude Code plugin is an alternative to the CLI hooks
-([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#claude-code-plugin)).
+preamble is added at session start. The per-prompt lookup is Claude Code only and off by default. A Claude Code plugin is an
+alternative to the CLI hooks ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#claude-code-plugin)).
 
 ## Where your data goes
 

@@ -113,6 +113,18 @@ vi.mock("../first-import.js", () => ({
   spawnFirstImport: (...a: unknown[]) => spawnFirstImportMock(...a),
 }));
 
+// Prompt recall's stored choice (~/.membral/config.json), in memory.
+const cliConfigState = vi.hoisted(() => ({ promptRecall: true as boolean, writes: [] as boolean[] }));
+vi.mock("../cli-config.js", () => ({
+  defaultCliConfigPath: () => "/home/test/.membral/config.json",
+  promptRecallEnabled: () => cliConfigState.promptRecall,
+  setPromptRecall: (enabled: boolean) => {
+    cliConfigState.promptRecall = enabled;
+    cliConfigState.writes.push(enabled);
+    return true;
+  },
+}));
+
 // Step 6 (session-end hook) — mocked one level deep, same as every other
 // setup.ts collaborator in this file. install-session-hook.ts's own
 // idempotency (it updates its existing settings.json entry instead of

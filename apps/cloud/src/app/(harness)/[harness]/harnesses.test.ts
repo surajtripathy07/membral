@@ -14,7 +14,7 @@ describe("harness pages data", () => {
       expect(h.description).not.toBe("");
       expect(h.intro).not.toBe("");
       expect(h.snippet).not.toBe("");
-      expect(capabilityRows(h).length).toBe(4);
+      expect(capabilityRows(h).length).toBe(5);
     }
   });
 
@@ -25,6 +25,10 @@ describe("harness pages data", () => {
 
   it("claude-code snippet matches getMcpConfig", () => {
     expect(getHarness("claude-code")?.snippet).toBe(getMcpConfig("claude-code", undefined, { mcpUrl: MCP_URL }));
+  });
+
+  it("the per-prompt lookup is Claude Code only", () => {
+    expect(HARNESSES.filter((h) => h.promptLookup).map((h) => h.slug)).toEqual(["claude-code"]);
   });
 
   it("returns undefined for unknown slugs", () => {

@@ -92,10 +92,10 @@ maintainer use — see \`membral --help\` for the nine everyday commands.
   import-session         Upload one session transcript — hook-invoked only
   session-end-hook       Upload the session named by SessionEnd hook input
   preamble               Print the memory preamble for a SessionStart hook
-  prompt-hook            Does nothing; kept for hooks an older setup installed
+  prompt-hook            Print past work related to a prompt (UserPromptSubmit)
   mcp-headers            Print the MCP auth header for Codex (http_headers_helper)
   mcp                    Run a stdio MCP server (offline tool list)
-  install-session-hook   Install or remove the Claude Code session hooks
+  install-session-hook   Install or remove the Claude Code session and prompt hooks
   sweep                  Upload sessions ended since the last sweep (scheduled)
   dogfood                Weekly Membral-on-Membral digest and candidates
 
@@ -136,6 +136,9 @@ Flags
   --device-name <name>  Name this machine (also MEMBRAL_DEVICE_NAME)
   --dry-run             Preview every step, write nothing
   --no-sweep            Don't schedule the backstop sweep (launchd/systemd/cron)
+  --prompt-recall       Also send each prompt for related past work (adds the
+                        Claude Code UserPromptSubmit hook; off by default; remembered)
+  --no-prompt-recall    Turn prompt recall off again
   --copilot             Also commit Copilot config into this repo for teammates
                         (.vscode/mcp.json, .github/copilot-instructions.md)
   --copilot-cli         Install the Copilot CLI hooks + MCP even if Copilot is not detected
@@ -302,11 +305,17 @@ Flags
   --format agy       Read Antigravity's PreInvocation input and print injectSteps`,
 
   "prompt-hook": `Usage
-  membral prompt-hook
+  membral prompt-hook [--api-url <url>] [--api-key <key>]
 
-Does nothing. Older versions ran it on every prompt to look up past work;
-it stays so a Claude Code UserPromptSubmit hook they installed does not
-fail. \`membral setup\` removes that hook.`,
+Not for interactive use — this is the command setup wires into Claude
+Code's UserPromptSubmit hook. Reads the hook's JSON off stdin, sends the
+prompt to your Membral server, and prints up to three past records about
+what the prompt names as UserPromptSubmit additionalContext. Skips slash
+commands and prompts under four words. Never exits non-zero, never takes
+more than about 2 seconds, never prints anything on any failure.
+
+Off by default: it does nothing unless \`membral setup --prompt-recall\`
+turned it on. The SessionStart handoff and preamble stay on either way.`,
 
   mcp: `Usage
   membral mcp [--api-url <url>] [--api-key <key>]
@@ -332,10 +341,11 @@ and prints nothing when no saved profile matches <url>.`,
 
 Install (or --remove to uninstall) the Claude Code SessionEnd hook (uploads
 each session and, through a Stop hook, the open one) and SessionStart hook
-(injects the memory preamble) in ~/.claude/settings.json. Idempotent — safe
-to run more than once. Also removes the UserPromptSubmit hook older versions
-installed. 'membral setup' calls this itself for every machine with Claude
-Code detected; run it directly only to reinstall by hand or to --remove.`,
+(injects the memory preamble) in ~/.claude/settings.json. The
+UserPromptSubmit hook (injects past work related to each prompt) is added
+only if 'membral setup --prompt-recall' turned it on. Idempotent — safe to
+run more than once. 'membral setup' calls this itself for every machine with
+Claude Code detected; run it directly only to reinstall by hand or to --remove.`,
 
   sweep: `Usage
   membral sweep [--remove]
@@ -363,8 +373,8 @@ remote-tracking refs) and \`git ls-remote\` to learn which branches are gone.`,
 "Membral on Membral": how recall did on your own sessions.
 
 digest prints this week's markdown digest (served, used, contradicted,
-empty searches, feedback counts and the latest ten feedback quotes with
-session links). --post adds it as a comment on the
+empty searches, prompt-hook budget hits, feedback counts and the latest ten
+feedback quotes with session links). --post adds it as a comment on the
 rolling issue with \`gh issue comment\` (gh must be on PATH).
 
 candidates appends served records your sessions contradicted (id, text,

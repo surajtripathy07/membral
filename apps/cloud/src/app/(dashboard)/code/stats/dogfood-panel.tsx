@@ -16,6 +16,8 @@ const ROWS: Array<{ key: string; label: string; value: (c: DogfoodCounts) => num
   { key: "contradicted", label: "Contradicted by the session", value: (c) => c.contradicted },
   { key: "empty-searches", label: "Searches that returned nothing", value: (c) => c.empty },
   { key: "below-floor", label: "… below the relevance floor", value: (c) => c.empty_below_floor },
+  { key: "hook-calls", label: "Prompt hook calls", value: (c) => c.hook.calls },
+  { key: "hook-budget", label: "Prompt hook budget hit or timed out", value: (c) => c.hook.budget_hit + c.hook.timeout },
   { key: "feedback", label: "Feedback about Membral", value: (c) => c.feedback.total },
 ];
 

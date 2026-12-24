@@ -257,7 +257,7 @@ export function PairProof() {
   );
 }
 
-// Fig. P3: the search time, its bars on one scale, and the whole method.
+// Fig. P3: the lookup time, its bars on one scale, and the whole method.
 export function LatencyProof() {
   const p = PROOF_P3;
   return (

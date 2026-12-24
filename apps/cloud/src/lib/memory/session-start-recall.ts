@@ -1,6 +1,7 @@
 // Session-start self recall: when Claude Code compacts or resumes a session, its SessionStart hook asks for what that
 // session already recorded, and this renders it as one line per record plus a footer that opens their sources.
-// self-recall.ts reads and ranks the records; this file collapses, caps and renders them.
+// self-recall.ts reads and ranks the records; this file collapses, caps and renders them. prompt-recall.ts reuses its
+// line, footer, dedupe and budget helpers.
 
 import type { Db } from "@/lib/db/types";
 import { ageText } from "@/lib/domain/age";
@@ -178,9 +179,9 @@ export function renderRecordBlock(
   }
 }
 
-class BudgetExceeded extends Error {}
+export class BudgetExceeded extends Error {}
 
-function withBudget<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withBudget<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new BudgetExceeded()), ms);
@@ -192,7 +193,7 @@ function withBudget<T>(p: Promise<T>, ms: number): Promise<T> {
  * The continued session's own records, deduplicated and capped at maxRecords, under one budget. Throws
  * BudgetExceeded past it; the callers turn that into an empty answer.
  */
-async function selfRecords(
+export async function selfRecords(
   db: Db,
   userId: string,
   codeScopeId: string | null,

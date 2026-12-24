@@ -31,6 +31,7 @@ const wire = {
     empty: 3,
     empty_below_floor: 2,
     empty_no_match: 1,
+    hook: { calls: 9, injected: 5, empty: 2, budget_hit: 1, timeout: 1, errors: 0 },
     feedback: { total: 2, stale: 1, useful: 1, wrong: 0 },
   },
   quotes: [
@@ -51,7 +52,7 @@ const config = { apiUrl: "https://membral.test", apiKey: "lls_k", apiKeySource: 
 describe("status line", () => {
   it("has the exact prefix and the extra counts", () => {
     expect(formatDogfoodStatusLine(data)).toBe(
-      "membral on membral: served 12 · used 4 · contradicted 1 · feedback 2 · empty 3 (7 days)",
+      "membral on membral: served 12 · used 4 · contradicted 1 · feedback 2 · empty 3 · budget-hit 2 (7 days)",
     );
   });
   it("parseDogfood rejects a wrong shape", () => {

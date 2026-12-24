@@ -7,8 +7,8 @@ Usage
 "Membral on Membral": how recall did on your own sessions.
 
 digest prints this week's markdown digest (served, used, contradicted,
-empty searches, feedback counts and the latest ten feedback quotes with
-session links). --post adds it as a comment on the
+empty searches, prompt-hook budget hits, feedback counts and the latest ten
+feedback quotes with session links). --post adds it as a comment on the
 rolling issue with `gh issue comment` (gh must be on PATH).
 
 candidates appends served records your sessions contradicted (id, text,

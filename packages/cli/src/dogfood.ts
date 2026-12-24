@@ -25,6 +25,7 @@ export interface DogfoodTotals {
   empty: number;
   empty_below_floor: number;
   empty_no_match: number;
+  hook: { calls: number; injected: number; empty: number; budget_hit: number; timeout: number; errors: number };
   feedback: { total: number; [sentiment: string]: number };
 }
 export interface DogfoodQuote {
@@ -82,6 +83,7 @@ export function parseDogfood(data: unknown): DogfoodData | null {
   const d = data as Record<string, unknown>;
   if (!d.totals || typeof d.totals !== "object") return null;
   const t = obj(d.totals);
+  const h = obj(t.hook);
   const f = obj(t.feedback);
   const feedback: DogfoodTotals["feedback"] = { total: num(f.total) };
   for (const [k, v] of Object.entries(f)) feedback[k] = num(v);
@@ -105,6 +107,14 @@ export function parseDogfood(data: unknown): DogfoodData | null {
       empty: num(t.empty),
       empty_below_floor: num(t.empty_below_floor),
       empty_no_match: num(t.empty_no_match),
+      hook: {
+        calls: num(h.calls),
+        injected: num(h.injected),
+        empty: num(h.empty),
+        budget_hit: num(h.budget_hit),
+        timeout: num(h.timeout),
+        errors: num(h.errors),
+      },
       feedback,
     },
     quotes,
@@ -173,7 +183,7 @@ export function formatDogfoodStatusLine(d: DogfoodData): string {
   const t = d.totals;
   return (
     `membral on membral: served ${t.served} · used ${t.used} · contradicted ${t.contradicted}` +
-    ` · feedback ${t.feedback.total} · empty ${t.empty}` +
+    ` · feedback ${t.feedback.total} · empty ${t.empty} · budget-hit ${t.hook.budget_hit + t.hook.timeout}` +
     ` (${d.days} days)`
   );
 }
@@ -233,6 +243,7 @@ export function renderDigest(d: DogfoodData, opts: { appUrl: string; week: strin
     "",
     `Last ${d.days} days. Served ${t.served} records: used ${t.used}, ignored ${t.ignored}; confirmed ${t.confirmed}, contradicted ${t.contradicted}.`,
     `Searches that returned nothing: ${t.empty} (below the floor ${t.empty_below_floor}, no match ${t.empty_no_match}).`,
+    `Prompt hook: ${t.hook.calls} calls, ${t.hook.injected} injected, ${t.hook.empty} empty, ${t.hook.budget_hit} budget hit, ${t.hook.timeout} timed out, ${t.hook.errors} errors.`,
     `Feedback: ${t.feedback.total}${feedbackBreakdown(t.feedback)}.`,
     formatAgreementLine(d.agreement),
     "",

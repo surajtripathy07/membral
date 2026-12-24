@@ -487,6 +487,7 @@ function buildSessionProps(session: TimestampCheckedSession): Record<string, unk
   if (session.subAgents && session.subAgents.length > 0) props.subAgents = session.subAgents;
   if (session.subAgent) props.subAgent = session.subAgent;
   if (session.actionsVersion !== undefined) props.actions_version = session.actionsVersion;
+  if (session.hookOutcomes) props.hook_outcomes = session.hookOutcomes;
   // Goal 2026-09-26 W4 (P2, D-051) — the session's observed profile: per-ref
   // ladders, tier and turn share folded from the turns' actions (B3/B14/B15).
   // Built from this session's own turns; a sub-agent child imports as its own

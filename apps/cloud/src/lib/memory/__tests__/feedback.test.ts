@@ -244,7 +244,12 @@ describe("no serving path reads the feedback tables (migration 125)", () => {
       .map((f) => `src/${f}`);
     const readers = files.filter((f) => /from\(\s*["']session_memories["']\s*\)|\.rpc\(\s*["']memory_/.test(read(f)));
     // sanity: the enumeration finds the real serving paths
-    for (const must of ["src/lib/memory/search.ts", "src/lib/memory/recall.ts", "src/lib/memory/preamble.ts"]) {
+    for (const must of [
+      "src/lib/memory/search.ts",
+      "src/lib/memory/recall.ts",
+      "src/lib/memory/prompt-recall.ts",
+      "src/lib/memory/preamble.ts",
+    ]) {
       expect(readers, must).toContain(must);
     }
     // Writers that insert session_memories next to the feedback rows are not serving paths.

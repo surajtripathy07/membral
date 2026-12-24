@@ -31,6 +31,8 @@
  * - Text written to files kept, capped at 8,000 chars, Edit's old text not kept: claude-code.ts
  * - Last 30 days by default, `--all` / `--since`: packages/cli/src/import-window.ts, help.ts
  * - Per-project allowlist ~/.membral/sync.json: packages/cli/src/sync-allowlist.ts
+ * - Prompt hook: prompts of 4+ words, first 2,000 chars, not stored, hook.log never holds the prompt:
+ *   packages/cli/src/prompt-hook.ts; apps/cloud/src/app/api/memory/prompt-recall/route.ts
  * - memory_search stores the query and the served record ids: apps/cloud/src/lib/memory/search.ts
  * - Chats via the extension or `membral import`: packages/extension/manifest.json, packages/cli/src/help.ts
  *
@@ -46,7 +48,8 @@
  * What leaves the machine
  * - Provider choice and "no model = no extraction": README.md; docs/SELF-HOSTING.md; apps/cloud/src/lib/llm/config.ts
  * - Extraction reads session turns: apps/cloud/src/lib/memory/extract.ts
- * - Embeddings of records and search queries: apps/cloud/src/lib/memory/embed.ts; search.ts; embedding-client.ts
+ * - Embeddings of records, search queries and prompt-hook prompts: apps/cloud/src/lib/memory/embed.ts;
+ *   search.ts; apps/cloud/src/lib/memory/prompt-recall.ts; embedding-client.ts
  * - claude-code provider does no embeddings: README.md "Why embeddings"
  *
  * Deleting
@@ -75,7 +78,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16">
         <p className="section-label">Privacy</p>
         <h1 className="mt-2 text-h1 tracking-tight text-ink">Privacy</h1>
-        <p className="mt-2 text-body-sm text-muted">Last updated: {staticSite ? "2026-12-20" : "2026-12-03"}</p>
+        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-23</p>
 
         <p className="mt-6 text-lead text-ink-2">
           Membral runs on your machine and keeps everything there. The Membral project runs no server that
@@ -130,6 +133,10 @@ export default function PrivacyPage() {
             <li>
               Text written to files that look like secret stores (<code className={code}>.env</code>, private
               keys, <code className={code}>.npmrc</code>, credentials files and similar); only the path is kept.
+            </li>
+            <li>
+              Prompts the recall hook looks up (it reads the first 2,000 characters of prompts of four or more
+              words) are not stored, and the hook&apos;s log never holds them.
             </li>
           </ul>
         </Section>

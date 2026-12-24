@@ -34,6 +34,7 @@ export type EndpointId =
   | "import"
   | "importClaudeMem"
   | "preamble"
+  | "promptRecall"
   | "kick"
   | "refs"
   | "branchState"
@@ -128,6 +129,21 @@ export const ENDPOINTS: Record<EndpointId, EndpointPolicy> = {
     accept: "application/json",
     on401: "fallback",
     timeoutMs: PREAMBLE_DEFAULT_TIMEOUT_MS,
+    idempotent: true,
+    attempts: { network: 1, server5xx: 1, rateLimited: 1 },
+    bucket: "mcp",
+    pace: false,
+    response: "json",
+  },
+  // Prompt-time recall (docs/design/prompt-time-recall.md): the
+  // UserPromptSubmit hook's one call. The caller's 4 s hook budget clips this; no
+  // retry, since a retried answer arrives after the prompt has gone.
+  promptRecall: {
+    method: "POST",
+    path: "/api/memory/prompt-recall",
+    auth: "key",
+    on401: "fallback",
+    timeoutMs: 3_000,
     idempotent: true,
     attempts: { network: 1, server5xx: 1, rateLimited: 1 },
     bucket: "mcp",
