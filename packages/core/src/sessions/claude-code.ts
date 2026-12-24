@@ -17,6 +17,7 @@ import {
 import { isScriptedRun } from "./headless-runs.js";
 import { buildInputDigest, type InputDigestConfig } from "./input-digest.js";
 import { redactFileSecrets, redactSecrets } from "./redact.js";
+import { createShellMistakeCollector } from "./shell-mistakes.js";
 import type {
   CodeSessionParser,
   NonOwnerKind,
@@ -525,6 +526,7 @@ function parseTranscript(
   const toolUseTurnById = new Map<string, RawTurn>();
   // F2 — a quiet commit's sha from a later `git rev-parse HEAD` / `git log`.
   const shaBackfill = createCommitShaBackfill();
+  const shellMistakes = createShellMistakeCollector();
   const timestamps: string[] = [];
   let cwd: string | undefined;
   let gitBranch: string | undefined;
@@ -726,7 +728,8 @@ function parseTranscript(
           const status = block.is_error ? "error" : "ok";
           // W3 — parse the result text for fixed-shape forge facts BEFORE it
           // is elided: the sha in `[branch sha]`, the branch in `X -> X`, the
-          // MR url, the item state. The text itself is never stored (B10).
+          // MR url, the item state. The text itself is never stored (B10), except
+          // one redacted error line per shell mistake (shell-mistakes.ts).
           const call = block.tool_use_id ? toolCallById.get(block.tool_use_id) : undefined;
           const resultTurn = block.tool_use_id ? toolUseTurnById.get(block.tool_use_id) : undefined;
           if (call && resultTurn) {
@@ -735,6 +738,7 @@ function parseTranscript(
             const actions = deriveToolActions(observed);
             assignActions(resultTurn, actions);
             shaBackfill.observe(observed, actions);
+            shellMistakes.observe(observed, resultTurn.idx);
             // R-5/R-3: a git/gh/glab Bash call that errored and produced no
             // action (`nothing to commit`, a pre-commit hook rejection, …) is
             // proven to have done nothing — its `inputDigest` would otherwise
@@ -807,6 +811,7 @@ function parseTranscript(
     usage: sessionUsage,
     models: modelsSeen.size > 0 ? [...modelsSeen] : undefined,
     actionsVersion: FORGE_ACTIONS_VERSION,
+    shellMistakes: shellMistakes.finish(),
     ...(isScriptedRun(entrypoint, userPrompts) ? { scripted: true } : {}),
   };
 }

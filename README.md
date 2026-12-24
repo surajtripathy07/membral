@@ -208,7 +208,10 @@ alternative to the CLI hooks ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#claude
 
 The local stack keeps everything on your machine. The exceptions are model calls: with an API key, session text
 goes to that provider, and with a Claude login, to Anthropic through Claude Code. Saved: prompts, replies, tools
-called, files touched and text written to files (capped). Tool output is not kept. Secrets are redacted by
+called, files touched and text written to files (capped). Tool output is not kept, with one exception: when a
+shell command fails on a mistyped or unquoted word, the program, the flag, the error message and the quoted form
+that worked later are kept, without paths, search text or other arguments. A mistake that comes back in several
+sessions is shown at session start in all your projects. Secrets are redacted by
 pattern, and files such as `.env` keep no text. You choose which projects sync (`~/.membral/sync.json`).
 To skip throwaway scratch directories, add path patterns to that file (`*` matches any characters):
 `{"excludePathPatterns":["/private/var/folders/*/membral-lab-*"]}`. A project listed with `enabled: true` still syncs.

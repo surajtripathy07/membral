@@ -1299,7 +1299,7 @@ export async function getKnownSessionDigests(
   return await supabase
     .from("code_sessions")
     .select(
-      "id, scripted, source, source_session_id, turn_count, ended_at, content_hash, archived_at, actions_version:props->actions_version, open_upload:props->open_upload",
+      "id, scripted, shell_mistakes, source, source_session_id, turn_count, ended_at, content_hash, archived_at, actions_version:props->actions_version, open_upload:props->open_upload",
     )
     .eq("user_id", userId)
     .in("source_session_id", sourceSessionIds);

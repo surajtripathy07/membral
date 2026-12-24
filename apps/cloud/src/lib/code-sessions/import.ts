@@ -408,6 +408,8 @@ async function upsertCodeSessionRow(
     // SOURCE session id (no FK — the child may land before the parent).
     parent_source_session_id: session.parentSessionId ?? null,
     scripted: session.scripted === true,
+    // Absent means the sender did not look, so a list stored earlier stays.
+    ...(session.shellMistakes ? { shell_mistakes: session.shellMistakes.length ? session.shellMistakes : null } : {}),
     // No LLM calls in this phase (P1a): summary stays NULL — the CLI does
     // not send a title, and per-session synthesis is P1c (ADR Q5). A non-git
     // session is titled by its first prompt line (C-9, nonGitSessionTitle).

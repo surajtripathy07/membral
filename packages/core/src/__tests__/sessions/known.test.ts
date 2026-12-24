@@ -41,6 +41,14 @@ describe("known-session probe", () => {
     });
   });
 
+  it("carries shell mistakes only when there are some", () => {
+    const base = session(1, "2026-02-01T00:05:00.000Z");
+    const shellMistakes = [{ shape: "cat -A", count: 2, turnIdx: 1, error: "cat: illegal option -- A" }];
+    expect(knownSessionProbe({ ...base, shellMistakes }).shell_mistakes).toEqual(shellMistakes);
+    expect(knownSessionProbe({ ...base, shellMistakes: [] })).not.toHaveProperty("shell_mistakes");
+    expect(knownSessionProbe(base)).not.toHaveProperty("shell_mistakes");
+  });
+
   it("compares ended_at at second precision across Postgres and ISO spellings", () => {
     expect(endedAtSecond("2026-02-01T00:00:00.999Z")).toBe(endedAtSecond("2026-02-01T00:00:00.123+00:00"));
     expect(endedAtSecond("2026-02-01T00:00:01.000Z")).not.toBe(endedAtSecond("2026-02-01T00:00:00.999Z"));

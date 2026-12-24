@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A new session now starts with up to three shell mistakes that keep coming back in your Claude Code sessions, such as an unquoted `--include=*.ts` in zsh. Each line shows the program and flag, how often it failed, the error, and the quoted form if one worked later. A mistake shows only after it happened in more than one session. To do this, Membral now keeps the program, the flag, the error message and that quoted form, without paths, search text or other arguments. The lines show in all your projects. Sessions already stored are filled in the next time the updated CLI checks them.
+
 ### Changed
 
 - Sessions a program ran (`claude -p`) are now marked as scripted. They stay stored and you can still search them from their own project, but they no longer appear in searches across projects or in lists of the newest records, and their raw text is no longer indexed. Sessions already stored are marked the next time the updated CLI checks them. Their indexed text stays.

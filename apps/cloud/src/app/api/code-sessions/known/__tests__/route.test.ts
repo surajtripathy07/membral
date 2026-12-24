@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 interface Row {
   id?: string;
   scripted?: boolean;
+  shell_mistakes?: unknown;
   user_id: string;
   source: string;
   source_session_id: string;
@@ -20,7 +21,9 @@ interface Row {
 let table: Row[] = [];
 const inCalls: string[][] = [];
 const flagged: { userId?: string; ids: string[] }[] = [];
+const filled: { userId: string; id: string; nullOnly: boolean; value: unknown }[] = [];
 let failQuery = false;
+let failFill = false;
 
 const mockGetUser = vi.fn();
 const mockRpc = vi.fn(
@@ -36,9 +39,17 @@ vi.mock("@supabase/supabase-js", () => ({
       const chain = {
         select: () => chain,
         update: (values: Record<string, unknown>) => {
-          expect(values).toEqual({ scripted: true });
+          if (!("shell_mistakes" in values)) expect(values).toEqual({ scripted: true });
           return {
             eq: (_col: string, userId: string) => ({
+              eq: (_c: string, id: string) => ({
+                is: (col: string, value: unknown) => {
+                  if (failFill) return Promise.resolve({ error: { message: "boom" } });
+                  const nullOnly = col === "shell_mistakes" && value === null;
+                  filled.push({ userId, id, nullOnly, value: values.shell_mistakes });
+                  return Promise.resolve({ error: null });
+                },
+              }),
               in: (_c: string, ids: string[]) => {
                 flagged.push({ userId, ids });
                 return Promise.resolve({ error: null });
@@ -107,7 +118,9 @@ describe("POST /api/code-sessions/known", () => {
     table = [];
     inCalls.length = 0;
     flagged.length = 0;
+    filled.length = 0;
     failQuery = false;
+    failFill = false;
     mockValidateApiKey.mockResolvedValue({
       valid: true,
       userId: "user-1",
@@ -199,6 +212,42 @@ describe("POST /api/code-sessions/known", () => {
     );
     expect(await res.json()).toEqual({ known: [0, 1, 3] });
     expect(flagged).toEqual([{ userId: "user-1", ids: ["id-1"] }]);
+  });
+
+  describe("shell mistakes", () => {
+    const at = "2026-07-01T10:05:00.000Z";
+    const mistakes = [{ shape: "rg -gGLOB", count: 2, turnIdx: 3, error: "no matches found: -g*.ts" }];
+
+    it("fills a known session that has none, and leaves a filled, changed or other user's row alone", async () => {
+      table = [
+        row("empty", 2, at, { id: "id-1", shell_mistakes: null }),
+        row("filled", 2, at, { id: "id-2", shell_mistakes: mistakes }),
+        row("grew", 2, at, { id: "id-3", shell_mistakes: null }),
+        row("theirs", 2, at, { id: "id-4", shell_mistakes: null, user_id: "user-2" }),
+        row("clean", 2, at, { id: "id-5", shell_mistakes: null }),
+      ];
+      const res = await POST(
+        makeRequest({
+          sessions: [
+            { ...probe("empty", 2, at), shell_mistakes: mistakes },
+            { ...probe("filled", 2, at), shell_mistakes: mistakes },
+            { ...probe("grew", 5, at), shell_mistakes: mistakes },
+            { ...probe("theirs", 2, at), shell_mistakes: mistakes },
+            probe("clean", 2, at),
+          ],
+        }),
+      );
+      expect(await res.json()).toEqual({ known: [0, 1, 4] });
+      expect(filled).toEqual([{ userId: "user-1", id: "id-1", nullOnly: true, value: mistakes }]);
+    });
+
+    it("still answers when the fill fails", async () => {
+      failFill = true;
+      table = [row("empty", 2, at, { id: "id-1", shell_mistakes: null })];
+      const res = await POST(makeRequest({ sessions: [{ ...probe("empty", 2, at), shell_mistakes: mistakes }] }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ known: [0] });
+    });
   });
 
   it("treats null ended_at on both sides as equal", async () => {

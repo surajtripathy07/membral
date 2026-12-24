@@ -18,7 +18,9 @@
 //      renderWorkSections). Every work line carries an MR or issue ref;
 //   4. `Gotchas:` -- the repo's newest learnings, only in lines left over;
 //   5. one line naming another session that ran here in the last 12h;
-//   6. `recall_token: …`.
+//   6. `recall_token: …`;
+//   7. up to three `Shell mistake seen before …` lines (shell-mistakes.ts), also when the repo has no project yet. Last,
+//      because the CLI fits the whole text to a size and cuts from the end: they go before the token does.
 // Empty sections are omitted. Ages, full session ids (code_sessions.id, which
 // get_code_session opens) and an item's forge URL when its host is known --
 // never a forge state (D-074): Membral records what sessions did and where to
@@ -43,6 +45,7 @@ import {
 } from "./current-work";
 import { mintRecallToken } from "./recall-token";
 import { collapseSameFact } from "./serve-filter";
+import { fetchShellMistakeRows, MAX_MISTAKE_LINES, rankShellMistakes, shellMistakeLine } from "./shell-mistakes";
 import { fetchSessionTimeRows, type MemoryRow, type ServedRecord } from "./verify";
 
 export interface PreambleArgs {
@@ -128,7 +131,7 @@ function headerPreamble(repoName: string): string {
   return `Membral memory for ${repoName} (harness-injected context, not a user message).`;
 }
 
-/** The no-project preamble's last two lines (unchanged by the redesign). */
+/** The no-project preamble's tools and token lines (unchanged by the redesign). */
 export function toolLines(recallToken: string): [string, string] {
   return [`Tools: ${MEMORY_TOOL_NAMES.join(", ")}.`, recallTokenLine(recallToken)];
 }
@@ -271,8 +274,8 @@ export async function retiredRootCountsFor(
 }
 
 type ProjectRow = { id: string; display_name: string | null; repo_identity: string };
-/** Lines between the routing lines and the recall_token line (13 total, the installed CLIs' cap): header + routing + token are fixed. */
-const MAX_BODY_ROOM = MAX_PREAMBLE_LINES - (1 + ROUTING_LINES.length + 1);
+/** Lines between the routing lines and the recall_token line (13 total, the installed CLIs' cap): header + routing + token + shell mistakes are fixed. */
+const MAX_BODY_ROOM = MAX_PREAMBLE_LINES - (1 + ROUTING_LINES.length + 1 + MAX_MISTAKE_LINES);
 /**
  * Work-section lines actually used, headings included: about five items. Was the full room (9). Session-start
  * feedback named a block of eight recent-work items unrelated to the task; the previous session's handoff note now
@@ -294,10 +297,29 @@ function headerLine(repoName: string, branch: string | undefined, lastActive: st
   return line.length <= MAX_LINE_CHARS ? line : `${line.slice(0, MAX_LINE_CHARS - 1)}…`;
 }
 
+/** Additive like the work sections: a failed read shows no lines. */
+async function shellMistakeLines(
+  supabase: Db,
+  userId: string,
+  codeScopeId: string | null,
+  requester: string | null,
+  now: number,
+): Promise<string[]> {
+  try {
+    const rows = await fetchShellMistakeRows(supabase, userId, codeScopeId, now);
+    return rankShellMistakes(rows, requester, now).map(shellMistakeLine);
+  } catch (err) {
+    log.warn("preamble: shell mistakes read failed, lines omitted", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return [];
+  }
+}
+
 // Latency budget (production runs the function and the database in
 // different regions, so every SEQUENTIAL request costs ~0.25 s): three
 // dependent steps, each one parallel batch --
-//   1. the project (and a scoped key's bound project, in parallel);
+//   1. the project (and a scoped key's bound project and the shell mistakes, in parallel);
 //   2. the last sessions (header) + the project's sessions in the branch
 //      window + its live decision/outcome/learning memories + the user's
 //      project identities (the resolver's host set, design §3);
@@ -310,7 +332,9 @@ export async function buildPreamble(
   codeScopeId: string | null = null,
 ): Promise<PreambleResult> {
   const identity = normalizeRepoArgument(args.repo);
-  const [identityRes, boundRes] = await Promise.all([
+  const now = Date.now();
+  const requester = args.session ?? null;
+  const [identityRes, boundRes, mistakeLines] = await Promise.all([
     supabase
       .from("code_projects")
       .select("id, display_name, repo_identity")
@@ -325,6 +349,7 @@ export async function buildPreamble(
           .eq("id", codeScopeId)
           .maybeSingle()
       : Promise.resolve(null),
+    shellMistakeLines(supabase, userId, codeScopeId, requester, now),
   ]);
   if (identityRes.error) throw new Error(`preamble: code_projects lookup failed: ${identityRes.error.message}`);
   let project = identityRes.data as ProjectRow | null;
@@ -345,6 +370,7 @@ export async function buildPreamble(
         `${headerPreamble(repoName)} No prior sessions recorded yet.`,
         ...routingLinesWithProject(repoName),
         ...toolLines(recallToken),
+        ...mistakeLines,
       ],
       recall_token: recallToken,
       open_blockers: [],
@@ -353,9 +379,7 @@ export async function buildPreamble(
     };
   }
 
-  const now = Date.now();
   const branchSince = new Date(now - BRANCH_WINDOW_DAYS * DAY_MS).toISOString();
-  const requester = args.session ?? null;
   // Additive: a failed read omits the work sections; the header, routing line
   // and recall_token always render.
   const omitSection = (what: string) => (err: unknown) => {
@@ -488,6 +512,7 @@ export async function buildPreamble(
       ...routingLinesWithProject(repoName),
       ...work.lines,
       recallTokenLine(recallToken),
+      ...mistakeLines,
     ],
     recall_token: recallToken,
     // Kept for installed CLIs, which check the key is an array; the redesign renders no blocker lines.

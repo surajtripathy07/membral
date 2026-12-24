@@ -3,7 +3,10 @@
 import fs from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Starting a real PGlite can pass the 5 s default on a busy machine; same limits as vitest.db.config.ts.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 300_000 });
 
 const PRELUDE = fs.readFileSync(new URL("../../../../../supabase/local/auth-prelude.sql", import.meta.url), "utf8");
 const UID = "00000000-0000-4000-8000-000000000001";

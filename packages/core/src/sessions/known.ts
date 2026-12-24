@@ -10,7 +10,7 @@
 // code_sessions.turn_count with `sessionTurnCount` and code_sessions.ended_at
 // from `session.endedAt` — so a probe built from the payload the CLI is
 // about to upload matches the row that payload would produce.
-import type { RawCodeSession } from "./types.js";
+import type { RawCodeSession, ShellMistake } from "./types.js";
 
 /** Max probes per POST /api/code-sessions/known request. */
 export const KNOWN_SESSIONS_MAX_BATCH = 500;
@@ -28,6 +28,8 @@ export interface KnownSessionProbe {
   actions_version?: number;
   /** RawCodeSession.scripted: lets the server flag a session it stored before that field existed, without a re-import. */
   scripted?: boolean;
+  /** RawCodeSession.shellMistakes, for the same reason. Left out when empty. */
+  shell_mistakes?: ShellMistake[];
 }
 
 /**
@@ -42,7 +44,10 @@ export function sessionTurnCount(session: { turns: readonly unknown[] }): number
 
 /** The probe the CLI sends for a session it is about to upload. */
 export function knownSessionProbe(
-  session: Pick<RawCodeSession, "source" | "sourceSessionId" | "turns" | "endedAt" | "actionsVersion" | "scripted">,
+  session: Pick<
+    RawCodeSession,
+    "source" | "sourceSessionId" | "turns" | "endedAt" | "actionsVersion" | "scripted" | "shellMistakes"
+  >,
 ): KnownSessionProbe {
   return {
     source: session.source,
@@ -51,6 +56,7 @@ export function knownSessionProbe(
     ended_at: session.endedAt || null,
     ...(session.actionsVersion === undefined ? {} : { actions_version: session.actionsVersion }),
     ...(session.scripted ? { scripted: true } : {}),
+    ...(session.shellMistakes?.length ? { shell_mistakes: session.shellMistakes } : {}),
   };
 }
 

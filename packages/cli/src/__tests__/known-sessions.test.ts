@@ -47,6 +47,37 @@ describe("fetchKnownSessions", () => {
     expect([...known].map((s) => s.sourceSessionId)).toEqual(["s-0", "s-500", "s-1000"]);
   });
 
+  it("also splits by size, and still maps the answers to the right sessions", async () => {
+    const mistakes = Array.from({ length: 5 }, (_, i) => ({
+      shape: `cat -${i}`,
+      count: 1,
+      turnIdx: 0,
+      error: "é".repeat(160),
+      workedNext: "é".repeat(160),
+    }));
+    const sessions = Array.from({ length: 500 }, (_, i) => ({ ...session(`s-${i}`), shellMistakes: mistakes }));
+    const bodies: { bytes: number; ids: string[] }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        const body = init.body as string;
+        const ids = (JSON.parse(body) as { sessions: { source_session_id: string }[] }).sessions.map(
+          (s) => s.source_session_id,
+        );
+        bodies.push({ bytes: Buffer.byteLength(body), ids });
+        const answer = { known: [ids.length - 1] };
+        return { ok: true, status: 200, json: async () => answer, text: async () => JSON.stringify(answer) };
+      }),
+    );
+
+    const known = await fetchKnownSessions(config, sessions);
+
+    expect(bodies.length).toBeGreaterThan(1);
+    for (const { bytes } of bodies) expect(bytes).toBeLessThan(1024 * 1024);
+    expect(bodies.flatMap((b) => b.ids)).toEqual(sessions.map((s) => s.sourceSessionId));
+    expect([...known].map((s) => s.sourceSessionId)).toEqual(bodies.map((b) => b.ids.at(-1)));
+  });
+
   it("waits out a 429 (Retry-After) before retrying, never immediately", async () => {
     const sleep = vi.fn(async () => {});
     let call = 0;

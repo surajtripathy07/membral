@@ -250,6 +250,7 @@
         }
       },
       "scripted": false,
+      "shell_mistakes": null,
       "source": "claude-code",
       "source_session_id": "66666666-6666-4666-8666-666666666666",
       "started_at": "2025-12-20T00:00:00.000Z",
@@ -342,6 +343,7 @@
         }
       },
       "scripted": false,
+      "shell_mistakes": null,
       "source": "claude-code",
       "source_session_id": "77777777-7777-4777-8777-777777777777",
       "started_at": "2026-01-05T00:00:00.000Z",

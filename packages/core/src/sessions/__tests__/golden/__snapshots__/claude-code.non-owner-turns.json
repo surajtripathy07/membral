@@ -7,6 +7,7 @@
     "branch": "main",
     "path": "/home/dev/acme-api"
   },
+  "shellMistakes": [],
   "source": "claude-code",
   "sourceSessionId": "55555555-5555-4555-8555-555555555555",
   "startedAt": "2026-09-20T10:00:01.000Z",

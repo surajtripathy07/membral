@@ -172,12 +172,16 @@ export type {
   RawTurn,
   RawUsage,
   SessionRef,
+  ShellMistake,
   SubAgentFile,
 } from "./sessions/types.js";
 export { NON_OWNER_KINDS } from "./sessions/types.js";
 export {
   clampWireText,
   MAX_INPUT_DIGEST_CHARS,
+  MAX_SHELL_MISTAKE_EVIDENCE_CHARS,
+  MAX_SHELL_MISTAKE_SHAPE_CHARS,
+  MAX_SHELL_MISTAKES,
   MAX_SUBAGENT_TEXT_CHARS,
   MAX_TURN_TEXT_CHARS,
 } from "./sessions/wire-limits.js";

@@ -62,6 +62,39 @@ describe("claudeCodeParser.parse — small-session fixture", () => {
     expect(childOf(5)?.scripted).toBeUndefined();
   });
 
+  it("collects shell mistakes per transcript, a sub-agent's in its own session, and [] when there are none", () => {
+    const failing = [
+      {
+        type: "assistant",
+        uuid: "a1",
+        timestamp: "2026-01-01T00:00:01.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "cat -A notes.txt | head" } }],
+        },
+      },
+      {
+        type: "user",
+        uuid: "u1",
+        timestamp: "2026-01-01T00:00:02.000Z",
+        message: {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "t1", content: "cat: illegal option -- A" }],
+        },
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n");
+    const expected = [{ shape: "cat -A", count: 1, turnIdx: 0, error: "cat: illegal option -- A" }];
+    expect(claudeCodeParser.parse(ref, failing).shellMistakes).toEqual(expected);
+    expect(parsed.shellMistakes).toEqual([]);
+
+    const children = claudeCodeParser.parseSubAgentSessions?.(parsed, {
+      subAgents: [{ agentId: "a1", transcript: failing }],
+    });
+    expect(children?.[0].shellMistakes).toEqual(expected);
+  });
+
   it("computes startedAt/endedAt as min/max timestamp, ignoring unknown-type lines with no timestamp", () => {
     expect(parsed.startedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(parsed.endedAt).toBe("2026-01-01T00:00:20.000Z");

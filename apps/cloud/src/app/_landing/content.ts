@@ -101,7 +101,8 @@
 // - The rules-file contrast is told once, in HERO_ALTERNATIVE.
 // Privacy (consistent with apps/cloud/src/app/privacy/page.tsx and its SOURCES block)
 // - What is uploaded, tool output not kept, written text kept and capped: packages/core/src/sessions/claude-code.ts
-//   (tool results stay elided; written text capped by WRITTEN_TEXT_MAX_CHARS).
+//   (tool results stay elided; written text capped by WRITTEN_TEXT_MAX_CHARS). The exception, the program, flag,
+//   error message and quoted form that worked later for a failed shell command: packages/core/src/sessions/shell-mistakes.ts.
 // - Secret redaction by pattern: packages/core/src/sessions/redact.ts ("Conservative secret redaction").
 //   Files like .env, keys and credentials keep no text: SENSITIVE_FILE_BASENAMES in claude-code.ts.
 // - Per-project choice at setup: packages/cli/src/sync-allowlist.ts (~/.membral/sync.json), help.ts setup step 4.
