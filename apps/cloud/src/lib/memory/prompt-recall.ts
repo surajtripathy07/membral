@@ -26,36 +26,33 @@
 // that session's OWN records first -- decisions and outcomes, then findings
 // naming files, then ref-carrying records, its sub-agents' included -- read by
 // direct selects under PROMPT_RECALL_BUDGET_MS, deduplicated, at most
-// CONTINUATION_MAX_RECORDS. Slots left over go to the topic search, run on the
+// SELF_RECALL_MAX_RECORDS. Slots left over go to the topic search, run on the
 // summary's next-step/pending/current-work text only (continuationFocusText),
 // never on the whole summary. The result carries `mode: "continuation"`.
 
 import type { Db } from "@/lib/db/types";
-import { ageText } from "@/lib/domain/age";
 import { handoffSearchEnabled } from "@/lib/env";
 import { lexicalMinHits } from "@/lib/llm/embedding-family";
 import { log } from "@/lib/log";
-import {
-  oneLine,
-  PROMPT_RECALL_DUPLICATE_JACCARD,
-  PROMPT_RECALL_DUPLICATE_MIN_TOKENS,
-  PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT,
-  sameThing,
-  sharedCount,
-  tokenSet,
-} from "./dedupe";
+import { oneLine, sameThing, sharedCount, tokenSet } from "./dedupe";
 import { safeSlice } from "./over-cap";
 import { extractQueryAnchors } from "./query-anchors";
 import { memorySearch, type QueryEmbedding, resolveProjectId, startQueryEmbedding } from "./search";
-import { continuationFocusText, loadSessionSelfRecords, type SelfRecallTarget } from "./self-recall";
-
-export {
-  PROMPT_RECALL_DUPLICATE_JACCARD,
-  PROMPT_RECALL_DUPLICATE_MIN_TOKENS,
-  PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT,
-};
-
-import { asOfDay } from "./serve-filter";
+import { continuationFocusText, type SelfRecallTarget } from "./self-recall";
+import {
+  BudgetExceeded,
+  collapseDuplicates,
+  RECORD_LINE_MAX_CHARS,
+  renderRecordBlock,
+  renderRecordFooter,
+  renderRecordLine,
+  resolveLineMax,
+  SELF_RECALL_MAX_RECORDS,
+  SELF_RECALL_TOTAL_MAX_CHARS,
+  scaleTotal,
+  selfRecords,
+  withBudget,
+} from "./session-start-recall";
 import { type MemoryRow, rankAndServe, type ServedRecord } from "./verify";
 
 /**
@@ -113,45 +110,18 @@ export const PROMPT_RECALL_FOLLOW_UP_MIN_LEFT_MS = 300;
 /** memorySearch's limit: room for PROMPT_RECALL_MAX_RECORDS verified records to survive the verified filter. */
 export const PROMPT_RECALL_SEARCH_LIMIT = 10;
 /**
- * Line cut for a client that sent no `line_max` (the CLI on prod cuts every prompt-recall and self-recall line at
- * 420 chars, mid-URL): over it the age goes first, then the URL, then the ref, and a text that alone still passes it
- * is cut at a word boundary (see renderPromptRecallLine). A new CLI sends `line_max` (its MAX_PROMPT_LINE_CHARS,
- * LINE_MAX_CEILING).
- */
-export const PROMPT_RECALL_LINE_MAX_CHARS = 420;
-/**
- * A new client's line, worst case: head (~65, with "as of" and age) + the record's full text (≤ 500,
- * MEMORY_TEXT_MAX_HARD) + ` (ref)` (~30) + ` (seen in N sessions)` (~25) + ` → url` (~100) = ~720. Typical
- * records (text ≤ 300, the prompt's soft target) give ~520.
- */
-export const PROMPT_RECALL_LINE_MAX_CEILING = 720;
-export const PROMPT_RECALL_LINE_MAX_FLOOR = 300;
-/**
  * Header + lines + footer, newline-joined, for a legacy client (line cut 420). Past it the last record is dropped.
  * Claude Code caps a hook's additionalContext at 10,000 chars. A client sending `line_max` gets these scaled by
- * line_max / 420 (blockCaps).
+ * line_max / 420 (scaleTotal).
  */
 export const PROMPT_RECALL_TOTAL_MAX_CHARS = 3_000;
 
-/** The request's `line_max`, clamped to the supported range; absent means a legacy client (420). */
-export function resolveLineMax(lineMax: number | undefined | null): number {
-  if (lineMax === undefined || lineMax === null || !Number.isFinite(lineMax)) return PROMPT_RECALL_LINE_MAX_CHARS;
-  return Math.min(PROMPT_RECALL_LINE_MAX_CEILING, Math.max(PROMPT_RECALL_LINE_MAX_FLOOR, Math.round(lineMax)));
-}
-/** A block total scaled to the client's line cut: `base` at the legacy 420, proportionally more past it. */
-export function scaleTotal(base: number, lineMax: number): number {
-  return Math.round((base * lineMax) / PROMPT_RECALL_LINE_MAX_CHARS);
-}
 /** A follow-up line (`  ↳ later that session: <outcome text>`) is cut to this. It counts toward the total cap. */
 export const PROMPT_RECALL_FOLLOW_UP_MAX_CHARS = 300;
 export const PROMPT_RECALL_FOLLOW_UP_PREFIX = "  ↳ later that session: ";
 /** One line before the open-a-source footer: a re-search with the same prompt only finds these records again. */
 export const PROMPT_RECALL_RESEARCH_NOTE =
   "These came from a memory_search on this prompt; a new search needs different terms, or open a source turn.";
-/** The footer naming each shown record's full session id and turn, so get_code_session can open its source there. */
-export const PROMPT_RECALL_FOOTER_PREFIX = "Open a record's source: get_code_session ";
-/** The footer stays under the CLI's 300-char line cut (preamble-hook.ts MAX_LINE_CHARS); entries past it become "…". */
-export const PROMPT_RECALL_FOOTER_MAX_CHARS = 290;
 /** The pointer line for records the client already has: `Also relevant, shown earlier this session: <title> (#<id8>), …`. */
 export const PROMPT_RECALL_ALREADY_SENT_PREFIX = "Also relevant, shown earlier this session: ";
 export const PROMPT_RECALL_ALREADY_SENT_MAX_ENTRIES = 5;
@@ -233,86 +203,14 @@ export type PromptRecallSkip =
   | "not_uploaded"
   | "already_sent";
 
-/** Continuation: at most this many records (the 3-record legacy budget x 2), self first, then the topic fallback. */
-export const CONTINUATION_MAX_RECORDS = 6;
-/** Continuation block cap: 6 x 420-char lines plus header and footer (legacy client; scaled by line_max / 420 like the prompt-recall total). */
-export const CONTINUATION_TOTAL_MAX_CHARS = 3_600;
 export const CONTINUATION_HEADER =
   "Membral: what this session recorded before it was continued, then related past work (true when recorded; check live state yourself):";
-/** The SessionStart (`compact`/`resume`) variant's header. */
-export const SESSION_SELF_HEADER = "This session so far (from Membral; true when recorded, check live state yourself):";
-
 /** Prompts this hook never searches: slash commands and very short prompts. Pure. */
 export function promptSkipReason(prompt: string): "short_prompt" | "slash_command" | null {
   const p = prompt.trim();
   if (p.startsWith("/")) return "slash_command";
   if (p.split(/\s+/).filter(Boolean).length < PROMPT_RECALL_MIN_WORDS) return "short_prompt";
   return null;
-}
-
-/**
- * `[decision · 2d ago · session abcd1234] <quote, else full text> (#ref) → https://…`. The record's quote (else text) is never cut (a cut
- * drops exactly the consequence a ruling states). Past PROMPT_RECALL_LINE_MAX_CHARS the URL is dropped first, then
- * the ref. Only text longer than the schema allows is cut, as a last resort. Pure.
- */
-export function renderPromptRecallLine(
-  r: ServedRecord,
-  now: number,
-  seenIn = 1,
-  lineMax = PROMPT_RECALL_LINE_MAX_CHARS,
-): string {
-  const day = asOfDay(r.when);
-  const head = `[${r.kind} · ${day ? `as of ${day} · ` : ""}${ageText(r.when, now)} · session ${r.session_id.slice(0, 8)}] `;
-  // M2 (goal 2026-10-25 box 3.4): the verbatim quote is the receipt. It leads, framed as a citation, and the
-  // extracted `text` follows in whatever room is left (a short user ruling alone would lose the decision).
-  // A record with no quote (e.g. an imported one) renders its text as before.
-  const quote = r.quote?.trim() ? oneLine(r.quote) : "";
-  const fullText = oneLine(r.text);
-  const ref = r.ref ? oneLine(r.ref) : "";
-  const seen = seenIn > 1 ? ` (seen in ${seenIn} sessions)` : "";
-  const url = r.ref_url ? ` → ${r.ref_url}` : "";
-  // The URL outranks the relative age: when the full head pushes the line past the cap, the age goes first.
-  const shortHead = `[${r.kind} · ${day ? `as of ${day} · ` : ""}session ${r.session_id.slice(0, 8)}] `;
-  const candidates = (body: string): string[] => {
-    const tail = ref && !body.includes(ref) ? ` (${ref})` : "";
-    return [
-      `${head}${body}${tail}${seen}${url}`,
-      `${shortHead}${body}${tail}${seen}${url}`,
-      `${head}${body}${tail}${seen}`,
-      `${head}${body}${seen}`,
-      `${head}${body}`,
-    ];
-  };
-  const fit = (body: string): string | null => candidates(body).find((l) => l.length <= lineMax) ?? null;
-  const cite = quote ? `said: "${quote}"` : "";
-  const sep = " — ";
-  const addText = fullText && fullText !== quote && !quote.includes(fullText);
-  const text = cite || fullText;
-  const full = cite && addText ? `${cite}${sep}${fullText}` : text;
-  const whole = fit(full);
-  if (whole) return whole;
-  if (cite && addText) {
-    // The quote fits without the text: append as much of the text as the room allows (word-cut, with an ellipsis).
-    const base = fit(cite);
-    if (base) {
-      const room = lineMax - base.length - sep.length - 1;
-      if (room >= 20) {
-        const cut = safeSlice(fullText, room);
-        const atWord = /\s/.test(fullText.charAt(cut.length)) ? cut : cut.replace(/\s*\S*$/, "");
-        const part = (atWord || cut).trimEnd();
-        const withText = fit(`${cite}${sep}${part}…`);
-        if (withText) return withText;
-      }
-      return base;
-    }
-  }
-  // The body alone passes the client's cut (a legacy client, quote over ~330): cut it at a word boundary and end
-  // with a short open hint, so the line is whole rather than sliced mid-word or mid-URL by the client.
-  const suffix = `… (open: ${r.session_id.slice(0, 8)})`;
-  const room = lineMax - shortHead.length - suffix.length;
-  const cut = safeSlice(text, Math.max(0, room));
-  const atWord = /\s/.test(text.charAt(cut.length)) ? cut : cut.replace(/\s*\S*$/, "");
-  return `${shortHead}${(atWord || cut).trimEnd()}${suffix}`;
 }
 
 /**
@@ -331,37 +229,6 @@ const TITLE_STOPWORDS = new Set(
  */
 export function titleTokens(text: string): Set<string> {
   return new Set([...tokenSet(text)].filter((t) => /^\p{L}{4,}$/u.test(t) && !TITLE_STOPWORDS.has(t)));
-}
-
-/**
- * Collapses records that say the same thing, at serve time (recurs_of/supersedes links are mostly unset): each record
- * joins the first earlier group whose leader (its best-ranked member) passes sameThing with it. Each group takes its
- * best-ranked member's place and shows its newest member; `seenIn` maps that shown id to the group's distinct-session
- * count. Deterministic, pure.
- */
-export function collapsePromptRecallDuplicates(records: readonly ServedRecord[]): {
-  records: ServedRecord[];
-  seenIn: Map<string, number>;
-} {
-  const groups: { members: ServedRecord[] }[] = [];
-  for (const r of records) {
-    // Complete linkage: a record joins only if it is the same thing as every member.
-    const g = groups.find((x) => x.members.every((m) => sameThing(m, r)));
-    if (g) g.members.push(r);
-    else groups.push({ members: [r] });
-  }
-  const seenIn = new Map<string, number>();
-  const out = groups.map((g) => {
-    const newest = g.members.reduce((a, b) => (Date.parse(b.when) > Date.parse(a.when) ? b : a));
-    // Members may already be collapsed records (rankAndServe): their own seen_in counts, not just themselves.
-    const told = g.members.reduce((n, m) => n + (m.seen_in ?? 1), 0);
-    const sessions = new Set([...g.members.map((m) => m.session_id)]).size;
-    const total = Math.max(told, sessions);
-    if (total > 1 || g.members.length > 1) seenIn.set(newest.id, total);
-    else seenIn.set(newest.id, 1);
-    return newest;
-  });
-  return { records: out, seenIn };
 }
 
 /** A later outcome from a served record's own session. */
@@ -389,22 +256,22 @@ export function renderPromptRecallBlock(
   maxTotalChars = PROMPT_RECALL_TOTAL_MAX_CHARS,
   followUps: ReadonlyMap<string, PromptRecallFollowUp> = new Map(),
   seenIn: ReadonlyMap<string, number> = new Map(),
-  shape: { maxRecords?: number; note?: boolean; header?: string; lineMax?: number; alreadySent?: string | null } = {},
+  shape: { maxRecords?: number; note?: boolean; lineMax?: number; alreadySent?: string | null } = {},
 ): { lines: string[]; shown: ServedRecord[]; followUpIds: string[] } {
   const note = shape.note ?? true;
   let shown = records.slice(0, shape.maxRecords ?? PROMPT_RECALL_MAX_RECORDS);
   for (;;) {
-    const footer = renderPromptRecallFooter(shown);
+    const footer = renderRecordFooter(shown);
     const followUpIds: string[] = [];
     const body = shown.flatMap((r) => {
       const f = followUps.get(r.id);
-      const line = renderPromptRecallLine(r, now, seenIn.get(r.id) ?? 1, shape.lineMax);
+      const line = renderRecordLine(r, now, seenIn.get(r.id) ?? 1, shape.lineMax);
       if (!f) return [line];
       followUpIds.push(f.id);
       return [line, renderPromptRecallFollowUp(f)];
     });
     const lines = [
-      shape.header ?? PROMPT_RECALL_HEADER,
+      PROMPT_RECALL_HEADER,
       ...body,
       ...(shape.alreadySent ? [shape.alreadySent] : []),
       ...(note ? [PROMPT_RECALL_RESEARCH_NOTE] : []),
@@ -423,7 +290,7 @@ export function renderPromptRecallBlock(
  */
 export function renderPromptRecallAlreadySent(
   records: readonly Pick<ServedRecord, "id" | "text">[],
-  lineMax = PROMPT_RECALL_LINE_MAX_CHARS,
+  lineMax = RECORD_LINE_MAX_CHARS,
 ): string | null {
   const entries = records.slice(0, PROMPT_RECALL_ALREADY_SENT_MAX_ENTRIES).map((r) => {
     const text = oneLine(r.text);
@@ -506,30 +373,6 @@ export async function loadPromptRecallFollowUps(
     if (pick) out.set(r.id, { id: pick.id, text: pick.text });
   }
   return out;
-}
-
-/**
- * `Open a record's source: get_code_session id=<full id> turn=<n>, id=<full id> turn=<n>`: each shown record's
- * (session, turn) once, in order. Entries that would push the line past PROMPT_RECALL_FOOTER_MAX_CHARS are dropped
- * from the end and replaced by "…". Pure.
- */
-export function renderPromptRecallFooter(
-  records: readonly Pick<ServedRecord, "session_id" | "turn_idx">[],
-): string | null {
-  const entries = [
-    ...new Set(
-      records
-        .filter((r) => r.session_id)
-        .map((r) => (Number.isInteger(r.turn_idx) ? `id=${r.session_id} turn=${r.turn_idx}` : `id=${r.session_id}`)),
-    ),
-  ].slice(0, PROMPT_RECALL_MAX_RECORDS);
-  if (entries.length === 0) return null;
-  for (let n = entries.length; n > 0; n--) {
-    const more = n < entries.length ? ", …" : "";
-    const line = `${PROMPT_RECALL_FOOTER_PREFIX}${entries.slice(0, n).join(", ")}${more}`;
-    if (line.length <= PROMPT_RECALL_FOOTER_MAX_CHARS) return line;
-  }
-  return null;
 }
 
 /**
@@ -643,16 +486,6 @@ async function loadThreads(
     titles.set(row.id, row.session_title ?? null);
   }
   return { threads, titles };
-}
-
-class BudgetExceeded extends Error {}
-
-function withBudget<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BudgetExceeded()), ms);
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -813,7 +646,7 @@ export async function buildPromptRecall(
     const anchorIds = new Set(anchored.map((r) => r.id));
     // A push surface serves only records whose receipt still grounds.
     // Same-thing records (same kind+ref, or near-identical text) take one slot before the cap.
-    const collapsed = collapsePromptRecallDuplicates([
+    const collapsed = collapseDuplicates([
       ...anchored,
       ...result.records.filter((r) => r.verified && !anchorIds.has(r.id)),
     ]);
@@ -879,7 +712,7 @@ export async function buildPromptRecall(
         Math.min(opts.secondHopBudgetMs ?? PROMPT_RECALL_SECOND_HOP_BUDGET_MS, deadline - clock()),
       );
       hops = 2;
-      const fresh = collapsePromptRecallDuplicates(second.records.filter((r) => r.verified && !servedIds.has(r.id)));
+      const fresh = collapseDuplicates(second.records.filter((r) => r.verified && !servedIds.has(r.id)));
       for (const r of fresh.records) {
         if (records.length + alreadySent.length >= maxRecords) break;
         if (!relatedToServed(r, hop1, threads, { titles, promptTokens })) continue;
@@ -929,24 +762,6 @@ export async function buildPromptRecall(
   return { lines, record_ids: shown.map((r) => r.id), followup_ids: followUpIds, hops, ...timer.report() };
 }
 
-/**
- * The continued session's own records, deduplicated and capped at maxRecords, under one budget. Throws
- * BudgetExceeded past it; the callers turn that into an empty answer.
- */
-async function selfRecords(
-  db: Db,
-  userId: string,
-  codeScopeId: string | null,
-  target: SelfRecallTarget,
-  budgetMs: number,
-  maxRecords: number,
-): Promise<{ found: boolean; records: ServedRecord[]; seenIn: Map<string, number> }> {
-  const load = await withBudget(loadSessionSelfRecords(db, userId, codeScopeId, target), budgetMs);
-  // One session restates a ruling across turns and sub-agents: same-thing records take one slot.
-  const collapsed = collapsePromptRecallDuplicates(load.records);
-  return { found: load.found, records: collapsed.records.slice(0, maxRecords), seenIn: collapsed.seenIn };
-}
-
 /** CONTINUATION (see the header): self records first, then the topic search on the summary's focus text. */
 async function buildContinuationRecall(
   db: Db,
@@ -975,7 +790,7 @@ async function buildContinuationRecall(
       codeScopeId,
       target,
       opts.budgetMs ?? PROMPT_RECALL_BUDGET_MS,
-      CONTINUATION_MAX_RECORDS,
+      SELF_RECALL_MAX_RECORDS,
     );
     records = self.records;
     seenIn = self.seenIn;
@@ -989,7 +804,7 @@ async function buildContinuationRecall(
   // Topic fallback on the summary's next-step text only, while slots and time remain.
   const query = continuationFocusText(input.prompt);
   const tryTopic =
-    records.length < CONTINUATION_MAX_RECORDS &&
+    records.length < SELF_RECALL_MAX_RECORDS &&
     query.split(/\s+/).filter(Boolean).length >= PROMPT_RECALL_MIN_WORDS &&
     clock() + PROMPT_RECALL_SECOND_HOP_MIN_LEFT_MS < deadline;
   if (selfError !== null) {
@@ -1017,11 +832,9 @@ async function buildContinuationRecall(
         Math.min(opts.secondHopBudgetMs ?? PROMPT_RECALL_BUDGET_MS, deadline - clock()),
       );
       const servedIds = new Set(records.map((r) => r.id));
-      const fresh = collapsePromptRecallDuplicates(
-        (found?.records ?? []).filter((r) => r.verified && !servedIds.has(r.id)),
-      );
+      const fresh = collapseDuplicates((found?.records ?? []).filter((r) => r.verified && !servedIds.has(r.id)));
       for (const r of fresh.records) {
-        if (records.length >= CONTINUATION_MAX_RECORDS) break;
+        if (records.length >= SELF_RECALL_MAX_RECORDS) break;
         if (records.some((s) => sameThing(s, r))) continue;
         records.push(r);
         seenIn.set(r.id, fresh.seenIn.get(r.id) ?? 1);
@@ -1041,19 +854,13 @@ async function buildContinuationRecall(
       ...base,
       self_skipped: selfSkip ?? "no_session_records",
     };
-  const { lines, shown } = renderPromptRecallBlock(
-    records,
-    now.getTime(),
-    scaleTotal(CONTINUATION_TOTAL_MAX_CHARS, resolveLineMax(input.lineMax)),
-    new Map(),
+  const lineMax = resolveLineMax(input.lineMax);
+  const { lines, shown } = renderRecordBlock(records, now.getTime(), {
+    header: selfCount > 0 ? CONTINUATION_HEADER : PROMPT_RECALL_HEADER,
+    maxTotalChars: scaleTotal(SELF_RECALL_TOTAL_MAX_CHARS, lineMax),
     seenIn,
-    {
-      maxRecords: CONTINUATION_MAX_RECORDS,
-      note: false,
-      header: selfCount > 0 ? CONTINUATION_HEADER : PROMPT_RECALL_HEADER,
-      lineMax: resolveLineMax(input.lineMax),
-    },
-  );
+    lineMax,
+  });
   const shownSelf = shown.filter((r) => records.indexOf(r) < selfCount).length;
   return {
     lines,
@@ -1062,55 +869,4 @@ async function buildContinuationRecall(
     self_records: shownSelf,
     ...(selfSkip ? { self_skipped: selfSkip } : {}),
   };
-}
-
-/**
- * The SessionStart (`compact`/`resume`) variant: the session's own records only, under the SESSION_SELF_HEADER, no
- * topic search (the preamble serves the repo's recent work beside it). Never throws: past the budget or on an error
- * it returns no lines.
- */
-export async function buildSessionStartSelfRecall(
-  db: Db,
-  userId: string,
-  codeScopeId: string | null,
-  target: SelfRecallTarget,
-  opts: { now?: Date; budgetMs?: number; lineMax?: number } = {},
-): Promise<{
-  lines: string[];
-  record_ids: string[];
-  skipped?: "no_session_records" | "not_uploaded" | "timeout" | "error";
-}> {
-  try {
-    const self = await selfRecords(
-      db,
-      userId,
-      codeScopeId,
-      target,
-      opts.budgetMs ?? PROMPT_RECALL_BUDGET_MS,
-      CONTINUATION_MAX_RECORDS,
-    );
-    if (self.records.length === 0) {
-      return { lines: [], record_ids: [], skipped: self.found ? "no_session_records" : "not_uploaded" };
-    }
-    const { lines, shown } = renderPromptRecallBlock(
-      self.records,
-      (opts.now ?? new Date()).getTime(),
-      scaleTotal(CONTINUATION_TOTAL_MAX_CHARS, resolveLineMax(opts.lineMax)),
-      new Map(),
-      self.seenIn,
-      {
-        maxRecords: CONTINUATION_MAX_RECORDS,
-        note: false,
-        header: SESSION_SELF_HEADER,
-        lineMax: resolveLineMax(opts.lineMax),
-      },
-    );
-    return { lines, record_ids: shown.map((r) => r.id) };
-  } catch (err) {
-    log.warn("session-start self recall failed, served none", {
-      user_id: userId,
-      error: err instanceof BudgetExceeded ? "over budget" : err instanceof Error ? err.message : String(err),
-    });
-    return { lines: [], record_ids: [], skipped: err instanceof BudgetExceeded ? "timeout" : "error" };
-  }
 }

@@ -40,6 +40,8 @@
  * - Tool output elided: claude-code.ts; codex.ts; copilot-cli.ts; agy.ts; opencode.ts (no tool_result turn)
  * - Only git/gh/glab and test-runner commands kept, redacted and capped: types.ts,
  *   packages/core/src/sessions/forge-actions/types.ts, claude-code.ts
+ * - The exception, a failed shell command's program, flag and error message, and the quoted form that worked later:
+ *   packages/core/src/sessions/shell-mistakes.ts, wire-limits.ts (Claude Code sessions only)
  * - Pattern-based secret redaction: packages/core/src/sessions/redact.ts; claude-code.ts
  * - Sensitive file basenames keep no text (path kept): claude-code.ts
  * - Phone numbers and email addresses removed from extracted records: redact.ts, apps/cloud/src/lib/memory/merge.ts
@@ -78,7 +80,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16">
         <p className="section-label">Privacy</p>
         <h1 className="mt-2 text-h1 tracking-tight text-ink">Privacy</h1>
-        <p className="mt-2 text-body-sm text-muted">Last updated: {staticSite ? "2026-12-20" : "2026-12-03"}</p>
+        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-23</p>
 
         <p className="mt-6 text-lead text-ink-2">
           Membral runs on your machine and keeps everything there. The Membral project runs no server that
@@ -111,6 +113,11 @@ export default function PrivacyPage() {
               not kept);
             </li>
             <li>short digests of git, gh, glab and test-runner commands;</li>
+            <li>
+              for some shell commands that failed on a mistyped or unquoted word: the program, the flag, the error
+              message and the quoted form that worked later, without paths, search text or other arguments. Repeated
+              ones are shown to your agent at session start in all your projects;
+            </li>
             <li>the repo path, git remote URL and branch, times, models used, token counts and sub-agents.</li>
           </ul>
           <p>
@@ -123,8 +130,14 @@ export default function PrivacyPage() {
 
           <H3>Not saved</H3>
           <ul className="list-disc space-y-2 pl-5">
-            <li>The output of the tools the agent ran (file reads, command output).</li>
-            <li>Shell commands other than git, gh, glab and test runners, beyond the tool name.</li>
+            <li>
+              The output of the tools the agent ran (file reads, command output), except the error message named
+              above.
+            </li>
+            <li>
+              Shell commands other than git, gh, glab and test runners, beyond the tool name, except the parts of a
+              failed command named above.
+            </li>
             <li>
               Text shaped like a key, token or password is replaced with{" "}
               <code className={code}>[REDACTED]</code>. This works by known patterns, so a secret in an unusual

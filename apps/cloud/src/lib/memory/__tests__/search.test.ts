@@ -1342,7 +1342,9 @@ describe("memorySearch raw excerpts (I33)", () => {
     const supabase = makeFakeSupabase(
       {
         ...seed(),
-        code_sessions: [{ id: "s-1", user_id: USER, started_at: "2026-10-03T08:00:00Z", ended_at: null }],
+        code_sessions: [
+          { id: "s-1", user_id: USER, started_at: "2026-10-03T08:00:00Z", ended_at: null, scripted: false },
+        ],
         session_memories: ["a", "b"].map((id) =>
           baseRecord({
             id,
@@ -1392,6 +1394,7 @@ describe("memorySearch recent mode", () => {
     user_id: USER,
     started_at,
     ended_at: null,
+    scripted: false,
     ...over,
   });
   const SESSIONS = [
@@ -1469,6 +1472,19 @@ describe("memorySearch recent mode", () => {
     expect(mockGenerateEmbedding).not.toHaveBeenCalled();
     expect(rpcCalls).toHaveLength(0);
     expect(ids(await run(rows, { query: "  ", kind: "blocker", limit: 1 }))).toEqual(["wed"]);
+  });
+
+  it("a scripted run's records are listed only when one project is asked for", async () => {
+    const sessions = [...SESSIONS, session("s-script", "2026-12-23T10:00:00Z", { scripted: true })];
+    const rows = [
+      mem("tue", "s-tue", { code_project_id: PROJECT_A }),
+      mem("bot", "s-script", { code_project_id: PROJECT_A }),
+    ];
+    expect(ids(await run(rows, { kind: "blocker", days: 7 }, {}, { sessions }))).toEqual(["tue"]);
+    expect(ids(await run(rows, { kind: "blocker", days: 7, project: "acme/payments" }, {}, { sessions }))).toEqual([
+      "bot",
+      "tue",
+    ]);
   });
 
   it("a session still active today counts as today, however long ago it started", async () => {

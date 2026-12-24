@@ -1,6 +1,6 @@
 // Same-fact detection shared by every serve surface (L2, docs/design/current-truth-recall.md section 3): the token
-// Jaccard / containment rule with its identifier, lifecycle-verb and environment/outcome guards, moved verbatim from
-// prompt-recall.ts so memory_search, memory_recall, the preamble and prompt recall collapse paraphrases one way.
+// Jaccard / containment rule with its identifier, lifecycle-verb and environment/outcome guards, so
+// memory_search, memory_recall, the preamble and prompt recall collapse paraphrases one way.
 // Pure; no I/O.
 
 export function oneLine(s: string): string {
@@ -62,16 +62,16 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 }
 
 /** Token-set Jaccard at or above this collapses two records into one line. */
-export const PROMPT_RECALL_DUPLICATE_JACCARD = 0.6;
+export const DUPLICATE_JACCARD = 0.6;
 /**
  * Two `outcome` records with the same ref collapse at this token containment, shared / min(|A|, |B|), instead of
  * Jaccard: parallel sessions word one event ("PR #370 merged, closing #361") differently and at different lengths, and
  * the longer report's extra tokens sank Jaccard (4/17 for a short and a long #370 line; four paraphrases took four of
  * five slots, eval loops 2 and 3, 2026-10-09). Containment ignores the longer text's extras.
  */
-export const PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT = 0.4;
+export const SAME_REF_OUTCOME_CONTAINMENT = 0.4;
 /** Both texts need at least this many tokens before a text match may collapse them: short texts differ by one word. */
-export const PROMPT_RECALL_DUPLICATE_MIN_TOKENS = 6;
+export const DUPLICATE_MIN_TOKENS = 6;
 
 /** A number or identifier: contains a digit, or `#12`/`!12`, a sha-like hex run, a `dpl_…` deployment id. */
 const IDENTIFIER_TOKEN = /\d|^[#!]\d+$|^[0-9a-f]{7,}$|^dpl_\w+$/;
@@ -175,11 +175,11 @@ function envOutcomeCompatible(a: string, b: string): boolean {
 }
 
 /**
- * Two texts say the same thing: both have at least PROMPT_RECALL_DUPLICATE_MIN_TOKENS tokens, the same set of
+ * Two texts say the same thing: both have at least DUPLICATE_MIN_TOKENS tokens, the same set of
  * number/identifier tokens ("migration 118" never merges with "migration 119"), compatible lifecycle verbs
- * (verbsCompatible), and token Jaccard at or above PROMPT_RECALL_DUPLICATE_JACCARD.
+ * (verbsCompatible), and token Jaccard at or above DUPLICATE_JACCARD.
  *
- * `sharedRef`, when given (two outcomes with that same ref): containment at PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT
+ * `sharedRef`, when given (two outcomes with that same ref): containment at SAME_REF_OUTCOME_CONTAINMENT
  * replaces Jaccard; the ref is left out of the identifier comparison (both records carry it, whether or not their
  * texts repeat it); and one identifier set may be a subset of the other ("merged" vs "merged, migration 113, abc1234
  * deployed": one event told at two lengths), while two sets that each carry an identifier the other lacks
@@ -188,7 +188,7 @@ function envOutcomeCompatible(a: string, b: string): boolean {
 function sameText(a: string, b: string, sharedRef?: string): boolean {
   const ta = tokenSet(a);
   const tb = tokenSet(b);
-  if (ta.size < PROMPT_RECALL_DUPLICATE_MIN_TOKENS || tb.size < PROMPT_RECALL_DUPLICATE_MIN_TOKENS) return false;
+  if (ta.size < DUPLICATE_MIN_TOKENS || tb.size < DUPLICATE_MIN_TOKENS) return false;
   const refForms = new Set<string>();
   if (sharedRef) {
     const r = sharedRef.toLowerCase();
@@ -202,9 +202,7 @@ function sameText(a: string, b: string, sharedRef?: string): boolean {
   if (sharedRef ? !(subsetOf(ia, ib) || subsetOf(ib, ia)) : !sameSet(ia, ib)) return false;
   if (!verbsCompatible(a, b)) return false;
   if (!envOutcomeCompatible(a, b)) return false;
-  return sharedRef
-    ? containment(ta, tb) >= PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT
-    : jaccard(ta, tb) >= PROMPT_RECALL_DUPLICATE_JACCARD;
+  return sharedRef ? containment(ta, tb) >= SAME_REF_OUTCOME_CONTAINMENT : jaccard(ta, tb) >= DUPLICATE_JACCARD;
 }
 
 /** What sameThing reads: text, kind, ref. */
@@ -217,7 +215,7 @@ export interface SameFactInput {
 /**
  * The dedupe rule for one pair: the texts pass sameText, and either both carry the same kind and ref or neither
  * carries a ref. A shared ref alone never merges two records (two rulings on one PR are two rulings). Two outcomes
- * with the same ref need containment PROMPT_RECALL_SAME_REF_OUTCOME_CONTAINMENT instead of Jaccard.
+ * with the same ref need containment SAME_REF_OUTCOME_CONTAINMENT instead of Jaccard.
  */
 export function sameThing(a: SameFactInput, b: SameFactInput): boolean {
   if (a.ref && b.ref) {
@@ -249,11 +247,7 @@ export function sameFactByVector(a: SameFactInput, b: SameFactInput, cosine: num
   if (a.ref || b.ref) {
     if (!(a.ref && b.ref) || oneLine(a.ref) !== oneLine(b.ref)) return false;
   }
-  if (
-    tokenSet(a.text).size < PROMPT_RECALL_DUPLICATE_MIN_TOKENS ||
-    tokenSet(b.text).size < PROMPT_RECALL_DUPLICATE_MIN_TOKENS
-  )
-    return false;
+  if (tokenSet(a.text).size < DUPLICATE_MIN_TOKENS || tokenSet(b.text).size < DUPLICATE_MIN_TOKENS) return false;
   if (!sameSet(identifierTokens(a.text), identifierTokens(b.text))) return false;
   return verbsCompatible(a.text, b.text) && envOutcomeCompatible(a.text, b.text);
 }

@@ -6,9 +6,9 @@
 // (rulings, measured results, the file a finding was about); the store kept
 // them when the session was uploaded earlier.
 //
-// Data layer only: the session-scoped read and the ranking. prompt-recall.ts
-// collapses, caps and renders (it owns the line shape), so this file has no
-// import back into it.
+// Data layer only: the session-scoped read and the ranking. session-start-recall.ts
+// (shared with prompt-recall.ts) collapses, caps and renders (it owns the line
+// shape), so this file has no import back into it.
 //
 // The read is a direct filtered select on code_sessions (the unique
 // (user_id, source, source_session_id) index and the partial parent index)

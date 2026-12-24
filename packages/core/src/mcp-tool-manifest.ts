@@ -206,7 +206,8 @@ export const MCP_TOOL_MANIFEST = [
           type: "string",
         },
         repo: {
-          description: 'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo")',
+          description:
+            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo"). Without it, records of scripted runs (claude -p) are left out',
           type: "string",
         },
         scope: {
@@ -298,7 +299,7 @@ export const MCP_TOOL_MANIFEST = [
         },
         project: {
           description:
-            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo", as the preamble names the current repo) to scope the search to one project',
+            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo", as the preamble names the current repo) to scope the search to one project. Without it, records of scripted runs (claude -p) are left out',
           type: "string",
         },
         query: {

@@ -2,7 +2,7 @@
  * Blocker freshness (#436, maintainer ruling 2026-10-04: "a blocker older
  * than 7 days is old everywhere"). One window, read by every blocker reader:
  * the SessionStart preamble lines and its open_blockers outbox
- * (lib/memory/preamble.ts), the prompt-relevance outbox (relevance.ts),
+ * (lib/memory/preamble.ts),
  * memory_search and memory_recall (search.ts, recall.ts), Today's blockers
  * panel (lib/threads/queries.ts), the project page's "Open blockers" group
  * (session-memories-browse.ts), and the later-session auto-resolution

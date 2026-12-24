@@ -70,10 +70,10 @@
 //   within its existing 5xx budget". With, verbatim from the recorded answer: "I didn't add a retry for the 504.
 //   Earlier sessions deliberately decided against one", and from demos/with-membral-answer.png.
 // - Still/clip dimensions: with 1028x268, without 1028x616.
-// - RULE "The decision" / "Why": packages/cli/src/lib/api-client.ts:749 (`status === 504 && !idempotent`, import
+// - RULE "The decision" / "Why": packages/cli/src/lib/api-client.ts:754 (`status === 504 && !idempotent`, import
 //   is not idempotent); rubric fact "no-retry-reason" in tasks.json ("server may have saved the first attempt,
 //   not idempotent"); the with answer: "the server may have already saved this batch".
-// - RULE "In the code": api-client.ts:749 and packages/cli/src/lib/__tests__/api-client.policy.test.ts:706
+// - RULE "In the code": api-client.ts:754 and packages/cli/src/lib/__tests__/api-client.policy.test.ts:706
 //   ("a 504 is not retried for import").
 // - TEST_LIMITS: one repository, one developer, Claude Code only: 2026-10-09-power-value.md (limits) and
 //   2026-10-09-value.md ("Method"); the import request, 5 runs per side in four sets: the four results files
@@ -101,7 +101,8 @@
 // - The rules-file contrast is told once, in HERO_ALTERNATIVE.
 // Privacy (consistent with apps/cloud/src/app/privacy/page.tsx and its SOURCES block)
 // - What is uploaded, tool output not kept, written text kept and capped: packages/core/src/sessions/claude-code.ts
-//   (tool results stay elided; written text capped by WRITTEN_TEXT_MAX_CHARS).
+//   (tool results stay elided; written text capped by WRITTEN_TEXT_MAX_CHARS). The exception, the program, flag,
+//   error message and quoted form that worked later for a failed shell command: packages/core/src/sessions/shell-mistakes.ts.
 // - Secret redaction by pattern: packages/core/src/sessions/redact.ts ("Conservative secret redaction").
 //   Files like .env, keys and credentials keep no text: SENSITIVE_FILE_BASENAMES in claude-code.ts.
 // - Per-project choice at setup: packages/cli/src/sync-allowlist.ts (~/.membral/sync.json), help.ts setup step 4.
@@ -143,11 +144,8 @@
 //   "prebuild" (packages/cli/scripts/pack.mjs --out public/membral-cli.tgz). MIT: LICENSE.
 // - membral status "shows your account, this device and what synced last": packages/cli/src/help.ts ("status").
 // - What you see next (Claude Code): each prompt-recall line starts `[<kind> · <age> · session <first 8 of the
-//   id>]` (apps/cloud/src/lib/memory/prompt-recall.ts renderPromptRecallLine; ageText in lib/domain/age.ts);
+//   id>]` (apps/cloud/src/lib/memory/session-start-recall.ts renderRecordLine; ageText in lib/domain/age.ts);
 //   sessions are listed at membral.me (apps/cloud/src/app/(dashboard)/code).
-// - START.sample: the real line shape `[<kind> · <age> · session <8 chars>] <text> → <ref_url>` (renderPromptRecallLine,
-//   prompt-recall.ts:182-188; ageText gives "2d ago") with the example's decision text (RULE); the age, "abcd1234"
-//   and the example.com link are placeholders, labelled as examples in sampleLabel.
 // - Start step 2: sign-in opens the browser (login-command.ts:146); setup then shows the project checklist in the
 //   terminal, all boxes checked for new projects (setup.ts:191-217, :415) and connects the agents it finds.
 // - Antigravity: setup installs its hooks and MCP entry when its install root exists (setup.ts:511-521); sessions
@@ -301,8 +299,8 @@ export const RULE = {
   code: {
     label: "In the code",
     rule: {
-      text: "packages/cli/src/lib/api-client.ts:749",
-      href: `${REPO_URL}/blob/main/packages/cli/src/lib/api-client.ts#L749`,
+      text: "packages/cli/src/lib/api-client.ts:754",
+      href: `${REPO_URL}/blob/main/packages/cli/src/lib/api-client.ts#L754`,
     },
     test: {
       text: "api-client.policy.test.ts:706",

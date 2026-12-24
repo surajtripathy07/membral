@@ -53,6 +53,17 @@ describe("importCodeSession + raw units", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("a scripted run is stored, flagged, and gets no raw units; one that grew into a conversation gets them", async () => {
+    const { u, client, opts } = setup();
+    const res = await importCodeSession(client, USER_ID, session({ scripted: true }), false, opts());
+    expect(res.status).toBe("imported");
+    expect(u.db.getRows("code_sessions")[0].scripted).toBe(true);
+    expect(u.rows()).toHaveLength(0);
+    await importCodeSession(client, USER_ID, session({ contentHash: "hash-v2" }), false, opts());
+    expect(u.db.getRows("code_sessions")[0].scripted).toBe(false);
+    expect(u.rows().length).toBeGreaterThan(0);
+  });
+
   it("a scheduler takes the unit work off the response path: nothing embeds until the task runs", async () => {
     const { u, client } = setup();
     const e = fakeEmbedder();

@@ -9,6 +9,9 @@ import { acquireLock, LOCK_FILE } from "../lock";
 import { migrationVersion } from "../migrate";
 import { getStore, storeState } from "../registry";
 
+// Starting a real PGlite can pass the 5 s default on a busy machine; same limit as vitest.db.config.ts.
+vi.setConfig({ testTimeout: 60_000 });
+
 const APP = path.resolve(__dirname, "../../../../..");
 const MIG = path.join(APP, "supabase", "migrations");
 const PRELUDE = path.join(APP, "supabase", "local", "auth-prelude.sql");

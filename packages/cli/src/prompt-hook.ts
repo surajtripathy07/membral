@@ -68,7 +68,7 @@ export const MIN_PROMPT_WORDS = 4;
 export const MAX_PROMPT_CHARS = 2_000;
 /**
  * Prompt-recall lines carry a record's full text (≤ 500 chars) plus its prefix, ref and URL, so they get a wider cut
- * than the preamble's MAX_LINE_CHARS. Matches the route's PROMPT_RECALL_LINE_MAX_CHARS.
+ * than the preamble's MAX_LINE_CHARS. Matches the server's RECORD_LINE_MAX_CEILING (session-start-recall.ts).
  */
 export const MAX_PROMPT_LINE_CHARS = 720;
 const STDIN_DEADLINE_MS = 1_000;
@@ -196,7 +196,7 @@ function isPromptRecallResponse(
   return Array.isArray(r.lines) && r.lines.every((l) => typeof l === "string");
 }
 
-/** The route's footer line (lib/memory/prompt-recall.ts PROMPT_RECALL_FOOTER_PREFIX); not a record. */
+/** The route's footer line (lib/memory/session-start-recall.ts RECORD_FOOTER_PREFIX); not a record. */
 const PROMPT_RECALL_FOOTER_PREFIX = "Open a record's source: get_code_session ";
 /** The route's re-search note and follow-up lines (PROMPT_RECALL_RESEARCH_NOTE, PROMPT_RECALL_FOLLOW_UP_PREFIX); not records. */
 const PROMPT_RECALL_NOT_RECORD_PREFIXES = [

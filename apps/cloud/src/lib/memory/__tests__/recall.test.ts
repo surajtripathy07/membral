@@ -81,6 +81,27 @@ describe("memoryRecall", () => {
     expect(result).toEqual([]);
   });
 
+  it("without a repo, leaves out scripted runs even when they fill the newest page; with one, serves them", async () => {
+    const bots = Array.from({ length: 150 }, (_, i) =>
+      baseRecord({ id: `bot-${i}`, code_session_id: "s-bot", text: `bot ${i}`, created_at: "2026-09-12T00:00:00Z" }),
+    );
+    const rows = [...bots, baseRecord({ id: "person" })];
+    const supabase = makeFakeSupabase({
+      session_memories: rows,
+      code_session_turns: [],
+      code_sessions: [
+        { id: "s-bot", user_id: USER, scripted: true },
+        { id: "sess-1", user_id: USER, scripted: false },
+      ],
+      code_projects: [{ id: PROJECT_A, user_id: USER, repo_identity: "github.com/acme/repo" }],
+      memory_branch_state: [],
+      conversations: [],
+    });
+    expect((await memoryRecall(supabase, USER, null, {})).map((r) => r.id)).toEqual(["person"]);
+    const inRepo = await memoryRecall(supabase, USER, null, { repo: "github.com/acme/repo" });
+    expect(inRepo.some((r) => r.id.startsWith("bot-"))).toBe(true);
+  });
+
   it("matches by path", async () => {
     const rows = [baseRecord({ id: "a", paths: ["src/a.ts"] }), baseRecord({ id: "b", paths: ["src/b.ts"] })];
     const supabase = makeFakeSupabase({

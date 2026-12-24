@@ -68,6 +68,10 @@ lib/db/types.ts (Db, TypedDb)   lib/db/clients.ts (service role)   lib/supabase/
   `userPassPhase` → `blockerChecksPhase` → `persistPhase` → `issuesPhase` → `finalizePhase`. A phase that ends the
   run early returns `{ kind: "skip", result }`, which the orchestrator returns unchanged; new logic goes inside a
   phase or in a new phase using the same sentinel. Checkpoint maths: `apps/cloud/src/lib/memory/tail-capture/checkpoint.ts`.
+- **Shell mistakes.** Found while parsing (`packages/core/src/sessions/shell-mistakes.ts`), stored per session in
+  `code_sessions.shell_mistakes`, ranked across sessions and rendered at session start
+  (`apps/cloud/src/lib/memory/shell-mistakes.ts`). No LLM calls. This is the one place an error message from tool output is kept. The
+  lines cross projects, so the parser stores only the program, the flag and fixed words, never other arguments.
 - **Open-threads rule.** Add one pure detector to `CLOSURE_DETECTORS` in `apps/cloud/src/lib/threads/closure.ts`
   (ordered, strongest evidence first); `computeThreads` (`apps/cloud/src/lib/threads/open-threads.ts`) takes the
   first non-null answer.

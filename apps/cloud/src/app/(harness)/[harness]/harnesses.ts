@@ -90,7 +90,7 @@ export function capabilityRows(h: Harness): { k: string; v: string }[] {
     {
       k: "Prompt lookup",
       v: h.promptLookup
-        ? "Matching records arrive with each prompt, in Claude Code only"
+        ? "Off by default. When on, matching records arrive with each prompt, in Claude Code only"
         : "Not available here: the per-prompt lookup is Claude Code only",
     },
   ];

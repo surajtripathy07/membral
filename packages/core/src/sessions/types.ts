@@ -141,6 +141,10 @@ export interface RawCodeSession {
    * for, so none means none happened; absent => a pre-W3 CLI (no action data).
    */
   actionsVersion?: number;
+  /** True when a program ran this session (`claude -p`), not a person: see isScriptedRun. Absent when unknown. */
+  scripted?: boolean;
+  /** Bash calls that failed on a word of their own command. `[]` = looked and found none; absent = the parser did not look. */
+  shellMistakes?: ShellMistake[];
   /** Set only on a sub-agent's own session: the spawn's metadata (agentType, description, toolUseId, model, …), same shape as the parent's `subAgents[]` entry. */
   subAgent?: RawSubAgent;
   /**
@@ -149,6 +153,21 @@ export interface RawCodeSession {
    * the hook never ran for the session. Stored as code_sessions.props.hook_outcomes.
    */
   hookOutcomes?: HookOutcomeSummary;
+}
+
+/** One kind of shell mistake in a session. All text is redacted and length-capped (wire-limits.ts). */
+export interface ShellMistake {
+  /** What was typed, without its values: `grep --include=GLOB`. Equal shapes are the same mistake. */
+  shape: string;
+  count: number;
+  /** The call the evidence below comes from. */
+  turnIdx: number;
+  error: string;
+  /**
+   * The same flag or word, quoted, in a later command that printed no error: `grep --include='*.ts'`. Never the rest of
+   * that command. Absent for a missing program or an unknown option, where no later command is known to be the fix.
+   */
+  workedNext?: string;
 }
 
 /** Per-session prompt-hook outcome counts (recall-precision W3b). `calls` = every other field summed. */

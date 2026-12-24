@@ -561,7 +561,7 @@ export async function recordRecallEvent(
 }
 
 /** memorySearch's W3 behaviours. All default OFF, so callers that did not opt in (the
- * prompt-relevance preamble lines, the dashboard's memory search) behave exactly as
+ * dashboard's memory search) behave exactly as
  * before W3; only the MCP memory_search tool turns them on. */
 export interface MemorySearchOptions {
   /** Injectable clock for tests. */
@@ -763,12 +763,15 @@ async function* recentRows(supabase: Db, userId: string, f: RecentFilters): Asyn
     Date.parse(b.created_at) - Date.parse(a.created_at) ||
     (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
+  // As in memory_search_scored (migration 144): scripted runs show only in a search of one project.
+  const scripted = f.projectId ? [true, false] : [false];
   const unended = await selectAllRows((from, to) =>
     supabase
       .from("code_sessions")
       .select("id, started_at")
       .eq("user_id", userId)
       .is("ended_at", null)
+      .in("scripted", scripted)
       .order("id", { ascending: true })
       .range(from, to),
   );
@@ -781,7 +784,12 @@ async function* recentRows(supabase: Db, userId: string, f: RecentFilters): Asyn
     .filter((r) => r.observedMs >= sinceMs);
 
   for (let offset = 0, size = RECENT_SESSION_CHUNK; ; offset += size, size = RECENT_SESSION_PAGE) {
-    let q = supabase.from("code_sessions").select("id, ended_at").eq("user_id", userId).not("ended_at", "is", null);
+    let q = supabase
+      .from("code_sessions")
+      .select("id, ended_at")
+      .eq("user_id", userId)
+      .in("scripted", scripted)
+      .not("ended_at", "is", null);
     if (f.sinceIso) q = q.gte("ended_at", f.sinceIso);
     const { data, error } = await q
       .order("ended_at", { ascending: false })

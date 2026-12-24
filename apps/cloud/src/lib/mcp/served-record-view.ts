@@ -8,7 +8,7 @@
 // are ever ranked above an unverified one and 1 is confidence's default.
 // This module is the MCP-tool-only view: the internal `ServedRecord` shape
 // (verify.ts, toServedRecord) is unchanged, and every OTHER caller
-// (preamble.ts, relevance.ts, session_summary) still gets the full record.
+// (preamble.ts, session_summary) still gets the full record.
 //
 // F-017: "most records have ref: null" -- `ref` is the record's OWN receipt
 // (its `code_session_issues` row when the record itself is an outcome), not

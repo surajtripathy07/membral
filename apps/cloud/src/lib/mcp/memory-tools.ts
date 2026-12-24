@@ -102,7 +102,7 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo", as the preamble names the current repo) to scope the search to one project',
+            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo", as the preamble names the current repo) to scope the search to one project. Without it, records of scripted runs (claude -p) are left out',
           ),
         path: z.string().optional().describe("Only records whose paths[] includes this file"),
         recall_token: z
@@ -235,7 +235,9 @@ export function registerMemoryTools(
         repo: z
           .string()
           .optional()
-          .describe('Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo")'),
+          .describe(
+            'Repo remote URL, absolute path, or short repo name (e.g. "acme/payments" or "owner/repo"). Without it, records of scripted runs (claude -p) are left out',
+          ),
         scope: z
           .enum(["project", "global"])
           .optional()

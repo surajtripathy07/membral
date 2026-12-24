@@ -14,6 +14,7 @@
     "branch": "main",
     "path": "/home/dev/acme-webapp"
   },
+  "shellMistakes": [],
   "source": "claude-code",
   "sourceSessionId": "44444444-4444-4444-8444-444444444444",
   "startedAt": "2026-02-01T00:00:00.000Z",

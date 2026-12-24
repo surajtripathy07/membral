@@ -11,16 +11,7 @@ vi.mock("@/lib/feature-flags", () => ({
 
 import { makeMemoryFakeSupabase as makeFakeSupabase, type Row } from "@membral/test-kit";
 import type { Db } from "@/lib/db/types";
-import {
-  buildPromptRecall,
-  buildSessionStartSelfRecall,
-  CONTINUATION_HEADER,
-  CONTINUATION_MAX_RECORDS,
-  PROMPT_RECALL_FOOTER_PREFIX,
-  PROMPT_RECALL_HEADER,
-  PROMPT_RECALL_LINE_MAX_CHARS,
-  SESSION_SELF_HEADER,
-} from "../prompt-recall";
+import { buildPromptRecall, CONTINUATION_HEADER, PROMPT_RECALL_HEADER } from "../prompt-recall";
 import {
   CONTINUATION_FOCUS_MAX_CHARS,
   continuationFocusText,
@@ -28,6 +19,13 @@ import {
   rankSelfRows,
   selfRecallTier,
 } from "../self-recall";
+import {
+  buildSessionStartSelfRecall,
+  RECORD_FOOTER_PREFIX,
+  RECORD_LINE_MAX_CHARS,
+  SELF_RECALL_MAX_RECORDS,
+  SESSION_SELF_HEADER,
+} from "../session-start-recall";
 import type { MemoryRow } from "../verify";
 
 const USER = "user-1";
@@ -337,13 +335,13 @@ describe("buildPromptRecall continuation", () => {
     );
     expect(out.mode).toBe("continuation");
     expect(out.lines[0]).toBe(CONTINUATION_HEADER);
-    expect(out.record_ids).toHaveLength(CONTINUATION_MAX_RECORDS);
-    expect(out.self_records).toBe(CONTINUATION_MAX_RECORDS);
+    expect(out.record_ids).toHaveLength(SELF_RECALL_MAX_RECORDS);
+    expect(out.self_records).toBe(SELF_RECALL_MAX_RECORDS);
     // Latest turn first within decisions/outcomes.
     expect(out.record_ids[0]).toBe("pr");
     expect(out.lines[1]).toContain("→ https://github.com/acme/app/pull/77");
-    for (const l of out.lines) expect(l.length).toBeLessThanOrEqual(PROMPT_RECALL_LINE_MAX_CHARS);
-    expect(out.lines.at(-1)?.startsWith(PROMPT_RECALL_FOOTER_PREFIX)).toBe(true);
+    for (const l of out.lines) expect(l.length).toBeLessThanOrEqual(RECORD_LINE_MAX_CHARS);
+    expect(out.lines.at(-1)?.startsWith(RECORD_FOOTER_PREFIX)).toBe(true);
     // Six self records fill every slot: no topic search.
     expect(rpcCalls).toHaveLength(0);
   });
@@ -536,6 +534,46 @@ describe("buildSessionStartSelfRecall", () => {
     expect(out.lines[0]).toBe(SESSION_SELF_HEADER);
     expect(out.record_ids).toEqual(["own"]);
     expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("caps at six records, latest turn first, with their links and a footer", async () => {
+    const texts = [
+      "Widget ids stay opaque strings across the public API",
+      "Cache entries expire on write, never on a timer",
+      "The adapter owns retries; callers never loop",
+      "Legacy importer is frozen until the rename lands",
+      "Errors surface as typed results instead of throws",
+      "Pagination uses cursors, offsets are removed",
+      "Feature toggles live in one config module",
+    ];
+    const many = texts.map((text, i) => mem({ id: `d${i}`, turn_idx: i, text }));
+    const pr = { id: "pr", kind: "outcome", turn_idx: 100, ref: "#77", ref_kind: "pr" };
+    const out = await buildSessionStartSelfRecall(
+      setup([...many, mem({ ...pr, text: "Opened the store rename PR" })]),
+      USER,
+      null,
+      TARGET,
+      { now: NOW },
+    );
+    expect(out.record_ids).toHaveLength(SELF_RECALL_MAX_RECORDS);
+    expect(out.record_ids[0]).toBe("pr");
+    expect(out.lines[1]).toContain("→ https://github.com/acme/app/pull/77");
+    for (const l of out.lines) expect(l.length).toBeLessThanOrEqual(RECORD_LINE_MAX_CHARS);
+    expect(out.lines.at(-1)?.startsWith(RECORD_FOOTER_PREFIX)).toBe(true);
+  });
+
+  it("collapses a ruling restated across turns into one slot", async () => {
+    const out = await buildSessionStartSelfRecall(
+      setup([
+        mem({ id: "a", turn_idx: 1, text: "Keep the adapter behind the store interface for every caller now" }),
+        mem({ id: "b", turn_idx: 5, text: "Keep the adapter behind the store interface for every caller" }),
+      ]),
+      USER,
+      null,
+      TARGET,
+      { now: NOW },
+    );
+    expect(out.record_ids).toHaveLength(1);
   });
 
   it("nothing stored yet -> no lines, no_session_records", async () => {

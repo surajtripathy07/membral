@@ -41,6 +41,8 @@ interface ShellScan {
   onSeparator?: (end: number, next: number) => void;
   /** Called for each heredoc body span `[start, end)` (terminator line excluded). */
   onHeredoc?: (start: number, end: number) => void;
+  /** Called for each comment span `[start, end)`. Without it a comment is read as code, as the stored forge actions were. */
+  onComment?: (start: number, end: number) => void;
 }
 
 /**
@@ -91,6 +93,13 @@ function scanShell(command: string, scan: ShellScan): void {
     // Code context: the top level or inside `( … )`.
     if (ch === "\\") {
       step(2, d);
+      continue;
+    }
+    if (scan.onComment && ch === "#" && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
+      const nl = command.indexOf("\n", i);
+      const end = nl === -1 ? command.length : nl;
+      scan.onComment(i, end);
+      i = end;
       continue;
     }
     if (ch === "'" || ch === '"' || ch === "`" || ch === "(") {
@@ -185,6 +194,46 @@ export function chainSegments(command: string): Array<{ text: string; before: Ch
     before: i > 0 ? ops[i - 1] : null,
     after: i < ops.length ? ops[i] : null,
   }));
+}
+
+function withoutComments(command: string): string {
+  let out = "";
+  let from = 0;
+  scanShell(command, {
+    onComment: (start, end) => {
+      out += command.slice(from, start);
+      from = end;
+    },
+  });
+  return out + command.slice(from);
+}
+
+/** The text inside each outermost `$( … )`, `( … )` and backtick pair, also when it sits in double quotes. */
+function groupBodies(command: string): string[] {
+  const bodies: string[] = [];
+  let open: { depth: number; start: number } | null = null;
+  scanShell(command, {
+    onChar: (i, ch, before, after) => {
+      if (!open && after > before && (ch === "(" || ch === "`")) open = { depth: before, start: i + 1 };
+      else if (open && after === open.depth && after < before) {
+        bodies.push(command.slice(open.start, i));
+        open = null;
+      }
+    },
+  });
+  return bodies;
+}
+
+// Each level scans its text again, so unlimited nesting would make the cost quadratic.
+const MAX_GROUP_DEPTH = 5;
+
+/** Every chain segment that runs, those inside subshells and command substitutions included; comments are left out. */
+export function nestedSegments(command: string): string[] {
+  const read = (text: string, depth: number): string[] => [
+    ...splitShellChain(text),
+    ...(depth < MAX_GROUP_DEPTH ? groupBodies(text).flatMap((body) => read(body, depth + 1)) : []),
+  ];
+  return read(withoutComments(command), 0);
 }
 
 interface ShellWord {

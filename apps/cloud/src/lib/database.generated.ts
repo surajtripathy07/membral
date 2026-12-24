@@ -590,6 +590,8 @@ export type Database = {
           model: string | null
           parent_source_session_id: string | null
           props: Json
+          scripted: boolean
+          shell_mistakes: Json | null
           short_title: string | null
           source: string
           source_session_id: string
@@ -615,6 +617,8 @@ export type Database = {
           model?: string | null
           parent_source_session_id?: string | null
           props?: Json
+          scripted?: boolean
+          shell_mistakes?: Json | null
           short_title?: string | null
           source: string
           source_session_id: string
@@ -640,6 +644,8 @@ export type Database = {
           model?: string | null
           parent_source_session_id?: string | null
           props?: Json
+          scripted?: boolean
+          shell_mistakes?: Json | null
           short_title?: string | null
           source?: string
           source_session_id?: string

@@ -329,6 +329,7 @@ export async function listSessions(db: Db, args: Pick<Args, "userId" | "since" |
       .from("code_sessions")
       .select("id, content_hash, started_at")
       .eq("user_id", args.userId)
+      .eq("scripted", false)
       .is("archived_at", null);
     if (args.sessionId) q = q.eq("id", args.sessionId);
     if (args.since) q = q.gte("started_at", new Date(Date.parse(args.since)).toISOString());

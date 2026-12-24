@@ -18,12 +18,15 @@
 //     "/" are used (a bare file name like `index.ts` would match too much);
 //     records that carry no such path never produce an edit hit.
 //
-// WINDOW. A preamble event counts every turn of the session: the preamble is
-// injected at session start, before any turn, so a served_at cutoff would
-// only lose turns to clock skew between the server and the client that
-// stamps turn `ts`. An MCP event counts turns with ts >= served_at minus
-// MCP_SKEW_TOLERANCE_MS. Turns with no parseable `ts` never count for MCP
-// events. matched_turn_idx is the first turn that satisfied either rule.
+// WINDOW. An event counts turns with ts >= served_at minus
+// SERVED_SKEW_TOLERANCE_MS. Turns with no parseable `ts` never count. This
+// holds for the preamble too: SessionStart fires again when a session is
+// resumed or compacted, so a preamble can be served after many turns exist.
+// matched_turn_idx is the first turn that satisfied either rule.
+//
+// OWN RECORDS. A served record extracted from this same session is ignored:
+// its quote was copied out of these turns, so it matches whether or not
+// serving it did anything.
 //
 // WHICH EVENTS. (1) Events of this user whose code_session_id is the session,
 // or whose harness_session_id equals the session's source_session_id (the
@@ -112,7 +115,7 @@ export const MEMBRAL_RECALL_TOOLS: Readonly<Record<string, RecallToolRule>> = {
 };
 
 export const MIN_QUOTE_CHARS = 20;
-export const MCP_SKEW_TOLERANCE_MS = 30_000;
+export const SERVED_SKEW_TOLERANCE_MS = 30_000;
 const IN_CHUNK_SIZE = 100;
 const MAX_EVENTS = 500;
 const EVENT_COLUMNS = "id, tool, surface, recall_token, record_ids, served_at, code_session_id, harness_session_id";
@@ -127,7 +130,7 @@ type EventRow = {
   code_session_id: string | null;
   harness_session_id: string | null;
 };
-type RecordRow = { id: string; quote: string | null; paths: string[] | null };
+type RecordRow = { id: string; code_session_id: string; quote: string | null; paths: string[] | null };
 type TurnRow = {
   idx: number;
   role: string;
@@ -297,7 +300,7 @@ export async function reconcileRecallInfluence(
   for (const ids of chunk(recordIds, IN_CHUNK_SIZE)) {
     const { data, error } = await db
       .from("session_memories")
-      .select("id, quote, paths")
+      .select("id, code_session_id, quote, paths")
       .eq("user_id", userId)
       .in("id", ids);
     if (error) throw new Error(`reconcileRecallInfluence: session_memories lookup failed: ${error.message}`);
@@ -326,9 +329,10 @@ export async function reconcileRecallInfluence(
 
   const checkedAt = new Date().toISOString();
   for (const ev of events.values()) {
-    const isPreamble = ev.surface === "preamble";
-    const cutoffMs = Date.parse(ev.served_at) - MCP_SKEW_TOLERANCE_MS;
-    const served = (ev.record_ids ?? []).map((id) => records.get(id)).filter((r): r is RecordRow => !!r);
+    const cutoffMs = Date.parse(ev.served_at) - SERVED_SKEW_TOLERANCE_MS;
+    const served = (ev.record_ids ?? [])
+      .map((id) => records.get(id))
+      .filter((r): r is RecordRow => !!r && r.code_session_id !== codeSessionId);
     const quotes = served
       .map((r) => (r.quote ? normalizeWhitespace(r.quote) : ""))
       .filter((q) => q.length >= MIN_QUOTE_CHARS);
@@ -338,7 +342,7 @@ export async function reconcileRecallInfluence(
     let editHit = false;
     let firstIdx: number | null = null;
     for (const t of prepared) {
-      if (!isPreamble && !(t.tsMs >= cutoffMs)) continue; // NaN ts or before the window
+      if (!(t.tsMs >= cutoffMs)) continue; // NaN ts or before the window
       const q = !!t.normText && quotes.some((quote) => (t.normText as string).includes(quote));
       const e = t.isEdit && paths.some((p) => pathMatches(t.file_path as string, p));
       if ((q || e) && firstIdx === null) firstIdx = t.idx;

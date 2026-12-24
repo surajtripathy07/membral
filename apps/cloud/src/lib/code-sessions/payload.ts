@@ -14,6 +14,9 @@ import {
   FORGE_REF_KINDS,
   FORGE_VERBS,
   MAX_INPUT_DIGEST_CHARS,
+  MAX_SHELL_MISTAKE_EVIDENCE_CHARS,
+  MAX_SHELL_MISTAKE_SHAPE_CHARS,
+  MAX_SHELL_MISTAKES,
   MAX_SUBAGENT_TEXT_CHARS,
   MAX_TURN_TEXT_CHARS,
   NON_OWNER_KINDS,
@@ -151,6 +154,19 @@ export const HookOutcomesSchema = z.object({
   errors: hookCount,
 });
 
+// Shared with POST /api/code-sessions/known. The CLI redacts and cuts to the same limits.
+export const ShellMistakesSchema = z
+  .array(
+    z.object({
+      shape: z.string().min(1).max(MAX_SHELL_MISTAKE_SHAPE_CHARS),
+      count: z.number().int().min(1).max(1_000_000),
+      turnIdx: z.number().int().min(0),
+      error: z.string().max(MAX_SHELL_MISTAKE_EVIDENCE_CHARS),
+      workedNext: z.string().max(MAX_SHELL_MISTAKE_EVIDENCE_CHARS).optional(),
+    }),
+  )
+  .max(MAX_SHELL_MISTAKES);
+
 export const RawCodeSessionSchema = z.object({
   source: z.string().min(1),
   sourceSessionId: z.string().min(1),
@@ -171,6 +187,10 @@ export const RawCodeSessionSchema = z.object({
   // turns' actions were looked for; absent => a pre-W3 CLI. Stored as
   // code_sessions.props.actions_version.
   actionsVersion: z.number().int().min(1).max(1000).optional(),
+  // A program ran it (core isScriptedRun). Stored as code_sessions.scripted.
+  scripted: z.boolean().optional(),
+  // Stored as code_sessions.shell_mistakes. Absent from older CLIs and other harnesses' parsers.
+  shellMistakes: ShellMistakesSchema.optional(),
   subAgents: z.array(RawSubAgentSchema).max(MAX_SUBAGENTS_PER_SESSION).optional(), // D3
   // A sub-agent's own session: the spawning session's sourceSessionId
   // (stored in code_sessions.parent_source_session_id, migration 089) and

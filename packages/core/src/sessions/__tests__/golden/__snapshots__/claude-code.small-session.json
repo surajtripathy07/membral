@@ -14,6 +14,7 @@
     "branch": "feature/onboarding-flow",
     "path": "/home/dev/acme-webapp"
   },
+  "shellMistakes": [],
   "source": "claude-code",
   "sourceSessionId": "22222222-2222-4222-8222-222222222222",
   "startedAt": "2026-01-01T00:00:00.000Z",

@@ -8,6 +8,10 @@ export const MAX_TURN_TEXT_CHARS = 100_000;
 export const MAX_INPUT_DIGEST_CHARS = 2_000;
 /** Max chars of a sub-agent `description`. */
 export const MAX_SUBAGENT_TEXT_CHARS = 20_000;
+/** Max shell mistakes one session carries, and the chars of each one's shape and of its error and command. */
+export const MAX_SHELL_MISTAKES = 5;
+export const MAX_SHELL_MISTAKE_SHAPE_CHARS = 80;
+export const MAX_SHELL_MISTAKE_EVIDENCE_CHARS = 160;
 
 // Room kept for the marker: "\n…[truncated N chars by membral]" is under 50 chars for any N < 1e9.
 const MARKER_RESERVE = 64;

@@ -37,18 +37,29 @@ describe("memory_search_scored latest definition (migration 121)", () => {
     expect(sql).toMatch(/return query\n {2}with terms as \(/);
   });
 
+  // `create or replace` drops settings the new definition leaves out, so 133's must be repeated.
+  it("keeps 133's work_mem", () => {
+    expect(sql).toMatch(/^set work_mem = '16MB'$/m);
+  });
+
   // Migration 128 changes exactly one thing: the code_sessions join becomes a `limit 1` lateral lookup (nested loop
-  // over every session -> primary-key probe, 150 ms -> 60 ms on a 3.7k-row project). Anything else must match 118.
+  // over every session -> primary-key probe, 150 ms -> 60 ms on a 3.7k-row project). 144 adds the
+  // scripted-run filter. Anything else must match 118.
   const JOIN_118 =
     "    left join public.code_sessions cs\n      on cs.id = m.code_session_id and cs.user_id = p_user_id\n";
   const JOIN_128 =
     "    left join lateral (\n      select c.started_at\n      from public.code_sessions c\n      where c.id = m.code_session_id and c.user_id = p_user_id\n      limit 1\n    ) cs on true\n";
 
-  it("keeps 118's query unchanged except the session lookup (128)", () => {
+  const JOIN_144 = JOIN_128.replace("select c.started_at\n", "select c.started_at, c.scripted\n");
+  const PROJECT_FILTER = "      and (p_code_project_id is null or m.code_project_id = p_code_project_id)\n";
+  const SCRIPTED_FILTER = "      and (p_code_project_id is not null or cs.scripted is not true)\n";
+
+  it("keeps 118's query unchanged except the session lookup (128) and the scripted filter (144)", () => {
     const v118 = readFileSync(join(MIGRATIONS, "118_embedding_model_family.sql"), "utf8");
     const base = queryBody(v118);
     expect(base).toContain(JOIN_118);
-    const expected = latest.startsWith("128_") ? base.replace(JOIN_118, JOIN_128) : base;
+    expect(base).toContain(PROJECT_FILTER);
+    const expected = base.replace(JOIN_118, JOIN_144).replace(PROJECT_FILTER, PROJECT_FILTER + SCRIPTED_FILTER);
     expect(queryBody(sql)).toBe(expected);
   });
 

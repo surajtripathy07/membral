@@ -30,7 +30,7 @@ const TURNS = [
 ];
 
 function seed(db: FakeSupabase, id: string, startedAt: string | null, hash: string, withTurns = true) {
-  db.getRows("code_sessions").push({ id, user_id: USER, code_project_id: "p", content_hash: hash, started_at: startedAt });
+  db.getRows("code_sessions").push({ id, user_id: USER, code_project_id: "p", content_hash: hash, started_at: startedAt, scripted: false });
   if (withTurns)
     for (const t of TURNS)
       db.getRows("code_session_turns").push({

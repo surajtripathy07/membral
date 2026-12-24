@@ -120,14 +120,16 @@ when it differs from the cloud registry and regenerates it with
 `membral install-session-hook [--api-url <url>] [--settings <path>]
 [--remove]`. Installs (or, with `--remove`, uninstalls) the SessionEnd
 hook (`session-end-hook`, above), the SessionStart hook (`preamble`,
-above) and the UserPromptSubmit hook (`prompt-hook`, above) into
-`~/.claude/settings.json`, via `configure.ts`'s shared
+above) and the Stop hook (`session-end-hook --stop`) in
+`~/.claude/settings.json`, plus the UserPromptSubmit hook (`prompt-hook`,
+above) only when `membral setup --prompt-recall` turned it on (otherwise it
+removes that hook), via `configure.ts`'s shared
 `configureCommandHook` helper. Idempotent for each hook independently —
 `membral setup` calls this itself (Step 6) for every machine with Claude
 Code detected (2026-09-12 refocus goal, W4/D5, so PRODUCT.md's "sessions
 are captured at session end" is actually true after setup runs; the
 SessionStart half is P4 of the memory-on-prod-new-user goal); run it
-directly only to reinstall by hand or to `--remove` both hooks. Argv is
+directly only to reinstall by hand or to `--remove` the hooks. Argv is
 not baked anywhere; it's typed directly by whoever runs it.
 
 The hook commands carry no `--api-url`: the URL resolves at run time

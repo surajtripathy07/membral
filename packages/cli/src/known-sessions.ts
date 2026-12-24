@@ -16,9 +16,17 @@
 // env-key -> credentials.json fallback already ran inside the policy client
 // (endpoint "known": 30 s, no network/5xx retry, 3 tries on 429 with the
 // rule-4 wait).
-import { KNOWN_SESSIONS_MAX_BATCH, knownSessionProbe, type RawCodeSession } from "@membral/core";
+import {
+  KNOWN_SESSIONS_MAX_BATCH,
+  type KnownSessionProbe,
+  knownSessionProbe,
+  type RawCodeSession,
+} from "@membral/core";
 import { createUploadClient, UploadAuthError, type UploadConfig } from "./code-session-upload.js";
 import type { ApiClient } from "./lib/api-client.js";
+
+// The route refuses a body over 1 MiB, and a refused check makes the caller upload everything.
+const MAX_CHUNK_BYTES = 768 * 1024;
 
 export class KnownSessionsUnavailableError extends Error {
   constructor(message: string) {
@@ -34,7 +42,8 @@ export interface KnownSessionsDeps {
 
 /**
  * Returns the subset of `sessions` the server already has with the same
- * turn count and end time, queried in chunks of KNOWN_SESSIONS_MAX_BATCH.
+ * turn count and end time, queried in chunks of KNOWN_SESSIONS_MAX_BATCH
+ * probes or MAX_CHUNK_BYTES, whichever fills first.
  */
 export async function fetchKnownSessions(
   config: UploadConfig,
@@ -44,21 +53,45 @@ export async function fetchKnownSessions(
 ): Promise<Set<RawCodeSession>> {
   const api = client ?? createUploadClient(config, deps.sleep ? { sleep: deps.sleep } : {});
   const known = new Set<RawCodeSession>();
-  for (let start = 0; start < sessions.length; start += KNOWN_SESSIONS_MAX_BATCH) {
-    const chunk = sessions.slice(start, start + KNOWN_SESSIONS_MAX_BATCH);
-    const indexes = await postChunk(api, chunk);
+  for (const chunk of splitChunks(sessions)) {
+    const indexes = await postChunk(
+      api,
+      chunk.map((entry) => entry.probe),
+    );
     for (const index of indexes) {
-      const session = chunk[index];
-      if (session) known.add(session);
+      const entry = chunk[index];
+      if (entry) known.add(entry.session);
     }
   }
   return known;
 }
 
-async function postChunk(api: ApiClient, chunk: RawCodeSession[]): Promise<number[]> {
-  const result = await api.call<{ known?: unknown } | null>("known", {
-    json: { sessions: chunk.map(knownSessionProbe) },
-  });
+interface ChunkEntry {
+  session: RawCodeSession;
+  probe: KnownSessionProbe;
+}
+
+function splitChunks(sessions: RawCodeSession[]): ChunkEntry[][] {
+  const chunks: ChunkEntry[][] = [];
+  let current: ChunkEntry[] = [];
+  let bytes = 0;
+  for (const session of sessions) {
+    const probe = knownSessionProbe(session);
+    const size = Buffer.byteLength(JSON.stringify(probe)) + 1;
+    if (current.length > 0 && (current.length === KNOWN_SESSIONS_MAX_BATCH || bytes + size > MAX_CHUNK_BYTES)) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push({ session, probe });
+    bytes += size;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+async function postChunk(api: ApiClient, chunk: KnownSessionProbe[]): Promise<number[]> {
+  const result = await api.call<{ known?: unknown } | null>("known", { json: { sessions: chunk } });
   if (!result.ok) {
     switch (result.kind) {
       case "auth":
