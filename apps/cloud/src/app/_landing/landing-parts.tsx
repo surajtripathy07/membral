@@ -1,16 +1,20 @@
+import type { ReactNode } from "react";
 import { isLocalRuntime } from "@/lib/env";
 import { CaptionText } from "./caption-text";
 import {
   CHATS,
   CLOSING,
+  COST_FIG,
   FAQ,
   FOOTER,
   HANDOFF,
   HARNESS_LINKS,
   HERO,
   NAV,
+  NOTE_FIG,
   OUTAGE_FIG,
   RECORD_FIG,
+  REPLAY,
   REPO_URL,
   START,
   STORE_FIG,
@@ -18,8 +22,7 @@ import {
 } from "./content";
 
 // Server-rendered parts of the signed-out landing (page.tsx assembles them). Copy lives in content.ts. The
-// figure numbers come from CSS counters in document order: the replay is Fig. 1, then OutageFig, StoreFig and
-// RecordFig. The /proof links are the two figure captions only (the nav and footer sit outside <main>).
+// figure numbers come from CSS counters in document order (page.tsx lists them); FAQ names the replay as Fig. 4. The /proof links are the two figure captions only (the nav and footer sit outside <main>).
 
 export function Nav() {
   return (
@@ -53,6 +56,89 @@ export function HeroCopy({ headline }: { headline: string }) {
       <h1>{headline}</h1>
       <p className="sub">{HERO.sub}</p>
     </div>
+  );
+}
+
+// A still in the replay's terminal style: the note, the user's one line, and the start of the answer.
+export function NoteFig() {
+  return (
+    <figure className="fig plate-fig" aria-labelledby="note-cap">
+      <div className="figbar">
+        <span className="lbl">
+          [ <span className="figno" /> · {NOTE_FIG.kicker} ]
+        </span>
+      </div>
+      <div className="plate still">
+        <div className="blk added">
+          <p className="dim">{NOTE_FIG.noteLabel}</p>
+          {NOTE_FIG.note.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+        <div className="blk">
+          <div className="user">
+            <span className="chev">❯</span>
+            <span>{NOTE_FIG.prompt}</span>
+          </div>
+        </div>
+        <div className="msg final">
+          <span className="gl">
+            <i className="dot" />
+          </span>
+          <div className="tx">
+            <span className="lead">{NOTE_FIG.answer}</span>
+          </div>
+        </div>
+      </div>
+      <figcaption id="note-cap">{NOTE_FIG.caption}</figcaption>
+    </figure>
+  );
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+export function CostFig() {
+  const max = Math.max(...COST_FIG.rows.map((r) => r.cost));
+  return (
+    <section className="sec" aria-labelledby="cost-h">
+      <div className="wrap">
+        <figure className="fig">
+          <span className="lbl">
+            [ <span className="figno" /> · {COST_FIG.kicker} ]
+          </span>
+          <h2 id="cost-h">{COST_FIG.heading}</h2>
+          <p>{COST_FIG.body}</p>
+          <ul className="strip costs">
+            {COST_FIG.rows.map((r) => (
+              <li key={r.label} className={r.ours ? "srow ours" : "srow"}>
+                <span className="who">{r.label}</span>
+                <span className="track" aria-hidden="true">
+                  <i style={{ width: `${(r.cost / max) * 100}%` }} />
+                </span>
+                <span className="num">{usd(r.cost)}</span>
+              </li>
+            ))}
+          </ul>
+          <figcaption>
+            <CaptionText text={COST_FIG.caption.trimEnd()} /> <a href={COST_FIG.href}>{COST_FIG.captionLink}</a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+  );
+}
+
+export function Recall({ children }: { children: ReactNode }) {
+  return (
+    <section className="sec" aria-labelledby="recall-h">
+      <div className="wrap twocol">
+        <div>
+          <h2 id="recall-h">{REPLAY.heading}</h2>
+          <p>{REPLAY.body}</p>
+        </div>
+        {children}
+      </div>
+    </section>
   );
 }
 

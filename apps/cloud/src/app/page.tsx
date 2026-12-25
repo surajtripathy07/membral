@@ -1,19 +1,21 @@
 import { redirect } from "next/navigation";
 import { isStaticSite } from "@/lib/env";
-import { quickStartCommand } from "@/lib/install-command";
 import { createClient } from "@/lib/supabase/server";
-import { HEADLINE, NAV } from "./_landing/content";
+import { HEADLINE, HERO, NAV } from "./_landing/content";
 import { landingFontClass } from "./_landing/fonts";
 import { InstallBlock } from "./_landing/install-block";
 import {
   Chats,
   Closing,
+  CostFig,
   Faq,
   Footer,
   Handoff,
   HeroCopy,
   Nav,
+  NoteFig,
   OutageFig,
+  Recall,
   RecordFig,
   Start,
   StoreFig,
@@ -23,11 +25,10 @@ import { Replay } from "./_landing/replay";
 import { ScrollFx } from "./_landing/scroll-fx";
 
 // Signed-out landing, "the logbook that outlives the tool": a field-manual page of numbered figures.
-// Fig. 1 replays a recorded Claude Code session (replay.tsx), Fig. 2 is the session-start note (what agents use most),
-// Fig. 3 the hand-recounted outage result, Fig. 4 the one-store schematic with its measured row, Fig. 5 one real record,
-// Fig. 6 chats. Then the
-// start steps (mirroring README "Run it locally"), questions, teams, and the closing tagline.
-// No money, speed-up or percentage figures in the copy. Every string lives in _landing/content.ts (a draft
+// Fig. 1 is a real handoff, Fig. 2 what a restart costs, Fig. 3 how the note is made, Fig. 4 a recorded Claude Code
+// session replayed (replay.tsx), Fig. 5 the hand-recounted outage result, Fig. 6 the one-store schematic with its
+// measured row, Fig. 7 one real record, Fig. 8 chats. Then the start steps (mirroring README "Run it locally"), questions, teams, and the closing tagline.
+// Every string lives in _landing/content.ts (a draft
 // awaiting the owner's approval); the markup is in _landing/landing-parts.tsx. The landing is light-only and
 // scoped under .landing in globals.css; it adds no token to :root. The tagline below must stay verbatim
 // (scripts/check-thesis.sh); it is the closing band, so no section repeats the headline.
@@ -52,8 +53,6 @@ export default async function Home() {
     }
   }
 
-  const install = quickStartCommand();
-
   return (
     <div className={`landing ${landingFontClass}`}>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed one-line script, no input */}
@@ -68,11 +67,15 @@ export default async function Home() {
             <HeroCopy headline={HEADLINE} />
             {/* before the plate in source order so the install command is in the first screen on a phone; the
                 two-column grid at 1024px places each by area, so the desktop layout does not follow this order */}
-            <InstallBlock command={install} />
-            <Replay />
+            <InstallBlock command={HERO.command} />
+            <NoteFig />
           </div>
         </div>
+        <CostFig />
         <Handoff />
+        <Recall>
+          <Replay />
+        </Recall>
         <OutageFig />
         <StoreFig />
         <RecordFig />

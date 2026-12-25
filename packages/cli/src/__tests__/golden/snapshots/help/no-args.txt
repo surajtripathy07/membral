@@ -19,6 +19,7 @@ Commands
   local      Run the whole server on this machine with Docker
   up         Run the whole server on this machine, no Docker (down, logs)
   profile    Build your public AI profile page from local logs (no account)
+  note       Hand your last sessions to the next one, from local logs (no account)
   help       Print this help, a command's help, or --all for hook internals
 
 Flags

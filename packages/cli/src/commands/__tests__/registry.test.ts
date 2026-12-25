@@ -32,6 +32,7 @@ vi.mock("../../memory-kick.js", () => ({ kickMemoryExtraction: vi.fn() }));
 vi.mock("../../import-session.js", () => ({ importSession: vi.fn() }));
 vi.mock("../../session-end-hook.js", () => ({ sessionEndHook: vi.fn() }));
 vi.mock("../../preamble-hook.js", () => ({ preambleHook: vi.fn() }));
+vi.mock("../../codex-setup.js", () => ({}));
 vi.mock("../../install-session-hook.js", () => ({ installSessionHook: vi.fn() }));
 vi.mock("../../up-command.js", () => ({
   upCommand: vi.fn(),
@@ -92,6 +93,7 @@ const EXPECTED_ORDER = [
   "install-session-hook",
   "dogfood",
   "profile",
+  "note",
   "help",
 ];
 

@@ -31,6 +31,11 @@
 // NOTHING (Claude Code just starts with no injected context) and stays
 // silent on stderr unless MEMBRAL_DEBUG=1.
 //
+// LOCAL NOTE (Claude Code format only, which Codex shares): a session that
+// starts fresh gets the note built from this machine's own session logs
+// (local-note.ts) whenever the server has no handoff for it: no account, no
+// server, a failed call, or a server with nothing stored yet.
+//
 // SELF-RECALL (Claude Code format only): when SessionStart's `source` is
 // `compact` or `resume`, the session is being continued, so the hook adds
 // `self=<source>` and the route also returns `self_lines`: "This session so
@@ -55,6 +60,7 @@ import { dirname, join } from "node:path";
 import { createUploadClient, resolveUploadConfig } from "./code-session-upload.js";
 import { resolveGitBranch, resolveGitRemote } from "./git-remote.js";
 import type { ApiClient } from "./lib/api-client.js";
+import { readLocalNote } from "./local-note.js";
 import { resetInjectedIds } from "./prompt-recall-state.js";
 import { isQuestionnaireRun } from "./questionnaire.js";
 
@@ -396,8 +402,14 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
   // ~/.membral/credentials.json > default URL, no default key) — see
   // credentials.ts's header comment (issue #136).
   const config = resolveUploadConfig({ apiUrl: opts.apiUrl, apiKey: opts.apiKey });
+  const hookLogPath = opts.hookLogPath ?? join(homedir(), ".membral", "hook.log");
+  const serveLocalNote = async (): Promise<void> => {
+    const note = await localNoteFor(input, opts.format);
+    if (note) writeContext(note, opts.format, hookLogPath, true);
+  };
   if (!config.apiKey) {
-    debug("no API key available — skipping");
+    debug("no API key available — trying the local note");
+    await serveLocalNote();
     return;
   }
 
@@ -467,7 +479,6 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
     return;
   }
   const deadline = Date.now() + timeoutMs;
-  const hookLogPath = opts.hookLogPath ?? join(homedir(), ".membral", "hook.log");
   // agy: claim the conversation's marker BEFORE the call so concurrent PreInvocations race safely.
   const agyDir = opts.agyStateDir ?? join(homedir(), ".membral", "hook-state", "agy");
   let claimed = false;
@@ -497,6 +508,7 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
       if (!result.ok) {
         debug(`preamble request failed (${result.kind}${"status" in result ? ` ${result.status}` : ""}) — skipping`);
         if (selfSource) appendPreambleHookLog(hookLogPath, `preamble: self-recall ${selfSource} failed ${result.kind}`);
+        await serveLocalNote();
         return;
       }
       const body = result.data;
@@ -507,9 +519,14 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
           selfLines.length > 0 ? `served ${selfLines.length} lines` : /^[a-z_]{1,40}$/.test(skipped) ? skipped : "none";
         appendPreambleHookLog(hookLogPath, `preamble: self-recall ${selfSource} ${outcome} in ${ms} ms`);
       }
-      const handoff = isPreambleResponse(body) ? handoffText(body) : null;
-      if (!isPreambleResponse(body) || (body.lines.length === 0 && selfLines.length === 0 && !handoff)) {
-        debug("response failed validation — skipping");
+      if (!isPreambleResponse(body)) {
+        debug("response failed validation — trying the local note");
+        await serveLocalNote();
+        return;
+      }
+      const handoff = handoffText(body) ?? (await localNoteFor(input, opts.format));
+      if (body.lines.length === 0 && selfLines.length === 0 && !handoff) {
+        debug("nothing to serve — skipping");
         return;
       }
 
@@ -519,16 +536,8 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
       // On resume/compact the handoff note is this session's own summary: it covers the self-recall records, so those
       // lines are dropped. On a fresh start it is the previous session's note and there are no self lines.
       const context = fitContextBudget(handoff, lines, handoff ? [] : selfLines);
-      // What session start costs the agent, so it can be checked in hook.log: about 4 chars a token.
-      appendPreambleHookLog(
-        hookLogPath,
-        `preamble: injected ${context.length} chars (~${Math.ceil(context.length / 4)} tokens)${handoff ? " with handoff" : ""}`,
-      );
-      if (opts.format === "text") {
-        process.stdout.write(`${context}\n`);
-        return;
-      }
-      process.stdout.write(`${JSON.stringify(buildHookOutput(context, opts.format))}\n`);
+      writeContext(context, opts.format, hookLogPath, handoff !== null);
+      if (opts.format === "text") return;
       served = true;
       if (claimed && agyConversationId) markAgyServed(agyDir, agyConversationId);
     }
@@ -536,6 +545,36 @@ async function preambleHookInner(opts: PreambleHookOptions): Promise<void> {
     // A call that served nothing (failure, empty body, throw) must not suppress later retries.
     if (claimed && !served && agyConversationId) releaseAgyMarker(agyDir, agyConversationId);
   }
+}
+
+/** The note from this machine's logs, for a session that starts fresh; null for any other start, or when there is none. */
+async function localNoteFor(
+  input: SessionStartHookInput,
+  format: PreambleHookFormat = "claude-code",
+): Promise<string | null> {
+  // A resumed or compacted session still holds its own conversation.
+  const startsFresh = input.source === undefined || input.source === "startup" || input.source === "clear";
+  if (format !== "claude-code" || !startsFresh || !input.cwd) return null;
+  try {
+    return (await readLocalNote({ cwd: input.cwd, currentSessionId: input.session_id }))?.text ?? null;
+  } catch (err) {
+    debug(`local note failed: ${errMessage(err)}`);
+    return null;
+  }
+}
+
+function writeContext(
+  context: string,
+  format: PreambleHookFormat | undefined,
+  hookLogPath: string,
+  hasHandoff: boolean,
+): void {
+  // What session start costs the agent, so it can be checked in hook.log: about 4 chars a token.
+  appendPreambleHookLog(
+    hookLogPath,
+    `preamble: injected ${context.length} chars (~${Math.ceil(context.length / 4)} tokens)${hasHandoff ? " with handoff" : ""}`,
+  );
+  process.stdout.write(format === "text" ? `${context}\n` : `${JSON.stringify(buildHookOutput(context, format))}\n`);
 }
 
 /** The response's `handoff_text`: a non-blank string, capped at MAX_HANDOFF_TEXT_CHARS; null when absent or not a string. */

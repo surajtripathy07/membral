@@ -14,6 +14,7 @@ import {
   mergeAgentsMd,
   mergeCodexConfigToml,
   mergeCodexHooksJson,
+  removeFromCodexHooksJson,
   setupCodex,
 } from "../codex-setup.js";
 import type { CliInvocation } from "../configure.js";
@@ -300,6 +301,33 @@ describe("Codex hooks.json SessionStart", () => {
     const r = await run();
     expect(r.hooks.outcome).toBe("skipped");
     expect(await read("hooks.json")).toBe("{nope");
+  });
+});
+
+describe("removeFromCodexHooksJson", () => {
+  const group = (...commands: string[]) => ({ hooks: commands.map((command) => ({ type: "command", command })) });
+  const OURS = `${CLI.argv.map((a) => `"${a}"`).join(" ")} preamble --hook`;
+  const remove = (...groups: unknown[]) => {
+    const r = removeFromCodexHooksJson(JSON.stringify({ hooks: { SessionStart: groups } }), CLI);
+    if (!r.ok) throw new Error(r.reason);
+    return { start: r.text === undefined ? undefined : JSON.parse(r.text).hooks.SessionStart, warning: r.warning };
+  };
+
+  it("keeps another tool's group in its place, because Codex trusts hooks by position", () => {
+    const { start, warning } = remove(group(OURS), group("echo other"));
+    expect(start).toEqual([group(), group("echo other")]);
+    expect(warning).toBeUndefined();
+  });
+
+  it("warns when a hook after ours in the same group has to move", () => {
+    const { start, warning } = remove(group(OURS, "echo other"));
+    expect(start).toEqual([group("echo other")]);
+    expect(warning).toContain("trust");
+  });
+
+  it("changes nothing when Membral has no hook there, and refuses a file it can't parse", () => {
+    expect(remove(group("echo other")).start).toBeUndefined();
+    expect(removeFromCodexHooksJson("{ nope", CLI)).toEqual({ ok: false, reason: "not valid JSON" });
   });
 });
 

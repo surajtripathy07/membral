@@ -30,6 +30,7 @@ import {
   type UploadFlags,
   uploadBatch,
 } from "./code-session-upload.js";
+import { defaultCodexHome, defaultCopilotHome } from "./detect.js";
 import { createGitRemoteCache, resolveGitRemote } from "./git-remote.js";
 import type { HarnessId } from "./harness-scan.js";
 import { readHookOutcomes, withHookOutcomes } from "./hook-outcomes.js";
@@ -59,18 +60,10 @@ import { isProjectEnabled, loadSyncAllowlist } from "./sync-allowlist.js";
  */
 export const DEFAULT_IMPORT_SOURCES: readonly string[] = Object.keys(PARSERS);
 
+export { defaultCodexHome, defaultCopilotHome };
+
 export const DEFAULT_ROOT = join(homedir(), ".claude", "projects");
 const DEFAULT_OPENCODE_ROOT = join(homedir(), ".local", "share", "opencode");
-
-/** Copilot CLI's home: `$COPILOT_HOME` replaces the whole `~/.copilot` root (sessions live under `session-state/`). */
-export function defaultCopilotHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.COPILOT_HOME || join(homedir(), ".copilot");
-}
-
-/** Codex's home: `$CODEX_HOME` replaces the whole `~/.codex` root (rollouts live under `sessions/`). */
-export function defaultCodexHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.CODEX_HOME || join(homedir(), ".codex");
-}
 
 /**
  * Every harness is optional (a machine may run only one): a missing DEFAULT root means

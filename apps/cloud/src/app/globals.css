@@ -305,6 +305,11 @@
 
   /* terminal plate: the only dark object */
   & .plate { --fs: 12px; background: var(--t-bg); color: var(--t-fg); font: 400 var(--fs) / 1.4 var(--l-mono); font-variant-ligatures: none; letter-spacing: 0; padding: 8px 8px 6px; --rows: 12; height: calc(var(--fs) * 1.4 * (var(--rows) + 5) + 16px); display: flex; flex-direction: column; border: 1px solid var(--l-ink); }
+  & .plate.still { height: auto; min-height: 0; padding-bottom: 12px; }
+  & .plate.still .blk { white-space: normal; }
+  & .added { margin-bottom: 1.4em; padding: 0 0 0 1.5ch; border-left: 2px solid var(--l-accent); }
+  & .added p { margin: 0 0 0.7em; }
+  & .added p:last-child { margin: 0; }
   & .out { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #555 transparent; overscroll-behavior: contain; }
   & .out::-webkit-scrollbar { width: 6px; }
   & .out::-webkit-scrollbar-thumb { background: #555; }
@@ -388,6 +393,8 @@
   & .sec { border-top: 1px solid var(--l-ink); padding: 30px 0 40px; }
   & .sec h2 { margin: 10px 0 14px; font: 500 clamp(1.6rem, 1.1rem + 1.8vw, 2.6rem) / 1.12 var(--l-serif); font-variation-settings: "opsz" 48; letter-spacing: -0.012em; text-wrap: balance; max-width: 22em; }
   & .sec p { margin: 0 0 14px; max-width: 38em; color: var(--l-ink2); text-wrap: pretty; }
+  & .sec .final p { margin: 0 0 1.4em; max-width: none; color: inherit; text-wrap: wrap; }
+  & .sec .final p:last-child { margin-bottom: 0; }
   & .strip { border: 1px solid var(--l-ink); background: rgba(255, 255, 255, 0.45); padding: 18px 14px 14px; }
   & .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 6px 0 14px; }
   & .srow .who { grid-column: 1 / -1; font: 500 13px/1.2 var(--l-mono); color: var(--l-ink); }
@@ -395,6 +402,10 @@
   & .sq li { width: 36px; height: 36px; border: 1.5px solid var(--l-ink); position: relative; }
   & .sq li.f { background: var(--l-accent); border-color: var(--l-accent); }
   & .sq li.f::after { content: ""; position: absolute; left: 11px; top: 6px; width: 9px; height: 16px; border: solid var(--l-paper); border-width: 0 2.5px 2.5px 0; transform: rotate(40deg); }
+  & .costs { margin: 0; list-style: none; }
+  & .costs .track { display: block; height: 16px; border-left: 1px solid var(--l-ink); }
+  & .costs .track i { display: block; height: 100%; background: var(--l-rule); }
+  & .costs .ours .track i { background: var(--l-accent); }
   & .srow .num { font: 500 22px/1 var(--l-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
   /* schematic */

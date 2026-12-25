@@ -74,8 +74,46 @@ that text at session start. **Argv is baked into `~/.claude/settings.json`**
 by `install-session-hook` (`packages/cli/src/configure.ts`,
 `PREAMBLE_HOOK_MARKER = "@membral/cli preamble --hook"`), the same way
 `session-end-hook`'s marker is — a rename here breaks an already-installed
-hook the same way. On ANY failure (no credentials, network error, non-2xx,
-invalid JSON) it prints nothing and exits 0 — never blocks session start.
+hook the same way. It never blocks session start and always exits 0.
+
+A new session (`source` `startup` or `clear`, or none given) in the Claude
+Code output format, which Codex shares, gets the local note (`note`, below)
+in the handoff's place when there are no credentials, the request fails, or
+the server sends no handoff. A handoff from the server is used instead of
+the local note. In every other case a failure prints nothing.
+
+## `note`
+
+`membral note [<session id> | --list | --on | --ask | --off]`
+(`src/commands/note.ts`). Prints the handoff note for the current
+directory's repo, built by `src/local-note.ts` from the agents' own session
+logs with `buildStartNote` (`@membral/core`). No credentials, server or model
+call; `local-note.test.ts` walks the import graph to keep the network and
+auth modules out. With no session to report it prints a message and exits 1.
+
+`--list` prints up to 10 sessions from the last 30 days, and an id (or the
+start of one) prints the note for that session. When an agent runs the
+command, `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` leaves its own session
+out of the list.
+
+The note leaves out sessions from a project switched off in
+`~/.membral/sync.json`, by hook or in a terminal. Naming a session's id still
+prints it.
+
+The three modes change two things, in Claude Code and Codex, whichever are
+installed:
+
+| Mode    | SessionStart hook (`preamble --hook`) | Skill `membral-note` |
+| ------- | ------------------------------------- | -------------------- |
+| `--on`  | added                                 | added                |
+| `--ask` | removed                               | added                |
+| `--off` | removed                               | removed              |
+
+The hook is the entry `membral setup` installs, so `--ask` and `--off` also
+turn off the preamble that setup added. The skill (`src/note-skill.ts`) is a
+`SKILL.md` that has the agent list the sessions, ask which one, and print its
+note. It goes in `~/.claude/skills` and `~/.agents/skills`, only the user can
+start it, and a skill of that name without our marker line is left alone.
 
 ## `prompt-hook`
 

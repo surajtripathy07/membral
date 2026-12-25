@@ -19,6 +19,14 @@ Put one extraction model choice in `~/.membral/local/.env` before `up`; see the 
 - `npx membral local up` starts the local stack and prints a sign-in URL, password and API key (treat as secret).
 - `npx membral local status` checks it.
 - `npx membral mcp` runs the MCP server over stdio for clients that need it.
+- `npx membral note` prints the handoff note a new session in this directory starts from: what the last sessions in
+  the repo were asked, which files they changed and how they ended. It reads the logs Claude Code, Codex, Copilot CLI
+  and opencode already keep, with no account, server or model call.
+  - `--on` gives the note to every new Claude Code and Codex session by itself.
+  - `--ask` adds nothing by itself. You type `/membral-note` in Claude Code, or `$membral-note` in Codex, and pick the
+    session to carry on from. `--on` adds this command too.
+  - `--off` stops both.
+  - Projects you switched off in `~/.membral/sync.json` are left out, unless you pick a session from one yourself.
 - `npx membral profile` builds your AI profile page (`~/.membral/profile/index.html`) from your local
   Claude Code and opencode logs, with `card.png` and `story.png` beside it to post. It needs no account or
   setup, and nothing leaves the machine. `--year 2026` limits it to one calendar year. By default it leaves
