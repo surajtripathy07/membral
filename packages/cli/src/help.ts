@@ -24,6 +24,7 @@ export const PUBLIC_COMMANDS = [
   "down",
   "logs",
   "profile",
+  "note",
   "help",
 ] as const;
 
@@ -67,6 +68,7 @@ Commands
   local      Run the whole server on this machine with Docker
   up         Run the whole server on this machine, no Docker (down, logs)
   profile    Build your public AI profile page from local logs (no account)
+  note       Hand your last sessions to the next one, from local logs (no account)
   help       Print this help, a command's help, or --all for hook internals
 
 Flags
@@ -295,8 +297,8 @@ Not for interactive use — this is the command install-session-hook wires
 into Claude Code's SessionStart hook. Reads the hook's JSON off stdin,
 fetches the memory preamble for the session's repo/branch, and prints it as
 SessionStart additionalContext. Never exits non-zero, never blocks, never
-prints anything on any failure (no credentials, network error, bad
-response).
+prints an error. When the server has no handoff for a new session (or none
+is set up), it prints the note \`membral note\` shows.
 
 Flags
   --format copilot   Read Copilot CLI's sessionStart input and print
@@ -523,6 +525,39 @@ Flags
                      is there (wl-copy or xclip on Linux), but not with
                      --json, when output is piped, in CI or over SSH
   --json             Also print profile.json to stdout`,
+
+  note: `Usage
+  membral note [<session id> | --list | --on | --ask | --off]
+
+Print the handoff note a new session in this directory starts from: what
+the last sessions in this repo were asked, which files they changed, their
+commits and pull requests, and how each one ended. It is read from the logs
+Claude Code, Codex, Copilot CLI and opencode already keep on this machine,
+with no account, server or model call.
+
+It covers up to 3 sessions from the last 14 days and stays under 6,000
+characters. Sessions a program ran (claude -p, codex exec) are left out.
+
+Pick one session instead
+  --list        Show this repo's sessions from the last 30 days, newest
+                first, up to 10, each with its id
+  <session id>  Print the note for that session only. The first few
+                characters of the id are enough
+
+Choose what Claude Code and Codex do with it
+  --on          Give the note to every new session by itself. Codex asks you
+                to trust the hook once. If a Membral server is set up and has
+                its own handoff for the repo, that one is used
+  --ask         Add nothing by itself. You pick a session when you want one
+  --off         Neither
+
+With --on and --ask, type /membral-note in Claude Code or $membral-note in
+Codex to pick an earlier session from inside a session. --ask and --off
+remove the session-start hook that membral setup also uses.
+
+An agent sends a note it is given to its own model provider, like the rest of
+the conversation. So a Claude Code session's note reaches OpenAI if you start
+Codex with it.`,
 
   help: `Usage
   membral help [<command>] [--all]

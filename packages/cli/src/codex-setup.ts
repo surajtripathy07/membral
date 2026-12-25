@@ -457,6 +457,25 @@ export function isMembralPreambleHandler(h: unknown, invocation: CliInvocation):
   return cmd.includes("preamble --hook") && (cmd.includes(quoteInvocation(invocation)) || /membral/i.test(cmd));
 }
 
+type CodexHooksFile = { root: Record<string, unknown>; hooks: Record<string, unknown>; groups: CodexMatcherGroup[] };
+
+function readCodexHooksJson(existing: string): CodexHooksFile | { reason: string } {
+  let root: unknown;
+  try {
+    root = JSON.parse(existing);
+  } catch {
+    return { reason: "not valid JSON" };
+  }
+  if (!isObject(root)) return { reason: "not a JSON object" };
+  if (root.hooks !== undefined && !isObject(root.hooks)) return { reason: '"hooks" is not an object' };
+  const hooks = (root.hooks as Record<string, unknown> | undefined) ?? {};
+  const start = hooks.SessionStart ?? [];
+  if (!Array.isArray(start) || !start.every((g) => isObject(g) && (g.hooks === undefined || Array.isArray(g.hooks)))) {
+    return { reason: '"hooks.SessionStart" is not a list of matcher groups' };
+  }
+  return { root, hooks, groups: start as CodexMatcherGroup[] };
+}
+
 type HooksMerge = { ok: true; text: string | undefined; warning?: string } | { ok: false; reason: string };
 
 /** Merges our SessionStart group into a hooks.json body; other hooks and events are kept. */
@@ -465,20 +484,9 @@ export function mergeCodexHooksJson(existing: string | undefined, invocation: Cl
   if (existing === undefined || existing.trim() === "") {
     return { ok: true, text: `${JSON.stringify({ hooks: { SessionStart: [ours] } }, null, 2)}\n` };
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(existing);
-  } catch {
-    return { ok: false, reason: "not valid JSON" };
-  }
-  if (!isObject(parsed)) return { ok: false, reason: "not a JSON object" };
-  if (parsed.hooks !== undefined && !isObject(parsed.hooks)) return { ok: false, reason: '"hooks" is not an object' };
-  const hooks = (parsed.hooks as Record<string, unknown> | undefined) ?? {};
-  const start = hooks.SessionStart ?? [];
-  if (!Array.isArray(start) || !start.every((g) => isObject(g) && (g.hooks === undefined || Array.isArray(g.hooks)))) {
-    return { ok: false, reason: '"hooks.SessionStart" is not a list of matcher groups' };
-  }
-  const groups = start as CodexMatcherGroup[];
+  const file = readCodexHooksJson(existing);
+  if ("reason" in file) return { ok: false, reason: file.reason };
+  const { root, hooks, groups } = file;
   const before = JSON.stringify(groups);
 
   // Codex's trust key for a hook is `<file>:session_start:<group>:<handler>`
@@ -521,7 +529,7 @@ export function mergeCodexHooksJson(existing: string | undefined, invocation: Cl
   if (JSON.stringify(next) === before) return { ok: true, text: undefined, warning };
   return {
     ok: true,
-    text: `${JSON.stringify({ ...parsed, hooks: { ...hooks, SessionStart: next } }, null, 2)}\n`,
+    text: `${JSON.stringify({ ...root, hooks: { ...hooks, SessionStart: next } }, null, 2)}\n`,
     warning,
   };
 }
@@ -537,6 +545,53 @@ export async function installCodexHooks(opts: Omit<CodexSetupOptions, "apiUrl">)
   const warning = merged.warning ? { warning: merged.warning } : {};
   if (merged.text === undefined) return { path, outcome: "unchanged", ...warning };
   return { ...(await writeIfChanged(path, existing, merged.text, opts.dryRun)), ...warning };
+}
+
+/** Takes Membral's SessionStart handlers out of a hooks.json body; `text` is undefined when there are none. */
+export function removeFromCodexHooksJson(existing: string, invocation: CliInvocation): HooksMerge {
+  const file = readCodexHooksJson(existing);
+  if ("reason" in file) return { ok: false, reason: file.reason };
+  const { root, hooks, groups } = file;
+  const isOurs = (h: CodexHookHandler) => isMembralPreambleHandler(h, invocation);
+  if (!groups.some((g) => g.hooks?.some(isOurs))) return { ok: true, text: undefined };
+
+  // Codex trusts a hook by its position (see mergeCodexHooksJson), so a group left empty stays while
+  // another group follows it. Only a hook after ours in the same group has to move.
+  let moved = false;
+  const emptied = new Set<number>();
+  const next = groups.map((g, gi) => {
+    if (!g.hooks?.some(isOurs)) return g;
+    const kept = g.hooks.filter((h) => !isOurs(h));
+    if (g.hooks.slice(g.hooks.findIndex(isOurs)).some((h) => !isOurs(h))) moved = true;
+    if (kept.length === 0) emptied.add(gi);
+    return { ...g, hooks: kept };
+  });
+  while (next.length > 0 && emptied.has(next.length - 1)) next.pop();
+
+  const { SessionStart: _start, ...otherEvents } = hooks;
+  const nextHooks = next.length > 0 ? { ...hooks, SessionStart: next } : otherEvents;
+  return {
+    ok: true,
+    text: `${JSON.stringify({ ...root, hooks: nextHooks }, null, 2)}\n`,
+    ...(moved ? { warning: "Codex may ask you to trust your other session-start hooks again (/hooks)." } : {}),
+  };
+}
+
+export async function removeCodexHooks(opts: Omit<CodexSetupOptions, "apiUrl"> = {}): Promise<CodexFileResult> {
+  const path = join(opts.codexHome ?? defaultCodexHome(), "hooks.json");
+  const existing = await readIfExists(path);
+  if (existing === undefined || existing.trim() === "") return { path, outcome: "unchanged" };
+  const removed = removeFromCodexHooksJson(existing, opts.cliInvocation ?? resolveCliInvocation());
+  if (!removed.ok) {
+    return {
+      path,
+      outcome: "skipped",
+      warning: `${path} left untouched (${removed.reason}); remove the hook by hand.`,
+    };
+  }
+  const warning = removed.warning ? { warning: removed.warning } : {};
+  if (removed.text === undefined) return { path, outcome: "unchanged", ...warning };
+  return { ...(await writeIfChanged(path, existing, removed.text, opts.dryRun)), ...warning };
 }
 
 // --- AGENTS.md -------------------------------------------------------------------

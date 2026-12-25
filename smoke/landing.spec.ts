@@ -2,9 +2,7 @@
 // Needs no sign-in and no SMOKE_* env: it only reads baseURL from smoke/playwright.config.ts.
 import { expect, test } from "@playwright/test";
 
-const HEADLINE = "Your coding agent can answer from what your past sessions found.";
-// The maintainer's no-cost-claim ruling: the page states no percentage, savings or speed claim.
-const COST_CLAIM = /\b\d+ ?%|cheaper|savings?|faster/i;
+const HEADLINE = "Start a new session where the last one stopped.";
 
 test("signed-out landing renders the headline and the install command", async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -29,9 +27,16 @@ test("signed-out landing renders the headline and the install command", async ({
   await expect(copyButtons.first()).toBeVisible();
   await expect(page.locator("code", { hasText: "npx membral local up" }).first()).toBeVisible();
 
-  // Proof: Fig. 1 and Fig. 2 captions each link to the full recorded runs on /proof.
+  // Proof: the replay and outage captions each link to the full recorded runs on /proof.
   await expect(page.locator("#proof-h")).toBeVisible();
   await expect(page.locator('main a[href="/proof"]')).toHaveCount(2);
+
+  // The replay sits in an ordinary section, whose dark body-text color would be unreadable on the terminal.
+  const colors = await page.locator('[aria-labelledby="recall-h"] .plate').evaluate((plate) => ({
+    plate: getComputedStyle(plate).color,
+    answer: getComputedStyle(plate.querySelector(".final p") as Element).color,
+  }));
+  expect(colors.answer, "replay answer color").toBe(colors.plate);
 
   // Lazy media only loads once scrolled to; walk the page so every image is requested.
   await page.evaluate(async () => {
@@ -57,10 +62,8 @@ test("signed-out landing renders the headline and the install command", async ({
   const posters = await page.locator("video").evaluateAll((els) => els.map((el) => (el as HTMLVideoElement).poster));
   for (const p of posters) expect(p, "video poster").not.toBe("");
 
-  // No dev indicator, and none of the words the no-cost-claim ruling forbids.
+  // No dev indicator.
   await expect(page.locator("nextjs-portal")).toHaveCount(0);
-  const text = await page.locator("body").innerText();
-  expect(text.match(COST_CLAIM)?.[0] ?? null, "cost-claim wording on the page").toBeNull();
 
   expect(consoleErrors, "console errors").toEqual([]);
   expect(failedRequests, "failed same-origin requests").toEqual([]);

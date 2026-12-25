@@ -162,6 +162,14 @@ export { opencodeParser } from "./sessions/opencode.js";
 export { redactCommandSecrets, redactFileSecrets, redactPii, redactSecrets } from "./sessions/redact.js";
 export type { ImportableHarnessId } from "./sessions/registry.js";
 export { HARNESS_IDS, PARSERS } from "./sessions/registry.js";
+export type { StartNoteOptions } from "./sessions/start-note.js";
+export {
+  buildStartNote,
+  describeSession,
+  hasStartNoteContent,
+  MAX_START_NOTE_CHARS,
+  MAX_START_NOTE_SESSIONS,
+} from "./sessions/start-note.js";
 export type {
   CodeSessionParser,
   HookOutcomeSummary,

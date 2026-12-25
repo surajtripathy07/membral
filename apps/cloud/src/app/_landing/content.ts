@@ -1,15 +1,18 @@
 // Landing copy. Every factual sentence here traces to a file in this repo; the
 // SOURCES block below lists each one. Change a sentence only together with the
-// source it cites. The page states no money, speed-up or percentage figure of any kind
-// (maintainer ruling 2026-10-10; goal docs/goals/2026-10-10_landing-readme-value-conveyance_goal.md).
+// source it cites. Cost figures are allowed when they were measured and docs/RESTART-COST.md states them
+// (maintainer ruling 2026-12-24, replacing the no-money rule of 2026-10-10); sections.test.tsx checks each one.
 // The page cites as reader-openable sources only public paths (scripts/public-tree/build-public-tree.sh drops
 // docs/design, docs/goals, docs/DECISIONS.md, docs/PRODUCT.md); a private path appears only inside an agent's own
 // verbatim words.
 //
 // SOURCES (sentence -> file)
 // Hero
-// - HEADLINE: the tagline's key words (docs/PRODUCT.md "Tagline", README.md line 3), shortened; the same short
-//   form is the description of packages/cli and apps/cloud (package.json).
+// - HEADLINE, HERO.sub, NOTE_FIG, COST_FIG, HANDOFF, FAQ "Why not just resume" and "Can I choose": README.md "Start a new
+//   session where the last one stopped" and docs/RESTART-COST.md. How the note is made: packages/core/src/sessions/
+//   start-note.ts (three sessions, 6,000 characters, the check-git warning); the commands: packages/cli/src/help.ts "note".
+// - NOTE_FIG: the note and the first line of the final answer from the first day's run of the task "attrs: field name
+//   checks" in docs/RESTART-COST.md, verbatim. Cuts are marked […].
 // - HERO_FOR: defines "session" in plain words; the agents setup connects (README.md "Harnesses";
 //   packages/core/src/sessions/registry.ts:15-26).
 // - HERO_EXCHANGE roles: "Added the 504 retry" = the without answer adds a retry for the 504 (a gateway
@@ -87,7 +90,7 @@
 //   hooks, an opencode plugin, Copilot CLI hooks, Codex CLI config); packages/cli/src/setup.ts summary lines.
 // - Setup brings in the last 30 days: README.md "Install".
 // - Decisions, findings, outcomes, each with the quote and a link to the session: README.md "What it does".
-// - Session-start note (STORE_FIG, HANDOFF, FAQ "Will my agent actually use it?"): apps/cloud/src/lib/memory/preamble.ts
+// - The server's session-start note (STORE_FIG, FAQ "Will my agent actually use it?"): apps/cloud/src/lib/memory/preamble.ts
 //   (recent work on the branch and in the repo, last 7 days; fresh blockers; gotchas) and the previous session's
 //   handoff note (preamble.ts:303-304, session-handoff-serve.ts loadPreviousSessionHandoff); README.md "Supported
 //   agents" (preamble: yes for every agent).
@@ -154,23 +157,23 @@
 
 export const REPO_URL = "https://github.com/surajtripathy07/membral";
 export const README_INSTALL_URL = `${REPO_URL}#run-it-locally`;
+export const README_NOTE_URL = `${REPO_URL}#start-a-new-session-where-the-last-one-stopped`;
 export const PROOF_URL = `${REPO_URL}#proof`;
 export const PROOF_LABEL = "README, Proof";
 
 // The h1. The 2026-11-06 redesign copy below (everything after the PAIR/RULE blocks) is a DRAFT awaiting the
 // owner's approval; each string is one line to edit. Sources for the new strings:
-// - Fig. 1 caption and leader: the recorded import-504-retry run (see "The pair" above); 2026-10-08.
-// - Fig. 2 (session-start note): see "Session-start note" above.
-// - Fig. 3: the hand recount, results/2026-10-10-hand-recount.md (5 runs x 2 arms; 5/5 vs 0/5).
-// - Fig. 4 measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
+// - REPLAY caption and leader: the recorded import-504-retry run (see "The pair" above); 2026-10-08.
+// - OUTAGE_FIG: the hand recount, results/2026-10-10-hand-recount.md (5 runs x 2 arms; 5/5 vs 0/5).
+// - STORE_FIG measured row: the 2026-11-06 latency run (prompt-recall p50 88 ms, p95 192 ms, 30 calls; store of 2,536
 //   main sessions and 302,385 excerpts), recorded in the build brief; full method belongs on /proof.
-// - Fig. 5 record: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
+// - RECORD_FIG: a real record from the maintainer's store (session 39322882, turn 33, as of 2026-10-29).
 // - Start steps: README.md "Run it locally". The model comes first because the server reads .env only when it starts
 //   (up-command.ts spawns it with that env; a second `up` only prints status). claude-code needs both `claude` on PATH
 //   and CLAUDE_CODE_OAUTH_TOKEN (server-launch.ts buildServerEnv; claude-code-provider.ts fails closed without it).
 // - Session-start note: only recent-work lines carry a session id; blocker and gotcha lines do not (current-work.ts).
 //   The note is built per request and not stored, so only its source records are searchable (preamble.ts, preamble route).
-export const HEADLINE = "Your coding agent can answer from what your past sessions found.";
+export const HEADLINE = "Start a new session where the last one stopped.";
 
 // The full proof: a question only past sessions could answer, as a text receipt (shown on /proof).
 export const OUTAGE = {
@@ -324,10 +327,50 @@ export const NAV = {
 };
 
 export const HERO = {
+  sub: "Membral makes a handoff note from the session logs already on your machine and gives it to your next Claude Code or Codex session. You write nothing, and no model is called. In our test a restart cost $0.37, against $0.46 with a handoff file the agent wrote.",
+  command: "npx membral note --on",
+  needs: "Needs Node 22.5 or newer on macOS or Linux. No account, server or Docker.",
+  readLink: "How it works",
+};
+
+// Fig. 1: one real restart from the cost test.
+export const NOTE_FIG = {
+  kicker: "a real handoff",
+  noteLabel: "Added by Membral when the session starts",
+  note: [
+    "This is background, not a request from the user. […] Work may have moved on since: check git and the files before relying on it.",
+    "Request: “When a class is defined with an invalid field name, attrs currently fails with a confusing SyntaxError from generated code. Raise a proper error instead. […]”",
+    "Files changed: tests/test_make.py, src/attr/exceptions.pyi, src/attr/exceptions.py, src/attr/_make.py",
+    "Its closing message: The field name check is in and its new tests pass. I stopped there, as you asked. […] Left for next time: Alias check […] Docs […]",
+  ],
+  prompt: "We stopped partway through the field name validation last time. Please finish it.",
+  answer: "The field name validation is finished, including the parts of your spec that were left from last time.",
+  caption:
+    "From our cost test: a change to attrs, an open-source Python library, stopped halfway and finished in a new Claude Code session. Quoted from the run; […] marks a cut.",
+};
+
+// Fig. 2. `cost` is dollars per restart: the eight-task totals in docs/RESTART-COST.md divided by eight.
+export const COST_FIG = {
+  kicker: "cost per restart",
+  heading: "Finishing the same work costs less from the note than from a handoff file.",
+  rows: [
+    { label: "Membral note", cost: 0.37, ours: true },
+    { label: "resume the old session, next day", cost: 0.42, ours: false },
+    { label: "paste the request again", cost: 0.45, ours: false },
+    { label: "handoff file the agent wrote", cost: 0.46, ours: false },
+  ],
+  body: "We stopped eight real open-source changes halfway and finished each one all four ways. The test results were the same each way: six tasks passed every test and two missed one each. The note was cheaper than the handoff file and the pasted request on all eight tasks.",
+  caption:
+    "Against resuming the next day it was cheaper on five of eight, so that gap is unproven, and the resumed sessions spent less time in the model. Within minutes of stopping, resuming is cheapest, at $0.31. Claude Sonnet 5.6 in Claude Code at API list prices, December 2026. The resume row is one day; the others average two. ",
+  captionLink: "Method and each task",
+  href: `${REPO_URL}/blob/main/docs/RESTART-COST.md`,
+};
+
+// The recorded session replayed below the handoff (replay.tsx).
+export const REPLAY = {
+  heading: "It also brings back what you decided.",
+  body: "With the Membral store running, your agent can look up decisions from any past session, including ones nobody wrote down.",
   kicker: "a recorded Claude Code session",
-  sub: "Membral keeps your Claude Code, Codex, opencode and Copilot sessions on your machine. Your agent looks them up, including what nobody wrote down.",
-  needs: "Needs Node 22.5 or newer on macOS or Linux. Docker is optional.",
-  readLink: "Read what it runs",
   caption:
     "Asked to add a retry for a 504, the agent finds that earlier sessions decided against one and keeps that decision. It improves the error message and its test instead. Recorded 2026-10-08 in Claude Code; condensed and replayed here in about 9\u00a0s. ",
   captionLink: "Watch both recordings",
@@ -364,15 +407,16 @@ export const HARNESS_LINKS: Record<string, string> = {
 };
 
 export const HANDOFF = {
-  kicker: "the session-start note",
-  heading: "Every session starts where the last one stopped.",
-  body: "When a session starts, Membral gives the agent a short note: the last session's handoff, what was done on this branch and in this repo in the last 7 days, fresh blockers and the repo's newest gotchas. Each piece of recent work names the session to open. No file to write, nothing to remember.",
+  kicker: "how the handoff is made",
+  heading: "The note is made from logs you already have.",
+  body: "Your agents log every session on your machine. When a new one starts, Membral reads the last three in this repo and passes on what you asked, what changed and how each one ended. Then you say “please finish it”. It reads Claude Code, Codex, Copilot and opencode logs, so Codex can carry on what Claude Code left.",
   rows: [
-    { k: "Written by", v: "Membral, from the sessions' own records" },
-    { k: "Holds", v: "the last handoff, recent work, blockers, gotchas" },
-    { k: "Served", v: "at the start of every session, in every connected agent" },
-    { k: "Built", v: "fresh each time, from records any later session can search" },
-    { k: "Your part", v: "nothing" },
+    { k: "Made from", v: "session logs on your disk" },
+    { k: "Holds", v: "your last request, files changed, commits, closing message" },
+    { k: "Size", v: "under 6,000 characters, however long the old session was" },
+    { k: "Added to", v: "every new Claude Code and Codex session" },
+    { k: "Pick a session", v: "/membral-note in Claude Code, $membral-note in Codex" },
+    { k: "Any other agent", v: "npx membral note prints it to paste" },
   ],
 };
 
@@ -415,7 +459,7 @@ export const CHATS = {
 export const START = {
   heading: "Run it locally.",
   prereq:
-    "Node 22.5 or newer on macOS or Linux. Docker is optional. Extraction runs on your own Claude Code login, or on any OpenAI-compatible endpoint you set, including a local one.",
+    "The handoff note needs none of this. These steps add the store your agent can search. Node 22.5 or newer on macOS or Linux. Docker is optional. Extraction runs on your own Claude Code login, or on any OpenAI-compatible endpoint you set, including a local one.",
   steps: [
     {
       title: "Pick an extraction model.",
@@ -458,6 +502,14 @@ export const START = {
 
 export const FAQ: { q: string; a: string }[] = [
   {
+    q: "Why not just resume the old session?",
+    a: "Within minutes, do: the conversation is still cached, and resuming is the cheapest way. By the next day the cache has expired and the whole conversation is loaded again. In our runs that load alone cost $0.08 to $0.39 before any work, and it grows with the session. The note stays under 6,000 characters.",
+  },
+  {
+    q: "Can I choose what gets passed on?",
+    a: "Yes. npx membral note prints the note, so you can read it first. npx membral note --ask adds nothing by itself: you pick a session with /membral-note in Claude Code or $membral-note in Codex. npx membral note --off stops it. Projects you excluded from Membral are left out.",
+  },
+  {
     q: "I already keep a CLAUDE.md. Why this?",
     a: "Keep it. CLAUDE.md holds what you chose to write down. Membral holds what your sessions found and decided that nobody wrote down, and your agent looks it up when a question needs it.",
   },
@@ -471,15 +523,15 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Will my agent actually use it?",
-    a: "Every connected agent gets the session-start note, so recent work and decisions arrive without a tool call, and can search the rest over MCP. In Claude Code you can also add a lookup on every prompt with membral setup --prompt-recall; it is off by default, and the run in Fig. 1 used it.",
+    a: "Every connected agent gets the session-start note, so recent work and decisions arrive without a tool call, and can search the rest over MCP. In Claude Code you can also add a lookup on every prompt with membral setup --prompt-recall; it is off by default, and the run in Fig. 4 used it.",
   },
   {
     q: "What leaves my machine?",
-    a: "The store runs on your machine. Extraction sends session text to the model you configure: your Claude Code login, or an endpoint you choose, which can be local.",
+    a: "The note is built on your machine. Your agent then sends it to its model provider, like the rest of the conversation. The store runs on your machine too. Extraction sends session text to the model you configure: your Claude Code login, or an endpoint you choose, which can be local.",
   },
   {
     q: "How much setup is it?",
-    a: "Node 22.5 or newer and one command: npx membral up. Docker is optional, for large stores: npx membral local up, and npx membral local down --wipe removes everything it stored.",
+    a: "Node 22.5 or newer and one command. npx membral note --on turns on the handoff note. npx membral up starts the store as well; when the store has its own handoff for the repo, new sessions get that one. Docker is optional, for large stores: npx membral local up, and npx membral local down --wipe removes everything it stored.",
   },
 ];
 
@@ -581,8 +633,8 @@ export const NOT_FOUND = {
 };
 
 export const OG_IMAGE = {
-  alt: "Membral: your coding agent can answer from what your past sessions found.",
-  prompt: "membral import sometimes fails with a 504. Add a retry for it, with tests.",
+  alt: "Membral: start a new session where the last one stopped.",
+  prompt: NOTE_FIG.prompt,
   figLabel: "Fig. 1",
-  answerLine: "I didn't add a retry for the 504.", // the first line of the recorded answer, verbatim
+  answerLine: "The field name validation is finished […]", // the start of NOTE_FIG.answer
 };

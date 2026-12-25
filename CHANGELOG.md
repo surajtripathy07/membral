@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-25
+
 ### Added
 
+- `membral note` prints a handoff note for the repo you are in: what the last sessions were asked, which files they changed, their commits and pull requests, and how each one ended. It is built from the logs Claude Code, Codex, Copilot CLI and opencode already keep on your machine, with no account, server or model call. `membral note --on` gives the note to every new Claude Code and Codex session, and `membral note --off` stops that.
+- `membral note --ask` leaves the choice to you: nothing is added by itself, and typing `/membral-note` in Claude Code or `$membral-note` in Codex lists the repo's earlier sessions so you can pick one to carry on from. `membral note --list` and `membral note <session id>` do the same in a terminal.
 - A new session now starts with up to three shell mistakes that keep coming back in your Claude Code sessions, such as an unquoted `--include=*.ts` in zsh. Each line shows the program and flag, how often it failed, the error, and the quoted form if one worked later. A mistake shows only after it happened in more than one session. To do this, Membral now keeps the program, the flag, the error message and that quoted form, without paths, search text or other arguments. The lines show in all your projects. Sessions already stored are filled in the next time the updated CLI checks them.
 
 ### Changed
 
+- When a new Claude Code or Codex session starts and the server has no handoff to give, or can't be reached, the session-start hook now adds the note from `membral note`. Before, it added nothing when the server couldn't be reached.
 - Sessions a program ran (`claude -p`) are now marked as scripted. They stay stored and you can still search them from their own project, but they no longer appear in searches across projects or in lists of the newest records, and their raw text is no longer indexed. Sessions already stored are marked the next time the updated CLI checks them. Their indexed text stays.
 
 ### Fixed

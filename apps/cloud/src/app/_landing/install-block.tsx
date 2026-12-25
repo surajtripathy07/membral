@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useRef, useState } from "react";
-import { HERO, README_INSTALL_URL } from "./content";
+import { HERO, README_NOTE_URL } from "./content";
 
 // The page's one copy button. Clipboard first, then a hidden textarea for non-secure contexts. The status line
 // is aria-live so the copy is announced. The defaults are the landing's install block; /types passes its own label,
@@ -69,7 +69,7 @@ export function InstallBlock({
       <p className="note">
         {note ?? (
           <>
-            {HERO.needs} <a href={README_INSTALL_URL}>{HERO.readLink}</a>
+            {HERO.needs} <a href={README_NOTE_URL}>{HERO.readLink}</a>
           </>
         )}
       </p>

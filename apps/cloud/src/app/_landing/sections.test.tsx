@@ -1,7 +1,10 @@
 // The landing's only /signup and /login links are local-only: hosted sign-up is closed (D-081).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Chats, Footer, Handoff, Nav, Start } from "./landing-parts";
+import { HERO } from "./content";
+import { Chats, CostFig, Faq, Footer, Handoff, HeroCopy, Nav, Start } from "./landing-parts";
 import { LandingFooter, LandingNav } from "./sections";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -65,5 +68,24 @@ describe("figure labels", () => {
     expect(handoff).toContain('class="figno"');
     expect(handoff).toContain('<dl class="dl side">');
     expect(renderToStaticMarkup(Chats())).toContain('class="figno"');
+  });
+});
+
+describe("cost figures", () => {
+  const doc = readFileSync(resolve(__dirname, "../../../../../docs/RESTART-COST.md"), "utf8");
+  const page = [HeroCopy({ headline: "" }), CostFig(), Faq()].map((e) => renderToStaticMarkup(e)).join("");
+
+  it("states only dollar figures the cost page has measured", () => {
+    const figures = [...new Set(page.match(/\$\d+\.\d\d/g))];
+    expect(figures.length).toBeGreaterThan(4);
+    expect(figures.filter((f) => !doc.includes(f))).toEqual([]);
+  });
+
+  it("says when resuming is the cheaper choice", () => {
+    expect(renderToStaticMarkup(CostFig())).toContain("resuming is cheapest, at $0.31");
+  });
+
+  it("offers the command that turns the note on", () => {
+    expect(HERO.command).toBe("npx membral note --on");
   });
 });

@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { CaptionText } from "./caption-text";
-import { HERO } from "./content";
+import { REPLAY } from "./content";
 
-// Fig. 1: a recorded Claude Code session replayed in HTML (once). The server renders the full final thread, and the
+// A recorded Claude Code session replayed in HTML (once). The server renders the full final thread, and the
 // CSS shows the final state unless `html.js` is set: without JS only the prompt, the answer and the "Baked for" row
 // are drawn (the middle rows are omitted, never invented), so the answer is in the first view. With JS and reduced
 // motion the effect shows the whole thread pinned to the answer; with JS and motion it resets the plate to the
@@ -275,7 +275,7 @@ export function Replay() {
     <figure className="fig plate-fig fig1" id="fig1" aria-labelledby="fig1-cap" ref={root}>
       <div className="figbar">
         <span className="lbl">
-          [ <span className="figno" /> · {HERO.kicker} ]
+          [ <span className="figno" /> · {REPLAY.kicker} ]
         </span>
         <span className="tools">
           <button type="button" onClick={() => ctl.current.replay()}>
@@ -316,7 +316,7 @@ export function Replay() {
           <div className="blk" data-b="prompt">
             <div className="user">
               <span className="chev">❯</span>
-              <span>{HERO.transcriptPrompt}</span>
+              <span>{REPLAY.transcriptPrompt}</span>
             </div>
           </div>
 
@@ -574,11 +574,11 @@ export function Replay() {
 
       <div className="cite on" data-x="cite">
         <span className="ln" />
-        <span className="src">[ {HERO.leader} ]</span>
+        <span className="src">[ {REPLAY.leader} ]</span>
       </div>
 
       <div className="sr">
-        <p>Recorded Claude Code session. Prompt: {HERO.transcriptPrompt}</p>
+        <p>Recorded Claude Code session. Prompt: {REPLAY.transcriptPrompt}</p>
         <p>
           Answer: I didn&apos;t add a retry for the 504. Earlier sessions deliberately decided against one, and you chose to
           keep that. A 504 means the server attempt died at its time limit, so it may already have saved the batch. The
@@ -588,7 +588,7 @@ export function Replay() {
         </p>
       </div>
       <figcaption id="fig1-cap">
-        <CaptionText text={HERO.caption.trimEnd()} /> <a href="/proof">{HERO.captionLink}</a>
+        <CaptionText text={REPLAY.caption.trimEnd()} /> <a href="/proof">{REPLAY.captionLink}</a>
       </figcaption>
     </figure>
   );

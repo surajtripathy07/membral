@@ -59,9 +59,9 @@ function safeMetadataBase(): URL | undefined {
   }
 }
 
-const TITLE = "Membral — your coding agent remembers what past sessions found";
+const TITLE = "Membral: start a new coding session where the last one stopped";
 const DESCRIPTION =
-  "Your coding agent can answer from what your past sessions found, including what nobody wrote down. Works with Claude Code, opencode, Codex and Copilot; runs fully local.";
+  "Membral makes a handoff note from the session logs on your machine and gives it to your next Claude Code or Codex session. $0.37 per restart in our test, against $0.46 with a handoff file.";
 
 export const metadata: Metadata = {
   metadataBase: safeMetadataBase(),

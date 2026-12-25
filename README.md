@@ -13,6 +13,63 @@ saved ChatGPT and Claude.ai chats over MCP.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![membral MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/surajtripathy07/membral/badges/score.svg)](https://glama.ai/mcp/servers/surajtripathy07/membral)
 
+## Start a new session where the last one stopped
+
+```sh
+npx membral note --on
+```
+
+After that, a new Claude Code or Codex session starts with a handoff note on the last sessions in the repo. You can say
+"please finish it" and the agent knows what "it" is. Nobody writes the note, and it needs no account, server or model
+call.
+
+**How the note is made.** Your coding agents already log every session on your machine. When a new session starts,
+Membral reads the last three in this repo, from any of its worktrees. For each it quotes:
+
+- the last thing you asked
+- the files it changed, and its commits and pull requests
+- its closing message, or the error or usage limit it stopped on
+
+**How the new session uses it.** The note arrives as background, before your first message. It tells the agent to check
+git first, because work may have moved on. It stays under 6,000 characters however long the old session was. It reads
+Claude Code, Codex, GitHub Copilot CLI and opencode logs, so a Codex session can carry on what Claude Code left.
+
+**You choose what gets passed on:**
+
+| Command | What it does |
+|---|---|
+| `npx membral note` | Prints the note, so you can read it or paste it into any agent |
+| `npx membral note --on` | Gives it to every new Claude Code and Codex session |
+| `npx membral note --ask` | Adds nothing by itself. You pick a session with `/membral-note` in Claude Code or `$membral-note` in Codex |
+| `npx membral note --list` | Lists the repo's sessions from the last 30 days. `npx membral note <id>` prints the note for one |
+| `npx membral note --off` | Stops it |
+
+Secrets in common formats are removed. The note goes to the new agent's model provider, like the rest of the
+conversation.
+
+### What it saves
+
+We stopped eight real changes to open-source projects halfway and finished each one in several ways. The test
+results were the same each way: six tasks passed every test and two missed one each.
+
+| How the next session starts | Cost per restart | All 8 tasks |
+|---|---|---|
+| **New session with a Membral note** | **$0.37** | **$2.95** |
+| Resume the old session the next day | $0.42 | $3.39 |
+| New session, request pasted again | $0.45 | $3.58 |
+| New session with a handoff file the agent wrote | $0.46 | $3.72 |
+
+- **Against a handoff file:** 21% cheaper, and cheaper on all eight tasks. That is about $10 for every 100 restarts of
+  this size.
+- **Against pasting the request again:** 18% cheaper, also on all eight.
+- **Against resuming the next day:** cheaper on five of eight, so treat that gap as unproven. The resumed sessions also
+  spent less time in the model. Within minutes of stopping, resuming is the cheapest at $0.31.
+
+Costs are API list prices with Claude Sonnet 5.6 in Claude Code, averaged over two days; the resume row is one day. The
+note tested is the one these commands build. If you run a Membral server and it has its own handoff for the repo, new
+sessions get that one, and its cost wasn't measured.
+[docs/RESTART-COST.md](docs/RESTART-COST.md) has the cost of each task, the method and the limits.
+
 ## Your AI type, in one command
 
 ```sh

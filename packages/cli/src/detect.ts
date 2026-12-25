@@ -30,6 +30,16 @@ export function agyHooksConfigPath(home: string = homedir()): string {
   return join(home, ".gemini", "config", "hooks.json");
 }
 
+/** Copilot CLI's home: `$COPILOT_HOME` replaces the whole `~/.copilot` root (sessions live under `session-state/`). */
+export function defaultCopilotHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.COPILOT_HOME || join(homedir(), ".copilot");
+}
+
+/** Codex's home: `$CODEX_HOME` replaces the whole `~/.codex` root (rollouts live under `sessions/`). */
+export function defaultCodexHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.CODEX_HOME || join(homedir(), ".codex");
+}
+
 export async function detectTools(): Promise<DetectedTool[]> {
   const home = homedir();
   const tools: DetectedTool[] = [];
