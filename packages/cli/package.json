@@ -1,6 +1,6 @@
 {
   "name": "membral",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Your coding agent can answer from what your past sessions found. The Membral command line.",
   "license": "MIT",
   "type": "module",

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-25
+
 ### Added
 
 - `membral note` prints a handoff note for the repo you are in: what the last sessions were asked, which files they changed, their commits and pull requests, and how each one ended. It is built from the logs Claude Code, Codex, Copilot CLI and opencode already keep on your machine, with no account, server or model call. `membral note --on` gives the note to every new Claude Code and Codex session, and `membral note --off` stops that.
