@@ -23,13 +23,13 @@ describe("legal pages", () => {
     expect(t).toContain("membral local down --wipe");
     expect(html).toContain("#run-it-locally");
     expect(html).not.toMatch(/Supabase/);
-    // The one hosted thing the page may name is the website's page-view counter, and only in its own section.
+    expect(html).not.toMatch(/Vercel/);
+    // The one hosted thing the page may name is the static website.
     const start = html.indexOf('id="website"');
     const end = html.indexOf('id="delete"');
     expect(start).toBeGreaterThan(-1);
     const rest = html.slice(0, start) + html.slice(end);
-    expect(rest).not.toMatch(/Vercel/);
-    expect(rest.replace(/membral\.me website counts/, "")).not.toContain("membral.me");
-    expect(html.slice(start, end)).toContain("never loads this script and");
+    expect(rest.replace(/membral\.me website\s+is a static site/, "")).not.toContain("membral.me");
+    expect(html.slice(start, end)).toContain("runs no analytics of its own");
   });
 });

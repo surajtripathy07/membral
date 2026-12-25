@@ -3,9 +3,7 @@ import { isLocalMode } from "@/lib/local/mode";
 
 // The CLI install command the pages show.
 //
-// Hosted app: the CLI is the tarball this app serves at /membral-cli.tgz. The
-// tarball packed on Vercel already defaults to this origin (packages/cli/
-// scripts/stamp-default-url.mjs), so no --api-url is needed.
+// Hosted app: the CLI is the tarball this app serves at /membral-cli.tgz.
 //
 // Local stack (MEMBRAL_LOCAL=1, see isLocalMode): one command installs and
 // starts it, `npx membral local up` (the CLI is on npm); no tarball is

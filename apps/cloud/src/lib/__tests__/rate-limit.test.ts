@@ -43,17 +43,17 @@ describe("rate-limit util", () => {
   });
 
   describe("clientIp", () => {
-    it("round-2 review MED 10: prefers x-vercel-forwarded-for over x-forwarded-for (not client-forgeable on Vercel)", () => {
+    it("ignores x-vercel-forwarded-for, which a client can set itself", () => {
       const req = {
         headers: {
           get: (n: string) => {
             if (n === "x-vercel-forwarded-for") return "9.9.9.9";
-            if (n === "x-forwarded-for") return "1.2.3.4, 10.0.0.1"; // a spoof attempt appended-to
+            if (n === "x-forwarded-for") return "1.2.3.4, 10.0.0.1";
             return null;
           },
         },
       };
-      expect(clientIp(req)).toBe("9.9.9.9");
+      expect(clientIp(req)).toBe("10.0.0.1");
     });
 
     it("round-2 review MED 10: takes the RIGHT-most x-forwarded-for entry (the nearest, least-spoofable hop), not the left-most", () => {

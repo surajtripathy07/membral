@@ -40,16 +40,16 @@ describe("sitemap", () => {
 });
 
 describe("robots", () => {
-  it("on the hosted production site, allows crawling and points at the sitemap", () => {
-    vi.stubEnv("VERCEL_ENV", "production");
+  it("on the static site, allows crawling and points at the sitemap", () => {
+    vi.stubEnv("MEMBRAL_STATIC_EXPORT", "1");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://membral.me");
     const r = robots();
     expect(r.sitemap).toBe("https://membral.me/sitemap.xml");
     expect(r.rules).toMatchObject({ userAgent: "*", allow: "/" });
   });
 
-  it("anywhere else (previews, self-hosted, local), asks crawlers to stay away", () => {
-    vi.stubEnv("VERCEL_ENV", "preview");
+  it("anywhere else (self-hosted, local), asks crawlers to stay away", () => {
+    vi.stubEnv("MEMBRAL_STATIC_EXPORT", "");
     expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/" } });
   });
 });

@@ -3,13 +3,6 @@
 // change a route's Next.js segment-config exports (`runtime`/`dynamic`/`maxDuration`/
 // `revalidate` — name AND value) or its set of exported HTTP handlers.
 //
-// Complements scripts/check-vercel-functions.mjs rather than duplicating it: that script only
-// asserts every apps/cloud/vercel.json `functions` glob matches at least one file (so a route
-// move can't silently orphan a glob); it never checks that a route's own `maxDuration` value
-// agrees with what vercel.json promises for it. The second assertion below closes that gap for
-// `app/api/account/**`, whose one `maxDuration` export carries an inline comment pointing at the
-// vercel.json mirror (see apps/cloud/src/app/api/account/export/route.ts).
-//
 // Per file this derives {segment, handlers} by IMPORTING the built module (dynamic `import()`
 // through the "@" alias, real values — e.g. `maxDuration: 300`, not a string) under the same
 // four external mocks every other route golden uses (@supabase/supabase-js, @supabase/ssr,
@@ -32,7 +25,6 @@ import { GOLDEN_ENV } from "./harness";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_DIR = resolve(HERE, "../../app/api");
-const VERCEL_JSON = resolve(HERE, "../../../vercel.json");
 
 const SEGMENT_KEYS = ["runtime", "dynamic", "maxDuration", "revalidate"] as const;
 const HANDLER_NAMES = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] as const;
@@ -106,24 +98,4 @@ describe("route segment-config + handler exports (pin)", () => {
     const entries = await Promise.all(files.map(loadEntry));
     await expect(`${JSON.stringify(entries, null, 2)}\n`).toMatchFileSnapshot("./segment-exports.json");
   }, 30_000);
-
-  it("account/** maxDuration exports match apps/cloud/vercel.json's functions entry for them", async () => {
-    // scripts/check-vercel-functions.mjs only asserts the glob matches >=1 file; it never checks
-    // the maxDuration VALUE agrees, so this closes that gap (see the file-level comment above).
-    const vercelConfig = JSON.parse(readFileSync(VERCEL_JSON, "utf8"));
-    const expected = vercelConfig.functions?.["src/app/api/account/**/route.ts"]?.maxDuration;
-    expect(expected).toBeTypeOf("number");
-
-    const accountFiles = findRouteFiles(resolve(API_DIR, "account"));
-    const withMaxDuration = accountFiles.filter((f) => {
-      const text = readFileSync(f, "utf8");
-      return /^export const maxDuration\s*=/m.test(text);
-    });
-    expect(withMaxDuration.length).toBeGreaterThan(0);
-    for (const f of withMaxDuration) {
-      const text = readFileSync(f, "utf8");
-      const m = text.match(/^export const maxDuration\s*=\s*(\d+)/m);
-      expect(Number(m?.[1]), toApiRelative(f)).toBe(expected);
-    }
-  });
 });

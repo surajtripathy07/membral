@@ -3,26 +3,14 @@
  *
  * Stored in the local Postgres, no Membral server, no telemetry
  * - Local stack (Postgres, app, loopback-only ports): README.md "Run it locally", packages/cli/src/local-stack.ts
- * - The app has no analytics, tracking or error-reporting library or call. The only one in the tree is
- *   @vercel/analytics, rendered by apps/cloud/src/components/site-analytics.tsx, which
- *   apps/cloud/src/app/layout.tsx renders only when isHostedProduction()
- *   (apps/cloud/src/lib/env.ts: VERCEL_ENV === "production", set by Vercel, never by the Docker image or local
- *   runs). Checked by grep of the tree for posthog, segment, gtag, vercel analytics, sentry, plausible,
- *   mixpanel, amplitude (2026-12-03): only that package, its wrapper, their tests and this page match (other hits
- *   are ordinary words or parts of words, such as plausible, sEntry and gTag).
+ * - The app has no analytics, tracking or error-reporting library or call. Checked by grep of the tree for
+ *   posthog, segment, gtag, vercel analytics, sentry, plausible, mixpanel, amplitude: only this page, its test and
+ *   ordinary words or parts of words match (such as plausible, sEntry and gTag).
  *   The MCP tool-call counter writes only to your own database: apps/cloud/src/lib/mcp/telemetry.ts
  *
  * This website
- * - Page-view counting, no cookies, daily-reset request hash, listed fields, bots not counted, 24-hour session
- *   lifetime: https://vercel.com/docs/analytics/privacy-policy ("Data collected", "Visitor identification and
- *   data storage", "Data point information") and https://vercel.com/docs/analytics ("How visitors are
- *   determined", "Bots"), read 2026-11-10
- * - Profile-page link tag and the /from-profile page address: packages/core/src/profile/profile-link.ts,
- *   packages/cli/src/profile-page.ts (pageTypeUrl, footer links), apps/cloud/src/components/site-analytics.tsx
- * - Gate and the app never loading it: apps/cloud/src/app/layout.tsx, apps/cloud/src/lib/env.ts
- *   (isHostedProduction), apps/cloud/src/app/__tests__/root-layout-theme.test.tsx
- * - Static build (isStaticSite, GitHub Pages): layout.tsx never renders the analytics there; GitHub logs visitor
- *   IP addresses: https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection
+ * - Static site on GitHub Pages: .github/workflows/pages.yml, apps/cloud/scripts/build-pages.mjs. GitHub logs
+ *   visitor IP addresses: https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection
  *
  * What is saved
  * - Uploads at session end / `membral sessions`: packages/core/src/sessions/registry.ts, packages/cli/src/help.ts
@@ -62,7 +50,6 @@
  * README link: apps/cloud/src/app/_landing/content.ts (REPO_URL)
  */
 import type { Metadata } from "next";
-import { isStaticSite } from "@/lib/env";
 import { REPO_URL } from "../_landing/content";
 import { LandingFooter, LandingNav } from "../_landing/sections";
 import { code, H3, Section, textLink } from "../_legal/parts";
@@ -73,19 +60,18 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPage() {
-  const staticSite = isStaticSite();
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <LandingNav />
       <article className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-16">
         <p className="section-label">Privacy</p>
         <h1 className="mt-2 text-h1 tracking-tight text-ink">Privacy</h1>
-        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-23</p>
+        <p className="mt-2 text-body-sm text-muted">Last updated: 2026-12-25</p>
 
         <p className="mt-6 text-lead text-ink-2">
           Membral runs on your machine and keeps everything there. The Membral project runs no server that
-          receives your data, and the app sends no telemetry.{" "}
-          {staticSite ? "The membral.me website is a static site; see" : "The membral.me website counts page views; see"}{" "}
+          receives your data, and the app sends no telemetry. The membral.me website
+          is a static site; see{" "}
           <a href="#website" className={textLink}>
             This website
           </a>
@@ -175,23 +161,19 @@ export default function PrivacyPage() {
         </Section>
 
         <Section id="website" title="This website">
-          {staticSite ? (
-            <p>
-              membral.me is a static site hosted on GitHub Pages. It runs no analytics of its own. GitHub may log
-              visitor IP addresses; see{" "}
-              <a
-                href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection"
-                className={textLink}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                GitHub Pages data collection
-              </a>
-              .
-            </p>
-          ) : (
-            <HostedWebsiteSection />
-          )}
+          <p>
+            membral.me is a static site hosted on GitHub Pages. It runs no analytics of its own. GitHub may log
+            visitor IP addresses; see{" "}
+            <a
+              href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection"
+              className={textLink}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub Pages data collection
+            </a>
+            .
+          </p>
         </Section>
 
         <Section id="delete" title="Deleting your data">
@@ -209,47 +191,5 @@ export default function PrivacyPage() {
       </article>
       <LandingFooter />
     </main>
-  );
-}
-
-function HostedWebsiteSection() {
-  return (
-    <>
-      <p>
-        membral.me counts page views with Vercel Web Analytics. It uses no cookies. Vercel tells visitors
-        apart by a hash made from the incoming request. The hash is valid for one day and then resets, so a
-        visitor cannot be followed across days or across websites.
-      </p>
-      <p>Each page view can record:</p>
-      <ul className="list-disc space-y-2 pl-5">
-        <li>the time, the page URL and the referrer;</li>
-        <li>filtered query parameters;</li>
-        <li>the country and region;</li>
-        <li>the device type, operating system and browser, with versions.</li>
-      </ul>
-      <p>
-        Links to membral.me on a page made by <code className={code}>membral profile</code> carry{" "}
-        <code className={code}>utm_source=membral-profile</code>. A visit through one is counted under a page
-        address that starts with <code className={code}>/from-profile</code>, so Membral can count the visits
-        profile pages send. The link carries nothing else about you.
-      </p>
-      <p>
-        Vercel says this is used for aggregated statistics only and is not tied to a person or an IP
-        address. Traffic from bots is not counted. Details are in{" "}
-        <a
-          href="https://vercel.com/docs/analytics/privacy-policy"
-          className={textLink}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Vercel&apos;s privacy page for Web Analytics
-        </a>
-        .
-      </p>
-      <p>
-        The Membral app you run, including the self-hosted Docker image, never loads this script and
-        never sends it anything.
-      </p>
-    </>
   );
 }

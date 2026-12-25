@@ -81,7 +81,6 @@ gate_mock_paths() { npm run check:mock-paths; }
 gate_ratchets() { npm run check:ratchets; }
 gate_script_tests() { bash scripts/__tests__/run.sh; }
 gate_doc_paths() { npm run check:doc-paths; }
-gate_vercel_functions() { npm run check:vercel-functions; }
 gate_coverage() { npm run coverage; }
 gate_pure_move() {
   node scripts/check-pure-move.mjs "$BASE_SHA" --labels "$PR_LABELS" --explain
@@ -101,7 +100,6 @@ step "Mock-path guard (G6)" gate_mock_paths
 step "Ratchets (G1–G5)" gate_ratchets
 step "Script tests" gate_script_tests
 step "Doc paths" gate_doc_paths
-step "Vercel functions globs match" gate_vercel_functions
 if [ "$QUICK" -eq 0 ]; then
   step "Coverage ratchet" gate_coverage
 fi
