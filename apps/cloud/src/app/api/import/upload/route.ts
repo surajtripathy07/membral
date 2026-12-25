@@ -31,13 +31,13 @@ export const runtime = "nodejs";
  * cycle (hash backfill up to 20 pages, pass1 up to the incremental cap,
  * claims-stage, plus `computeClaimsLag`'s full-corpus scans) all run AFTER
  * the response is sent but keep this invocation billed/alive until they
- * settle. `/api/sync` was already raised 120 -> 300 for exactly this reason
- * (see vercel.json); this route calls the SAME `triggerPostIngestHooks` and
+ * settle. `/api/sync` was already raised 120 -> 300 for exactly this reason;
+ * this route calls the SAME `triggerPostIngestHooks` and
  * was the one route whose budget didn't move with it — a large upload's
  * `after()` work could be hard-killed mid-cycle, leaving the per-user
  * advance lock held (stale after 900s, `lib/kg/queue.ts`) and every other
  * post-sync/self-advance kick for that user refused as `already_running` for
- * up to 15 minutes. Matches `src/app/api/sync/**` and `apps/cloud/vercel.json`.
+ * up to 15 minutes. Matches `src/app/api/sync/**`.
  */
 export const maxDuration = 300;
 

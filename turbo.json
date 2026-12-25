@@ -10,9 +10,8 @@
   // to the `build`/`typecheck`/`test` tasks' own child process AND absent
   // from the task's cache key — latent today (nothing currently reads a
   // non-NEXT_PUBLIC var at build time — see issue #12/#126's build-phase
-  // check in instrumentation.ts), but a landmine on `vercel.json`'s
-  // `npx turbo build` command and any future build-time env read, and a
-  // correctness gap for turbo/Vercel remote caching (two different configs
+  // check in instrumentation.ts), but a landmine for any future build-time env read, and a
+  // correctness gap for turbo's caching (two different configs
   // could share a cache key). Deliberately an EXPLICIT list, not
   // `"envMode": "loose"` — apps/cloud/src/lib/rate-limit.ts's per-rule
   // `RATE_LIMIT_<NAME>`/`RATE_LIMIT_<NAME>_WINDOW` overrides are built from a
@@ -80,11 +79,6 @@
       // apps/cloud/package.json depends on "membral" (below), "^build"
       // already includes membral#build, which is what makes CLI source
       // changes bust this task's cache key — no separate `inputs` needed.
-      // VERCEL switches pack.mjs to stamp the hosted origin into the CLI tarball
-      // (stamp-default-url.mjs), so it must key this task's cache.
-      // VERCEL_ENV gates Vercel Web Analytics in the root layout (production only), so a
-      // preview build must not share a cache entry with a production one.
-      "env": ["VERCEL", "VERCEL_ENV"],
       "dependsOn": ["^build"],
       "outputs": [
         "dist/**",

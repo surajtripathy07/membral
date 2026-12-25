@@ -6,8 +6,8 @@
 //    the missing var) so every existing caller/test keeps working.
 //  - `validateEnvAtBoot()` — a startup-time gate wired from
 //    `instrumentation.ts`'s `register()` hook. It only enforces in
-//    production (`NODE_ENV=production`, i.e. a real `next start` — Vercel's
-//    build step does not invoke `register()`, only the running server does)
+//    production (`NODE_ENV=production`, i.e. a real `next start`; the
+//    build does not invoke `register()`, only the running server does)
 //    and reports EVERY missing required var in one error, not one at a time,
 //    so a broken deploy fails at boot with a complete list instead of
 //    surfacing them one crash at a time as each code path is first hit.
@@ -23,10 +23,9 @@
 // referenced here but genuinely absent from .env.example) rather than a hard
 // requirement, because none of them block the app from booting or serving
 // auth/sync, the product's floor.
-// CRON_SECRET (issue #132, ADR 0049) is what GET /api/internal/cron/advance
-// checks its Authorization header against; Vercel sends it automatically as
-// `Authorization: Bearer $CRON_SECRET` on every cron-triggered request once
-// the env var is set (https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs).
+// CRON_SECRET (issue #132, ADR 0049) is what GET /api/internal/cron/memory-extraction
+// checks its Authorization header against; the operator's scheduler sends it as
+// `Authorization: Bearer $CRON_SECRET`.
 // Left unset, that route degrades to refusing every request with 503 — a
 // safe "the daily fan-out simply doesn't run" rather than an open endpoint
 // (see cronSecret() below). See docs/DEPLOY.md's env table + cron paragraph
@@ -146,16 +145,6 @@ export function isLocalRuntime(): boolean {
 }
 
 /**
- * True only on Vercel's production deployment of the hosted site (membral.me).
- * Vercel sets VERCEL_ENV ("production" | "preview" | "development") at build
- * and runtime; the Docker image and local runs never set it. Gates Vercel Web
- * Analytics in the root layout so self-hosted installs never load or call it.
- */
-export function isHostedProduction(): boolean {
-  return process.env.VERCEL_ENV === "production";
-}
-
-/**
  * True while scripts/build-pages.mjs renders the public pages as a static site (GitHub Pages at membral.me).
  * There is no server behind that site: no sign-in, no API, no hosted CLI tarball, so pages drop those links.
  */
@@ -166,7 +155,7 @@ export function isStaticSite(env: Record<string, string | undefined> = process.e
 /**
  * The daily cron fan-out's shared secret (issue #132, ADR 0049) — see the
  * header comment above. `undefined` (unset/blank) means GET
- * /api/internal/cron/advance refuses every request with 503; a trimmed
+ * /api/internal/cron/memory-extraction refuses every request with 503; a trimmed
  * empty string never counts as "configured".
  */
 export function cronSecret(): string | undefined {

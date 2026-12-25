@@ -183,39 +183,18 @@ export function deviceCodeBucket(name: string, deviceCode: string): string {
 
 // Client IP from the standard forwarded headers.
 //
-// Round-2 review MED 10: the CAVEAT below used to say a spoofed IP "can at
-// most dodge its own brute-force throttle" — TRUE when this was written
-// (issue #67, key-validation-fail only), FALSE now that issue #127 added
-// signupIp/loginIp throttles: dodging your own throttle IS the whole attack
-// there (unlimited signup/password-spray attempts, each in a fresh bucket).
-// Fixed by preferring `x-vercel-forwarded-for` — the header Vercel's edge
-// sets itself from the actual TCP connection and OVERWRITES on the way in
-// (a client-supplied value is discarded, not appended-to), so it can't be
-// spoofed the way a raw `x-forwarded-for` can. Falls back to
-// `x-forwarded-for`, taking the RIGHT-most entry — the hop the nearest
-// (least-spoofable) proxy added — rather than the left-most (client-supplied,
-// trivially spoofed by sending your own `X-Forwarded-For: <random>` per
-// request, which a proxy that APPENDS to an existing header — the common,
-// and RFC-recommended, behavior — never strips). On a bare `x-real-ip` (no
-// list to pick from) or no headers at all, falls back further, ending in a
-// shared "unknown" bucket (deliberately NOT unique-per-request — see
-// ipOrFallbackBucket below for the one place that's actually wanted).
+// It backs the signup and login throttles, so a forged IP is a way around them.
+// `x-forwarded-for` is read from the RIGHT: a proxy appends the address it saw,
+// so the last entry is the one the nearest proxy added, while the left-most is
+// whatever the client sent. Provider-specific headers are never read: only that
+// provider's own edge overwrites them, so anywhere else a client can set them.
 //
-// CAVEAT: still spoofable if the app is ever reachable without a
-// forwarded-header-setting proxy in front of it (bare `next start`, no
-// Vercel/CDN) — there's no header to trust at all in that shape, and every
-// caller collapses into the "unknown" bucket. On Vercel this function's
-// headers are trustworthy. IP buckets now back BOTH the original
-// unauthenticated failed-key-validation throttle AND the signupIp/loginIp
-// throttles (issue #127) — a spoofed/absent IP degrades either to a
-// dodgeable throttle (same as before) or (self-hosted, no proxy) a
-// shared-bucket throttle that punishes every caller together; it never
-// exposes another user's cost budget (those routes key by the authenticated
-// user/key, never by IP).
+// CAVEAT: without a proxy that sets these headers (bare `next start`), the
+// client can still forge them, and with none at all every caller shares the
+// "unknown" bucket (see ipOrFallbackBucket below for the one place that must not
+// happen). Neither exposes another user's cost budget: those routes key by the
+// authenticated user or key, never by IP.
 export function clientIp(req: { headers: { get(name: string): string | null } }): string {
-  const vercelIp = req.headers.get("x-vercel-forwarded-for")?.trim();
-  if (vercelIp) return normalizeIp(vercelIp);
-
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
     const parts = xff

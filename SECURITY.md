@@ -16,7 +16,7 @@ In scope:
 - The Chrome extension (`packages/extension`): permissions, the data it reads from chat pages and sends on.
 
 Out of scope: findings that need a compromised machine or account, denial of service by volume alone,
-and third-party services (Supabase, Vercel, model providers) themselves.
+and third-party services (Supabase, GitHub Pages, model providers) themselves.
 
 ## What to expect
 

@@ -1,28 +1,21 @@
 > Sign-ups at membral.me are closed. This file is the maintainer's runbook for the hosted deployment, not an install path for users; to run Membral, see [SELF-HOSTING.md](SELF-HOSTING.md).
 
-# Deploying Membral Cloud (Vercel + hosted Supabase)
+# Deploying Membral Cloud (your own server + hosted Supabase)
 
 Issue #12. Cross-links: #31 (membral.me domain/landing — depends on this guide). Only the
 local dev flow (`npx supabase start` + `npm run dev`) has ever been verified before this guide;
-follow it in order and you should have a working hosted instance at `https://membral.me` (or
-whatever domain you point it at) in under an hour.
+follow it in order and you should have a working hosted instance in under an hour.
 
-This is the ONLY public domain this product has ever targeted — do not substitute `membral.com`
-or anything else without a deliberate new decision.
+`membral.me` itself is a static site on GitHub Pages, built by `.github/workflows/pages.yml`. It has no
+sign-in and no API. Where a step below says `https://membral.me`, use the address of your own server.
 
 ---
 
 ## 0. Before you start
 
-- A Vercel account with access to your own team (whatever Vercel team/org you're deploying under).
+- A host that runs one long-lived Node server or a Docker container, behind an HTTPS proxy.
 - A Supabase account (free tier is enough to start — see the pause-behaviour note in step 1).
-- Registrar access for `membral.me` (GoDaddy, per step 3) — only needed for the DNS step.
-- `.vercel/project.json` is NOT committed (it's gitignored — Vercel writes it locally the moment
-  you run `vercel link`). If you're the maintainer working from the machine that already ran
-  `vercel link`, it's sitting in your own checkout; anyone else (a fresh clone, a CI runner, an
-  agent) must run `vercel link` themselves before `vercel --prod` will work — see step 2.
-- `apps/cloud/vercel.json` (this repo) configures the build command; you DO still need to set
-  **Root Directory = `apps/cloud`** in the Vercel dashboard once — see step 2.
+- Registrar access for the domain you will use (step 3).
 
 ---
 
@@ -145,61 +138,24 @@ or anything else without a deliberate new decision.
    probe — see step 4d) until you manually unpause it from the dashboard. If you're deploying for
    a low-traffic personal instance, either accept occasional manual unpausing, or upgrade to a paid
    plan before relying on always-on availability.
-8. Copy the three keys you'll need for Vercel (Project Settings -> API): `Project URL`,
+8. Copy the three keys you'll need for the server (Project Settings -> API): `Project URL`,
    `anon public` key, `service_role` key (server-only — never expose to the client).
 
 ---
 
-## 2. Vercel
+## 2. The app server
 
-`apps/cloud/vercel.json` (issue #12) configures the build; it lives inside `apps/cloud` because
-Root Directory MUST be set to `apps/cloud` in the dashboard for this monorepo (see below —
-leaving Root Directory unset resolves the Next.js version from the REPO ROOT's `package.json`,
-which has no `next` dependency at all and fails the build with "No Next.js version detected"):
+Run `apps/cloud` as one long-lived Node process. Either way works:
 
-```json
-{
-  "framework": "nextjs",
-  "installCommand": "cd ../.. && npm install",
-  "buildCommand": "cd ../.. && npx turbo build --filter=@membral/cloud",
-  "functions": { "...": "maxDuration overrides for KG/import/sync/embed/code-sessions routes, globs relative to apps/cloud" }
-}
-```
+- **Docker image**: build it with `docker build -f apps/cloud/Dockerfile -t membral-cloud .` from the repo
+  root. The image swaps the `NEXT_PUBLIC_*` values in when the container starts.
+- **From a clone**: `npm install && npx turbo build --filter=@membral/cloud`, then
+  `npm run start --workspace=@membral/cloud`. `next build` writes the `NEXT_PUBLIC_*` values into the output,
+  so set them before the build and rebuild when they change.
 
-**Required dashboard settings** (Project Settings -> General):
-- **Root Directory**: `apps/cloud`.
-- **"Include source files outside of the Root Directory"**: ON — this is what lets the build
-  reach `packages/core` (`@membral/core`, imported by `apps/cloud` via `transpilePackages`) and
-  the repo-root `turbo.json`/`package.json` workspaces config; without it, Vercel only uploads
-  `apps/cloud` and the build can't resolve the workspace dependency at all.
-- **Build Command / Install Command**: overridden by `apps/cloud/vercel.json` above (`cd ../..`
-  steps back up to the true repo root so `npm install` links workspaces correctly and
-  `turbo build --filter=@membral/cloud` builds `@membral/core`'s gitignored `dist/` before
-  `@membral/cloud` needs it — `turbo.json`'s `build` task already depends on `^build` for this).
-  Leave these at "Override" with the values from `vercel.json`; don't hand-type different ones in
-  the dashboard.
-- **Output Directory**: leave at the framework default (do NOT set `outputDirectory` — Vercel's
-  Next.js builder ignores that setting for Next.js projects entirely; it locates `.next` itself
-  relative to Root Directory).
+Do not set `MEMBRAL_LOCAL` on this server: it turns on the local-only routes and the local sign-in.
 
-**Setting Root Directory non-interactively** (for a driver/agent doing this without dashboard
-access): the ids are in the LOCAL `.vercel/project.json` (gitignored, written by `vercel link` —
-see step 0's note) —
-
-```bash
-PATCH https://api.vercel.com/v9/projects/<projectId>?teamId=<orgId>
-Authorization: Bearer <a Vercel personal access token>
-Content-Type: application/json
-
-{"rootDirectory":"apps/cloud"}
-```
-
-Also enable "Include source files outside of the Root Directory" the same way — that flag is
-named `rootDirectory` + a separate boolean; check the current
-[Vercel Projects API docs](https://vercel.com/docs/rest-api/reference/endpoints/projects/update-an-existing-project)
-for its exact field name before scripting this, since API field names do shift across versions.
-
-**Environment variables** — Vercel Project Settings -> Environment Variables. Exact names, and
+**Environment variables**, set in the environment of the server process. Exact names, and
 which are required (the app fails fast at boot in production if a required one is missing — see
 `apps/cloud/src/lib/env.ts`'s `validateEnvAtBoot`, wired from `apps/cloud/src/instrumentation.ts`):
 
@@ -222,7 +178,7 @@ which are required (the app fails fast at boot in production if a required one i
 | `MEMBRAL_ARCHIVE_TURNS` / `MEMBRAL_ARCHIVE_TURNS_AFTER_DAYS` | optional | `1` to have the daily cron move the transcripts (turns) of sessions inactive for `MEMBRAL_ARCHIVE_TURNS_AFTER_DAYS` days (default and minimum `30`) into gzip files in the private Storage bucket `session-archives` (migration 141). Session rows, summaries, memories and code-graph edges stay in Postgres, and old sessions still open in full. Off by default. Archived transcripts drop out of full-text search over turns. |
 | `MEMBRAL_CONTACT_EMAIL` | optional | issue #128 — support address rendered in every "not enabled"/"allowance used up" message across the app and the API's own 403 body. Falls back to `support@membral.me` if unset. |
 | `MEMBRAL_SIGNUPS_DISABLED` | optional | `1`/`true` = emergency kill-switch, refuses every new signup app-level ("Signups are currently closed."); unset/blank = signups open (default). **Only gates this app's form** — see §6 below for the authoritative hosted switch and the DB-level backstop. |
-| `CRON_SECRET` | **required for the daily extraction cron on Vercel** | any long random string. Vercel sends it as `Authorization: Bearer $CRON_SECRET` on every cron-triggered request once this var exists in the project's environment — see §6's "Daily extraction cron" paragraph below. Unset => `GET /api/internal/cron/advance` 503s on every invocation (a safe "the cron simply doesn't run", not an open endpoint) — but the cron is meant to be the safety net for a granted user who stops syncing, so an operator who skips this loses that net silently unless they check the Vercel function logs. |
+| `CRON_SECRET` | **required for the daily extraction cron** | any long random string. Your scheduler sends it as `Authorization: Bearer $CRON_SECRET`; see the "Daily extraction cron" paragraph in §6. Unset => `GET /api/internal/cron/memory-extraction` answers 503 every time, so the cron does nothing. |
 | `NEXT_PUBLIC_MCP_URL` | optional | only if MCP is served from a different host than the main app |
 
 ### 2a. Bootstrap your own access — do this BEFORE pointing DNS (step 3)
@@ -234,10 +190,8 @@ should be as short as possible — step 1.6 (confirmations ON) plus the allowlis
 confirmed-email requirement (issue #126 finding 1) closes the unverified-signup version of that
 window, but doesn't remove the exposure entirely while the app is reachable by anyone. So:
 
-1. Deploy first (the steps above) — Vercel gives you a working URL immediately, either the
-   `*.vercel.app` preview domain or `https://membral.me` if DNS (step 3) is already live. Prefer
-   doing this BEFORE step 3, so the only people who can find the app at all are people you've
-   given the preview URL to.
+1. Start the server first (the steps above), at an address only you know. Do this BEFORE step 3, so the only
+   people who can find the app at all are people you've given that address to.
 2. Sign up at `/signup` on that URL, with the SAME email you intend to allowlist (or skip the
    email path entirely — see below).
 3. If confirmations are on (step 1.6 — required), confirm the email.
@@ -245,7 +199,7 @@ window, but doesn't remove the exposure entirely while the app is reachable by a
    llm --email you@example.com` (run with `NEXT_PUBLIC_SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`
    set to the HOSTED project's values in your shell — see step 4g). This writes the durable
    `feature_flags` row; you no longer need the allowlist at all.
-5. Remove `MEMBRAL_FEATURE_ALLOWLIST` from Vercel's env vars (or never set it) and redeploy.
+5. Remove `MEMBRAL_FEATURE_ALLOWLIST` from the server's environment (or never set it) and restart.
 
 Prefer a user-id entry (`llm:<uuid>`, from `auth.users` or `scripts/flags.ts list` after your
 first signup) over an email entry if you're setting `MEMBRAL_FEATURE_ALLOWLIST` at all — a user id
@@ -264,48 +218,19 @@ such grant — it's on by default for every account (`MEMBRAL_EMBED_DEFAULT_BUDG
 `MEMBRAL_EMBED_DEFAULT_DAILY_USD` above); use `scripts/flags.ts grant --feature embeddings
 --budget-usd N` only to override an individual account's default.
 
-**Deploy**:
-```bash
-# from the repo root, with the project already linked (.vercel/project.json)
-# --archive=tgz: Vercel's free-tier plan caps the number of files a single
-# deploy may upload; bundling the whole payload into one tarball first sends
-# ONE file instead of the monorepo's full (many-thousand) file count, which
-# is what actually trips that cap on a Turborepo checkout this size.
-vercel --prod --archive=tgz
-```
-(Or push to the branch Vercel is configured to auto-deploy from, typically `main`.)
-
-**Function timeouts**: `vercel.json`'s `functions` block sets `maxDuration` (in seconds) for the
-KG/import/sync/embed/code-sessions API routes, which run longer than Vercel's 10s Hobby-plan
-default. Check your current plan's actual max (`maxDuration` is capped by plan tier — Hobby and
-Pro have different ceilings, and these change over time; consult
-<https://vercel.com/docs/functions/configuring-functions/duration> for the current limit before
-assuming 300s applies) and lower the values in `vercel.json` if your plan's ceiling is smaller.
-**Important**: raising `maxDuration` does NOT make the full corpus `kg:bootstrap` run
-serverless-safe on its own — a bootstrap over a large corpus can still run far longer than any
-function timeout, and a frozen/recycled serverless function loses all in-flight work. Real job
-visibility (issue #21) is the actual fix; until then, run `npm run kg:bootstrap` from a normal
-long-lived process (a local machine, or a VM), not as a Vercel function invocation, for any corpus
-large enough to matter.
+**Long runs**: a `kg:bootstrap` over a large corpus can run for a long time. Run
+`npm run kg:bootstrap` from its own shell, not through an API route.
 
 ---
 
-> **Native binaries on Vercel.** `package-lock.json` only records the optional native packages for the platform that ran `npm install` (a macOS ARM machine). Vercel builds on Linux x64, so every `*-darwin-arm64` native package in the lockfile has its `*-linux-x64(-gnu)` counterpart pinned in the root `package.json` `optionalDependencies` (lightningcss, Tailwind oxide, rolldown, rollup, esbuild, sharp, Next SWC, Biome). When you upgrade any of those, bump the pin to the same version or the Vercel build fails with "Cannot find module … linux-x64-gnu". Also: the Supabase anon key must be saved with `vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY production --type config` (it is public by design; the CLI refuses a credential-looking `NEXT_PUBLIC_` value otherwise), and the hosted auth URL settings can be set non-interactively with the Management API: `PATCH https://api.supabase.com/v1/projects/<ref>/config/auth` with `site_url`, `uri_allow_list`, `mailer_autoconfirm:false`.
+> **Native binaries on Linux.** `package-lock.json` only records the optional native packages for the platform that ran `npm install` (a macOS ARM machine). CI and most servers run Linux x64, so every `*-darwin-arm64` native package in the lockfile has its `*-linux-x64(-gnu)` counterpart pinned in the root `package.json` `optionalDependencies` (lightningcss, Tailwind oxide, rolldown, rollup, esbuild, sharp, Next SWC, Biome). When you upgrade any of those, bump the pin to the same version or the Linux build fails with "Cannot find module … linux-x64-gnu". Also: the hosted auth URL settings can be set non-interactively with the Management API: `PATCH https://api.supabase.com/v1/projects/<ref>/config/auth` with `site_url`, `uri_allow_list`, `mailer_autoconfirm:false`.
 
-## 3. DNS (membral.me, registered at GoDaddy)
+## 3. DNS
 
-Vercel-side: `vercel domains add membral.me` (or Project Settings -> Domains -> Add in the
-dashboard) — Vercel will show you the exact records it wants; as of this writing that's:
+Point your domain at the server: an `A` record to its IP address, or a `CNAME` to the name your host gives
+you. Propagation is usually minutes, occasionally up to ~48h for a fresh domain. Verify with `dig <domain>`.
 
-| Type | Host | Value |
-|---|---|---|
-| A | `@` (apex) | `76.76.21.21` |
-| CNAME | `www` | `cname.vercel-dns.com` |
-
-GoDaddy-side: DNS Management for `membral.me` -> add/edit those two records (GoDaddy calls the
-apex host `@`). Propagation is usually minutes, occasionally up to ~48h for a fresh domain. Verify
-with `dig membral.me` / `dig www.membral.me` and in the Vercel dashboard's Domains tab (it flags
-misconfigured records directly).
+Do not repoint `membral.me`: its records serve the static site from GitHub Pages.
 
 ---
 
@@ -320,7 +245,7 @@ Do these against the real `https://membral.me` (or your domain), not `localhost`
 - (e) **Sync**: trigger a sync from the extension popup, confirm conversations appear at `/conversations`.
 - (f) **MCP config**: Settings -> API Key -> Generate API Key, then Settings -> MCP -> copy a client config and confirm the URL shown is `https://membral.me/api/mcp` (not localhost) — `NEXT_PUBLIC_MCP_URL` unset falls back to the browser's own origin, so this should already be correct.
 - (g) **Feature-flag grant**: if you followed step 2a, you already did this before DNS went live — this is just the "confirm it stuck" re-check. `npm run flags --workspace=@membral/cloud -- list --feature llm` (run against the hosted DB — set `NEXT_PUBLIC_SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` in your shell to the hosted project's values first) should show your row as `ENABLED`. If you skipped 2a, grant now: `npm run flags --workspace=@membral/cloud -- grant --feature llm --email you@example.com`.
-- (h) **Deliberately break boot**: temporarily unset one required var in Vercel (e.g. `NEXT_PUBLIC_APP_URL`), redeploy, confirm the function logs show `Membral cloud cannot start: missing required environment variable(s): NEXT_PUBLIC_APP_URL` — then restore it and redeploy again.
+- (h) **Deliberately break boot**: temporarily unset one required var on the server (e.g. `NEXT_PUBLIC_APP_URL`), restart, confirm the server log shows `Membral cloud cannot start: missing required environment variable(s): NEXT_PUBLIC_APP_URL` — then restore it and restart.
 
 ---
 
@@ -337,18 +262,11 @@ This deploy does not replace a local setup you may run — the two can coexist:
 
 ## 6. Abuse hardening / onboarding self-sufficiency (issue #127)
 
-- **Daily extraction cron** (issue #132) — `apps/cloud/vercel.json`'s `crons` entry hits
-  `GET /api/internal/cron/advance` once a day (`0 3 * * *`), which runs one bounded claims-advance
-  cycle for every pending/granted user — the safety net for an account whose extraction would
-  otherwise only advance on sync/import/self-advance (e.g. a granted user who stopped syncing).
-  **This does nothing until you set `CRON_SECRET` in Vercel's project env vars** (see the table
-  above and step 2's env var list) — Vercel only attaches the `Authorization: Bearer $CRON_SECRET`
-  header once that var exists, and the route 503s on every request (including Vercel's own
-  cron-triggered ones) while it's unset. Verify it's actually wired up after deploy with one manual
-  call using the same secret: `curl -H "Authorization: Bearer $CRON_SECRET"
-  https://membral.me/api/internal/cron/advance` should return `200` with a JSON summary
-  (`candidates`/`processed`/`refused`/`errored`/`totalCostUsd`), not `503` (secret unset) or `403`
-  (wrong secret).
+- **Daily extraction cron** (issue #132): have a scheduler on your host (cron, a systemd timer) call
+  `GET /api/internal/cron/memory-extraction` once a day. It restarts memory extraction that stopped, which is
+  the safety net for an account that no longer syncs. Set `CRON_SECRET` on the server first (see the table
+  above): `curl -H "Authorization: Bearer $CRON_SECRET" https://<your-host>/api/internal/cron/memory-extraction`.
+  It should return `200` with a JSON summary, not `503` (secret unset) or `403` (wrong secret).
 - **Rate limits added**: `/api/sync` (60/min/user), `/api/import` (10/min/user),
   `/api/code-sessions` (30/min/user), signup (5/10min/IP), login (20/10min/IP) — all tunable via
   `RATE_LIMIT_<NAME>` / `RATE_LIMIT_<NAME>_WINDOW` env vars per `lib/rate-limit.ts`'s existing
@@ -425,13 +343,9 @@ This deploy does not replace a local setup you may run — the two can coexist:
     dir it controls — `packages/extension/dist` (a developer's local build) and
     `packages/extension/.env.local` (a developer's local Supabase config) are NEVER read for this.
     If those three `NEXT_PUBLIC_*` vars aren't all set at build time (a plain `next build` with no
-    Supabase env configured, or a Vercel project that hasn't set them), the script skips the zip
+    Supabase env configured, or a build environment that hasn't set them), the script skips the zip
     with a warning rather than shipping a broken one, and `/setup` shows "download not available on
     this deployment" (checked at request time) instead of a dead link.
-- **membral.me DNS/domain execution** (step 3 above) is prepared here but the actual
-  `vercel domains add` / GoDaddy record changes are irreversible, credentialed steps — see issue
-  #31, which explicitly routes those to the maintainer rather than an agent.
-
 ---
 
 ## 7. Auth email (Resend)
@@ -463,7 +377,7 @@ as the reply-to until that MX resolves, or replies to it will bounce.
 4. **Create a Resend API key** (Resend dashboard -> API Keys -> Create API Key). Resend's SMTP
    integration uses this API key as the SMTP password with a fixed username of `resend` — treat the
    key like any other production secret (don't commit it; it only ever lives in the Supabase
-   dashboard for this flow, not in this repo or Vercel).
+   dashboard for this flow, not in this repo or the server's environment).
 5. **Supabase dashboard -> Authentication -> SMTP Settings** (for the **hosted** project — this is
    dashboard-only, same as email confirmations in step 1.6; nothing in this repo's `config.toml`
    reaches a hosted project on its own):
@@ -561,7 +475,7 @@ step 7, everything below is a human/dashboard gate an agent cannot do for you �
    (`app_settings`, same table as the sibling `signups_disabled` DB switch) that every
    signup()/`signInWithGoogle()`/callback request eagerly stamps the moment it reads the switch as
    on, so each incident refuses accounts created from that point forward. The app never clears
-   this marker itself — `MEMBRAL_SIGNUPS_DISABLED` is read per-deployment on Vercel, so a stale
+   this marker itself — `MEMBRAL_SIGNUPS_DISABLED` is read per server process, so a stale
    deployment still carrying the old value could otherwise delete shared state out from under
    every other deployment — so run `npx tsx scripts/flags.ts signups off` at the start of an
    incident and `signups on` at the end (from `apps/cloud`) to manage that same marker

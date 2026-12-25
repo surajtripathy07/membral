@@ -16,7 +16,7 @@ const API_DIR = fileURLToPath(new URL("../../../app/api", import.meta.url));
 const UNWRAPPED_BY_DESIGN: Record<string, string> = {
   // M11 classes (G3 step 3A-4): auth or shape withRoute does not express.
   "internal/cron/memory-extraction":
-    "cron class (M11): Vercel Cron caller, already on the shared requireCronSecret adapter; no user, no rate limit",
+    "cron class (M11): scheduler caller, already on the shared requireCronSecret adapter; no user, no rate limit",
   "memory/extract-next":
     "worker class (M11): internal hop authenticated by checkMemoryWorkerAuth, not a user credential",
   health: "public liveness probe: no auth, no rate limit, its own degraded-status shape",

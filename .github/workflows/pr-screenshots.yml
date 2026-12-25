@@ -164,10 +164,8 @@ jobs:
               git checkout -q -B pr-screenshots FETCH_HEAD || return 1
             else
               git checkout -q --orphan pr-screenshots || return 1
-              # Images only. Vercel deploys every branch, so tell it to skip this one.
+              # Images only.
               printf '# PR screenshots\n\nImages for the screenshot comments on pull requests, written by .github/workflows/pr-screenshots.yml.\n' > README.md
-              mkdir -p apps/cloud
-              printf '{\n  "git": { "deploymentEnabled": false },\n  "ignoreCommand": "exit 0"\n}\n' | tee vercel.json > apps/cloud/vercel.json
             fi
             rm -rf "pr-$PR" && mkdir -p "$DIR" && cp -r "$OUT/publish/." "$DIR/" || return 1
             git add -A

@@ -5,9 +5,8 @@
 // a trigger POST failed, or when an extract-next invocation ran out of time.
 // Each call kicks ONE extract-next per user that still has a 'pending' row
 // or an expired 'running' lease; that invocation drains sessions in a loop
-// while its time lasts and never calls itself (issue #339). The platform
-// cron calls this once a day; an external scheduler may call it every few
-// minutes with ?kick=1.
+// while its time lasts and never calls itself (issue #339). A scheduler
+// calls this once a day, and may also call it every few minutes with ?kick=1.
 //
 // MODES (issue #339): `?kick=1` (exactly "1") is kick-only — list, back off,
 // kick, and skip reconcile, user_stats and patterns, which are daily work.
@@ -36,7 +35,7 @@
 // (buildCodeGraphNightly). Hosted no longer rebuilds graphs per import batch;
 // same guards as above.
 //
-// AUTH: same as /api/internal/cron/advance — Vercel Cron sends
+// AUTH: the scheduler sends
 // `Authorization: Bearer $CRON_SECRET`; 503 when CRON_SECRET is unset, 403
 // on a mismatch.
 import { type NextRequest, NextResponse } from "next/server";

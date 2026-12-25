@@ -77,9 +77,6 @@ jobs:
       - name: Doc paths
         run: npm run check:doc-paths
 
-      - name: Vercel functions globs match
-        run: npm run check:vercel-functions
-
       - name: Coverage ratchet
         run: npm run coverage
 

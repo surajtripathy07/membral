@@ -248,8 +248,8 @@ export const POST = withRoute(
     // once the response flushed (the instance can be frozen/recycled the
     // moment the `return` below completes). `after()` (Next 15,
     // stable) keeps this invocation alive/billed until the whole callback
-    // settles, up to maxDuration (raised to 300s for this route in
-    // vercel.json — after() work counts against that budget, same as any
+    // settles, up to maxDuration (300s for this
+    // route) — after() work counts against that budget, same as any
     // other code the platform keeps the instance alive for). Order/guards are
     // unchanged from the pre-#132 fire-and-forget version: embed conversations
     // (embeddings-gated) -> chunk conversations -> embed chunks (nested,

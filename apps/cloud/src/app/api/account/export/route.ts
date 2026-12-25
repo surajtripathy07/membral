@@ -35,7 +35,7 @@ import { userBucket } from "@/lib/rate-limit";
 // "Export All Conversations", which can only reach what THAT browser has
 // synced) — this is the account's full server-side record.
 
-export const maxDuration = 300; // apps/cloud/vercel.json mirrors this for src/app/api/account/**
+export const maxDuration = 300;
 
 const PAGE_SIZE = 200;
 

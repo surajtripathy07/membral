@@ -83,7 +83,7 @@ export interface CronSecretMessages {
 }
 
 /**
- * Vercel Cron's `Authorization: Bearer $CRON_SECRET`. Fails closed: 503 when
+ * The cron caller's `Authorization: Bearer $CRON_SECRET`. Fails closed: 503 when
  * CRON_SECRET is unset (nothing to compare against, so accepting would let ANY
  * caller trigger a fan-out of paid LLM cycles), 403 on any mismatch. Returns
  * null when authorized.
